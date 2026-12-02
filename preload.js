@@ -1,0 +1,18 @@
+'use strict';
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+const CHANNELS = new Set([
+  'state:get', 'config:get', 'config:save', 'settings:set', 'phone:send', 'adb:repair', 'adb:download',
+  'action:test', 'deck:toggle', 'log:get', 'pin:status', 'pin:set', 'obs:status', 'obs:password', 'obs:test', 'pick:app', 'app:describe', 'icon:favicon', 'config:export', 'config:import',
+  'win:minimize', 'win:maximize', 'win:close', 'open:external', 'system:list',
+  'media:status', 'spotify:connect', 'spotify:disconnect', 'discord:secret', 'discord:connect', 'discord:forget',
+  'data:get', 'weather:search', 'weather:refresh', 'social:status', 'social:save', 'social:refresh', 'lan:info', 'lan:newkey'
+]);
+
+contextBridge.exposeInMainWorld('api', {
+  invoke: (channel, payload) => {
+    if (!CHANNELS.has(channel)) return Promise.reject(new Error('Canal inválido: ' + channel));
+    return ipcRenderer.invoke(channel, payload);
+  },
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file) || ''; } catch (_) { return ''; } }
+});

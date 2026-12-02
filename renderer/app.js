@@ -1,0 +1,615 @@
+/* Cranko Deck - interface do PC */
+(function () {
+  'use strict';
+  const inv = (c, p) => window.api.invoke(c, p);
+  const $ = (id) => document.getElementById(id);
+  const S = { pages: [], social: [], settings: null, state: null, view: 'home', page: 0, sel: -1, iconTab: 'glyph', sys: {}, sig: '', recording: null };
+  const GUIDE = 'https://developer.android.com/studio/debug/dev-options';
+
+  // ---------- utilitários ----------
+  function h(tag, a, ...kids) {
+    const el = document.createElement(tag);
+    if (a) {
+      for (const k of Object.keys(a)) {
+        const v = a[k];
+        if (v == null || v === false) continue;
+        if (k === 'class') el.className = v;
+        else if (k === 'text') el.textContent = v;
+        else if (k === 'html') el.innerHTML = v;
+        else if (k === 'style') { for (const sk of Object.keys(v)) { if (sk.startsWith('--')) el.style.setProperty(sk, v[sk]); else el.style[sk] = v[sk]; } }
+        else if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
+        else if (k === 'value') el.value = v;
+        else el.setAttribute(k, v === true ? '' : v);
+      }
+    }
+    for (const c of kids.flat()) { if (c == null || c === false) continue; el.append(c.nodeType ? c : document.createTextNode(String(c))); }
+    return el;
+  }
+  let toastTimer = 0;
+  function toast(msg, err) { const t = $('toast'); t.textContent = msg; t.className = 'show' + (err ? ' err' : ''); clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = ''; }, 2400); }
+
+  function modal(o) {
+    return new Promise((resolve) => {
+      const root = $('modal-root');
+      const inp = o.input != null ? h('input', { type: 'text', value: o.input }) : null;
+      const close = (v) => { root.textContent = ''; resolve(v); };
+      const ok = h('button', { class: 'btn primary', text: o.okText || 'OK', style: o.danger ? { background: '#FF453A' } : {}, onclick: () => close(inp ? inp.value : true) });
+      root.append(h('div', { class: 'scrim', onmousedown: (e) => { if (e.target.classList.contains('scrim')) close(null); } },
+        h('div', { class: 'modal' }, h('h4', { text: o.title }), o.text && h('p', { text: o.text }), inp,
+          h('div', { class: 'acts' }, o.cancel === false ? null : h('button', { class: 'btn', text: 'Cancelar', onclick: () => close(null) }), ok))));
+      if (inp) { inp.focus(); inp.select(); inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') close(inp.value); if (e.key === 'Escape') close(null); }); }
+    });
+  }
+
+  let saveTimer = 0;
+  function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 300); }
+  async function flushSave() { if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; await inv('config:save', S.pages); snap(); } }
+  async function setS(patch) {
+    await flushSave();
+    const cfg = await inv('settings:set', patch);
+    S.settings = cfg.settings; S.pages = cfg.pages; if (cfg.social) S.social = cfg.social.accounts;
+    applyAccent();
+  }
+  function applyAccent() { document.documentElement.style.setProperty('--accent', S.settings.accent); }
+  const uid = () => 'b' + Math.random().toString(36).slice(2, 9);
+  const cur = () => { const p = S.pages[S.page]; return p && S.sel >= 0 ? p.buttons[S.sel] : null; };
+  const aspect = () => {
+    const s = S.settings; const portrait = s.orientation === 'portrait';
+    if (s.autoAspect !== false && s.screenW > 0 && s.screenH > 0) { const a = Math.max(s.screenW, s.screenH); const b = Math.min(s.screenW, s.screenH); return portrait ? b + '/' + a : a + '/' + b; }
+    return portrait ? '9/20' : '20/9';
+  };
+
+  function badge(glyph, color) { return h('span', { class: 'nav-badge', style: { background: 'linear-gradient(180deg,' + color + 'f0,' + color + 'b0)' }, html: XD.glyphSvg(glyph) }); }
+
+  // ---------- navegação ----------
+  const NAV = [
+    ['home', 'Painel', 'monitor', '#0A84FF'], ['buttons', 'Botões', 'grid', '#30D158'], ['social', 'Redes sociais', 'heart', '#FF375F'], ['look', 'Aparência', 'eye', '#BF5AF2'],
+    ['settings', 'Ajustes', 'sliders', '#8E8E93'], ['about', 'Sobre', 'bulb', '#FF9F0A']
+  ];
+  function renderNav() {
+    const nav = $('nav'); nav.textContent = '';
+    for (const [id, label, g, c] of NAV) nav.append(h('button', { class: 'nav-item' + (S.view === id ? ' on' : ''), onclick: () => setView(id) }, badge(g, c), label));
+  }
+  function setView(v) { S.view = v; renderNav(); render(); }
+  function render() {
+    const v = $('view'); v.scrollTop = 0;
+    if (window.XDUI && XDUI.stopPreview) XDUI.stopPreview();
+    ({ home: renderHome, buttons: renderEditor, social: () => XDUI.renderSocial($('view')), look: renderLook, settings: renderSettings, about: renderAbout })[S.view]();
+    v.firstChild && v.firstChild.classList && v.classList.remove('fade-in'); void v.offsetWidth; v.classList.add('fade-in');
+  }
+
+  function chip() {
+    const st = S.state; const a = st && st.adb; const dot = $('dev-chip').firstChild; const txt = $('dev-txt');
+    if (!a) return;
+    let cls = 'dot pulse', t = 'Procurando celular…';
+    if (a.status === 'connected') { cls = 'dot ok'; t = a.model + (a.battery != null ? ' · ' + a.battery + '%' : ''); }
+    else if (a.status === 'unauthorized') { cls = 'dot warn'; t = 'Autorize no celular'; }
+    else if (a.status === 'no-adb') { cls = 'dot bad'; t = 'ADB não encontrado'; }
+    else if (a.status === 'offline' || a.status === 'adb-error') { cls = 'dot warn'; t = 'Celular offline'; }
+    dot.className = cls; txt.textContent = t;
+  }
+
+  // ---------- grade (preview/editor) ----------
+  function deckEl(page, editable, cls) {
+    const s = S.settings; const n = s.cols * s.rows;
+    const grid = h('div', { class: 'deck-grid', style: { '--cols': s.cols, '--rows': s.rows } });
+    grid.style.gridTemplateColumns = 'repeat(' + s.cols + ', minmax(0,1fr))'; grid.style.gridTemplateRows = 'repeat(' + s.rows + ', minmax(0,1fr))';
+    for (let i = 0; i < n; i++) {
+      const b = page.buttons[i];
+      const cell = h('div', { class: 'cell' }, b ? XD.makeTile(b) : (editable ? h('div', { class: 'slot', text: '+' }) : null));
+      cell.dataset.i = i; grid.append(cell);
+    }
+    const wrap = h('div', { class: cls, 'data-style': s.iconStyle, 'data-shape': s.iconShape, 'data-labels': s.showLabels, 'data-label': s.labelSize, 'data-bg': s.background, style: { '--ar': aspect() } }, grid);
+    if (s.orientation === 'portrait') { wrap.style.maxWidth = '250px'; wrap.style.margin = '0 auto'; }
+    return wrap;
+  }
+
+  // ---------- PAINEL ----------
+  function renderHome() {
+    const v = $('view'); v.textContent = '';
+    const st = S.state; const a = st.adb; const connected = a.status === 'connected'; const active = connected && st.server.clients > 0;
+    let tone = 'pulse', pill = 'Aguardando', title, msg, acts = [];
+    if (a.status === 'no-adb') { tone = 'bad'; pill = 'ADB ausente'; title = 'Falta o ADB do Google'; msg = 'O Cranko Deck usa o ADB para falar com o celular pelo cabo USB. É um download oficial e rápido.'; acts.push(h('button', { class: 'btn primary', text: 'Baixar ADB agora', onclick: downloadAdb })); }
+    else if (a.status === 'adb-error') { tone = 'bad'; pill = 'Erro no ADB'; title = 'O ADB não respondeu'; msg = 'Clique em Reparar conexão. Se continuar, feche outros programas que usam ADB (Android Studio, scrcpy).'; }
+    else if (a.status === 'unauthorized') { tone = 'warn'; pill = 'Falta autorizar'; title = 'Autorize o PC no celular'; msg = 'Olhe a tela do Galaxy: toque em Permitir no aviso “Permitir depuração USB?” e marque “Sempre permitir”.'; }
+    else if (a.status === 'offline') { tone = 'warn'; pill = 'Offline'; title = 'Celular offline'; msg = 'Desconecte e conecte o cabo de novo. Se persistir, use Reparar conexão.'; }
+    else if (connected && active) { tone = 'ok'; pill = 'Painel ativo'; title = a.model + ' funcionando como Stream Deck'; msg = 'Toque nos botões do celular para controlar o PC. Tudo que você editar aparece na hora.'; acts.push(h('button', { class: 'btn', text: 'Reenviar painel', onclick: sendPhone })); }
+    else if (connected) { tone = 'warn'; pill = 'Celular conectado'; title = a.model + ' conectado'; msg = 'O painel ainda não está aberto no celular. Desbloqueie a tela e envie.'; acts.push(h('button', { class: 'btn primary', text: 'Enviar painel ao celular', onclick: sendPhone })); }
+    else { title = 'Conecte o celular pelo cabo USB'; msg = 'Assim que o Galaxy for detectado, o painel abre sozinho na tela do celular — sem precisar fazer mais nada.'; }
+    if (a.status !== 'no-adb') acts.push(h('button', { class: 'btn', text: 'Reparar conexão', onclick: repairAdb }));
+    const pw = st.power || { off: false, closing: false, left: 0 };
+    if (pw.closing) { tone = 'warn'; pill = 'Desligando…'; title = 'Desligando o painel em ' + pw.left + ' s'; msg = 'O celular mostra a contagem. Depois o navegador fecha e a tela apaga.'; acts.unshift(h('button', { class: 'btn danger', text: 'Cancelar desligamento', onclick: () => inv('deck:toggle') })); }
+    else if (pw.off) { tone = 'warn'; pill = 'Painel desligado'; title = 'Painel desligado'; msg = 'Nada abre sozinho no celular enquanto estiver desligado. Clique em Ligar para acordar o celular e abrir o painel.'; acts.unshift(h('button', { class: 'btn primary', text: '⏻ Ligar painel', onclick: async () => { const r = await inv('deck:toggle'); if (r && r.ok === false && r.error) toast(r.error, true); } })); }
+    else acts.push(h('button', { class: 'btn', text: '⏻ Desligar painel', title: 'Contagem na tela, fecha o navegador do celular e apaga a tela', onclick: () => inv('deck:toggle') }));
+    acts.push(h('button', { class: 'btn', text: 'Conectar por Wi‑Fi (QR)', onclick: () => window.XDUI && XDUI.showQr && XDUI.showQr() }));
+    if (st.send && st.send.ok === false) msg += '  ⚠ ' + st.send.error;
+
+    const page = (S.pages[Math.min(S.page, S.pages.length - 1)] && S.pages[Math.min(S.page, S.pages.length - 1)].type === 'buttons' ? S.pages[Math.min(S.page, S.pages.length - 1)] : S.pages.find((p) => p.type === 'buttons')) || S.pages[0];
+    const phone = h('div', { class: 'phone' + (connected ? '' : ' off') }, h('div', { class: 'cam' }), deckEl(page, false, 'screen'));
+    v.append(h('h1', { class: 'h1', text: 'Painel' }), h('p', { class: 'sub', text: 'Seu celular vira um Stream Deck com um cabo USB.' }),
+      h('section', { class: 'hero' },
+        h('div', { style: { position: 'relative', zIndex: 1 } },
+          h('div', { class: 'status-pill' }, h('span', { class: 'dot ' + tone }), pill),
+          h('h2', { text: title }), h('p', { text: msg }), h('div', { class: 'acts' }, acts)),
+        phone));
+
+    const tick = (ok) => h('span', { class: 'dot ' + (ok ? 'ok' : 'bad') });
+    const rows = [
+      ['ADB (ponte USB)', a.adbFound ? 'Pronto' : 'Não encontrado', a.adbFound],
+      ['Celular', connected ? a.model + (a.android ? ' · Android ' + a.android : '') + (a.battery != null ? ' · ' + a.battery + '%' : '') : ({ unauthorized: 'Aguardando autorização', offline: 'Offline' }[a.status] || 'Não detectado'), connected],
+      ['Servidor local', 'localhost:' + st.server.port, true],
+      ['Painel no celular', active ? 'Exibindo agora' : 'Fechado', active]
+    ];
+    v.append(h('div', { class: 'group-title', text: 'Conexão' }),
+      h('div', { class: 'group' }, rows.map((r) => h('div', { class: 'row' }, tick(r[2]), h('div', { class: 'grow t', text: r[0] }), h('div', { class: 'val', text: r[1] })))));
+
+    // caixa de som: interruptor bem à vista e o que está acontecendo com o som
+    const sp = st.speaker || { on: false };
+    let spTone = 'bad'; let spText = 'Desligada';
+    if (sp.on) {
+      if (sp.capture && sp.capture.error) { spTone = 'bad'; spText = 'Não consegui capturar o som do PC: ' + sp.capture.error; }
+      else if (!sp.phone) { spTone = 'warn'; spText = 'Ligada — conecte o celular pelo cabo USB'; }
+      else if (!sp.streaming) { spTone = 'warn'; spText = 'Ligada — toque uma vez na tela do celular para liberar o som'; }
+      else { spTone = 'ok'; spText = 'Tocando no celular' + (sp.muted ? ' · o PC está mudo' : sp.mutePc && sp.muteError ? ' · não consegui silenciar o PC' : ''); }
+    }
+    v.append(h('div', { class: 'group-title', text: 'Caixa de som' }),
+      h('div', { class: 'group' },
+        rowSwitch('Usar o celular como caixa de som', 'O som de tudo o que toca no Windows sai no celular, pelo cabo USB', sp.on, async (x) => { await setS({ speakerOn: x }); S.sig = ''; }),
+        h('div', { class: 'row' }, h('span', { class: 'dot ' + spTone }), h('div', { class: 'grow t', text: 'Situação' }), h('div', { class: 'val', text: spText })),
+        rowSwitch('Silenciar o PC enquanto o celular toca', 'Assim o som sai só no celular', S.settings.speakerMutePc !== false, async (x) => { await setS({ speakerMutePc: x }); })));
+
+    if (!connected && a.status !== 'unauthorized') {
+      v.append(h('div', { class: 'group-title', text: 'Primeira vez? Ative a depuração USB no Galaxy A15' }),
+        h('ol', { class: 'steps group' },
+          [['Abra Configurações › Sobre o telefone › Informações do software.', 'Toque 7 vezes em “Número da versão” e digite sua senha.'],
+           ['Volte em Configurações › Opções do desenvolvedor.', 'Ative “Depuração USB”.'],
+           ['Conecte o cabo USB ao PC.', 'Se o celular perguntar o modo do USB, deixe em “Transferência de arquivos”.'],
+           ['Toque em Permitir no aviso de depuração USB.', 'Marque “Sempre permitir neste computador”. Pronto: o painel abre sozinho.']]
+            .map((s) => h('li', {}, h('div', {}, h('b', { text: s[0] }), h('br'), h('span', { text: s[1] }))))),
+        h('div', { style: { marginTop: '10px' } }, h('button', { class: 'btn sm', text: 'Guia do Google (opções do desenvolvedor)', onclick: () => inv('open:external', GUIDE) })));
+    }
+  }
+  async function sendPhone() { const r = await inv('phone:send'); toast(r.ok ? 'Painel enviado ao celular' : r.error, !r.ok); poll(); }
+  async function repairAdb() { toast('Reparando conexão…'); await inv('adb:repair'); poll(); }
+  async function downloadAdb() { toast('Baixando ADB…'); const r = await inv('adb:download'); toast(r.ok ? 'ADB instalado' : 'Falha: ' + r.error, !r.ok); poll(); }
+
+  // ---------- BOTÕES ----------
+  // barra rápida: troca automática geral (todas as telas)
+  function autoBar() {
+    const s = S.settings; let t = 0;
+    const secs = h('input', { type: 'number', min: 3, max: 3600, value: s.rotateSec, style: { width: '64px' } });
+    secs.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { const n = Math.max(3, Math.min(3600, Math.round(Number(secs.value)))); if (Number.isFinite(n)) setS({ rotateSec: n }); }, 500); });
+    const fx = h('div', { class: 'seg' }, [['fade', 'Esmaecer'], ['zoom', 'Zoom'], ['slide', 'Deslizar']].map(([id, l]) => h('button', { class: s.rotateFx === id ? 'on' : '', text: l, onclick: async () => { await setS({ rotateFx: id }); renderEditor(); } })));
+    return h('div', { class: 'autobar' }, h('b', { text: 'Troca automática de todas as telas' }), sw(s.autoRotate, async (v) => { await setS({ autoRotate: v }); renderEditor(); }),
+      h('span', { class: 'spacer' }), h('span', { text: 'a cada' }), secs, h('span', { text: 's' }), fx);
+  }
+
+  function renderEditor() {
+    const v = $('view'); v.textContent = '';
+    if (S.page >= S.pages.length) S.page = 0;
+    const chips = h('div', { class: 'pagechips' }, S.pages.map((p, i) => h('button', { class: 'pchip' + (i === S.page ? ' on' : ''), text: p.name, onclick: () => { S.page = i; S.sel = -1; renderEditor(); } })));
+    const special = S.pages[S.page].type && S.pages[S.page].type !== 'buttons';
+    v.append(h('h1', { class: 'h1', text: 'Botões' }),
+      h('p', { class: 'sub', text: special ? 'Página animada em tela cheia: ajuste as opções ao lado e veja a prévia ao vivo.' : 'Clique para editar · arraste para trocar de lugar · solte um programa (.exe ou atalho) num espaço vazio.' }),
+      autoBar(),
+      h('div', { class: 'topbar' }, chips, h('span', { class: 'spacer' }),
+        h('button', { class: 'btn sm', text: '+ Página', onclick: addPage }),
+        h('button', { class: 'btn sm', text: '+ Modelo', onclick: addTemplate }),
+        h('button', { class: 'btn sm', text: '◀', title: 'Mover para a esquerda', onclick: () => movePage(-1) }), h('button', { class: 'btn sm', text: '▶', title: 'Mover para a direita', onclick: () => movePage(1) }),
+        h('button', { class: 'btn sm', text: 'Duplicar', onclick: dupPage }),
+        h('button', { class: 'btn sm' + (S.pages[S.page].hidden ? ' primary' : ''), text: S.pages[S.page].hidden ? 'É uma pasta ✓' : 'Virar pasta', title: 'Pasta: fica fora do deslize e da troca automática; abra por um botão "Ir para página"', onclick: () => { S.pages[S.page].hidden = !S.pages[S.page].hidden; saveSoon(); renderEditor(); } }),
+        h('button', { class: 'btn sm', text: '↶ Desfazer', disabled: hist.length < 2, onclick: undo }),
+        h('button', { class: 'btn sm', text: 'Renomear', onclick: renamePage }),
+        h('button', { class: 'btn sm danger', text: 'Excluir página', onclick: delPage })),
+      h('div', { class: 'editor' }, h('div', {}, h('div', { class: 'stagebox', id: 'grid-host' }), h('div', { class: 'hint', text: 'O celular mostra exatamente este desenho · deslize para o lado para trocar de página' })),
+        h('aside', { class: 'inspector', id: 'insp' })));
+    if (special) { $('grid-host').append(XDUI.pagePreview(S.pages[S.page])); renderPageInspector(); } else { refreshGrid(); renderInspector(); }
+  }
+  function renderPageInspector() { const i = $('insp'); if (!i) return; i.textContent = ''; i.append(XDUI.pageOptions(S.pages[S.page])); }
+  async function addPage() {
+    if (S.pages.length >= 12) return toast('Máximo de 12 páginas', true);
+    const n = S.settings.cols * S.settings.rows;
+    const type = await XDUI.pickPageType(); if (!type) return;
+    const id = 'p' + Math.random().toString(36).slice(2, 8);
+    if (type === 'buttons') S.pages.push({ id, name: 'Página ' + (S.pages.length + 1), type, auto: false, secs: 0, buttons: new Array(n).fill(null) });
+    else S.pages.push({ id, name: ({ clock: 'Relógio', weather: 'Clima', forecast: 'Semana', hardware: 'Hardware', social: 'Redes', widgets: 'Widgets', nowplaying: 'Tocando agora', audio: 'Visualizador', discord: 'Discord', video: 'Vídeo', speaker: 'Caixa de som' })[type], type, auto: true, secs: 0, opts: {} });
+    S.page = S.pages.length - 1; S.sel = -1; saveSoon(); renderEditor();
+  }
+  async function addTemplate() {
+    if (S.pages.length >= 12) return toast('Máximo de 12 páginas', true);
+    const id = await XDUI.pickTemplate(); if (!id) return;
+    S.pages.push(XDUI.templatePage(id, S.settings.cols * S.settings.rows)); S.page = S.pages.length - 1; S.sel = -1; saveSoon(); renderEditor();
+    toast(id === 'folder' ? 'Pasta criada. Use um botão "Ir para outra página" para abri-la' : 'Modelo adicionado: ajuste os nomes e ações');
+  }
+  function movePage(d) { const j = S.page + d; if (j < 0 || j >= S.pages.length) return; const [p] = S.pages.splice(S.page, 1); S.pages.splice(j, 0, p); S.page = j; saveSoon(); renderEditor(); }
+  function dupPage() {
+    if (S.pages.length >= 12) return toast('Máximo de 12 páginas', true);
+    const c = JSON.parse(JSON.stringify(S.pages[S.page])); c.id = 'p' + Math.random().toString(36).slice(2, 8); c.name = (c.name + ' (cópia)').slice(0, 30);
+    if (c.buttons) c.buttons.forEach((b) => { if (b) b.id = 'b' + Math.random().toString(36).slice(2, 8); });
+    S.pages.splice(S.page + 1, 0, c); S.page += 1; S.sel = -1; saveSoon(); renderEditor();
+  }
+  // desfazer: guarda o estado depois de cada salvamento
+  const hist = []; let skipHist = false;
+  function snap() { const j = JSON.stringify(S.pages); if (!skipHist && hist[hist.length - 1] !== j) { hist.push(j); if (hist.length > 30) hist.shift(); } skipHist = false; }
+  async function undo() {
+    if (hist.length < 2) return; hist.pop(); const prev = JSON.parse(hist[hist.length - 1]);
+    S.pages = prev; if (S.page >= S.pages.length) S.page = 0; S.sel = -1; skipHist = true; await inv('config:save', S.pages); renderEditor(); toast('Desfeito');
+  }
+  async function renamePage() { const r = await modal({ title: 'Renomear página', input: S.pages[S.page].name, okText: 'Salvar' }); if (r && r.trim()) { S.pages[S.page].name = r.trim().slice(0, 30); saveSoon(); renderEditor(); } }
+  async function delPage() {
+    if (S.pages.length <= 1) return toast('Mantenha pelo menos uma página', true);
+    const ok = await modal({ title: 'Excluir “' + S.pages[S.page].name + '”?', text: 'Os botões dessa página serão removidos.', okText: 'Excluir', danger: true });
+    if (!ok) return;
+    S.pages.splice(S.page, 1); S.page = 0; S.sel = -1; saveSoon(); renderEditor();
+  }
+
+  function refreshGrid() {
+    const host = $('grid-host'); if (!host) return;
+    host.textContent = '';
+    const page = S.pages[S.page];
+    const deck = deckEl(page, true, 'ed-deck');
+    deck.querySelectorAll('.cell').forEach((cell) => {
+      const i = Number(cell.dataset.i);
+      if (i === S.sel) cell.classList.add('sel');
+      cell.addEventListener('click', () => selectSlot(i));
+      const tile = cell.querySelector('.tile');
+      if (tile) { tile.draggable = true; tile.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/xd', String(i)); e.dataTransfer.effectAllowed = 'move'; }); }
+      cell.addEventListener('dragover', (e) => { e.preventDefault(); cell.classList.add('over'); });
+      cell.addEventListener('dragleave', () => cell.classList.remove('over'));
+      cell.addEventListener('drop', (e) => { e.preventDefault(); cell.classList.remove('over'); onDrop(e, i); });
+    });
+    host.append(deck);
+  }
+  function refreshCell(i) {
+    const host = $('grid-host'); if (!host) return;
+    const cell = host.querySelector('.cell[data-i="' + i + '"]'); if (!cell) return;
+    const b = S.pages[S.page].buttons[i];
+    const keep = cell.classList.contains('sel');
+    cell.textContent = '';
+    if (b) { const t = XD.makeTile(b); t.draggable = true; t.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/xd', String(i)); e.dataTransfer.effectAllowed = 'move'; }); cell.append(t); } else cell.append(h('div', { class: 'slot', text: '+' }));
+    cell.classList.toggle('sel', keep);
+  }
+  function newButton() { return { id: uid(), label: 'Novo', showLabel: true, color: '#0A84FF', icon: { type: 'glyph', value: 'star' }, action: { type: 'none' }, confirm: false }; }
+  function selectSlot(i) {
+    const page = S.pages[S.page];
+    if (!page.buttons[i]) { page.buttons[i] = newButton(); saveSoon(); }
+    S.sel = i; S.iconTab = page.buttons[i].icon.type;
+    refreshGrid(); renderInspector();
+  }
+  async function onDrop(e, to) {
+    const page = S.pages[S.page];
+    if (e.dataTransfer.files && e.dataTransfer.files.length) {
+      const p = window.api.pathForFile(e.dataTransfer.files[0]);
+      const info = p ? await inv('app:describe', p) : null;
+      if (!info) return toast('Não consegui ler esse arquivo', true);
+      let idx = to; if (page.buttons[idx]) idx = page.buttons.findIndex((b) => !b);
+      if (idx < 0) return toast('A página está cheia', true);
+      page.buttons[idx] = Object.assign(newButton(), { label: info.name.slice(0, 20), color: '#3A3A3C', icon: info.icon ? { type: 'image', value: info.icon } : { type: 'glyph', value: 'rocket' }, action: { type: 'app', path: info.path, args: '' } });
+      S.sel = idx; S.iconTab = 'image'; saveSoon(); refreshGrid(); renderInspector(); toast(info.name + ' adicionado');
+      return;
+    }
+    const from = Number(e.dataTransfer.getData('text/xd'));
+    if (!Number.isInteger(from) || from === to || e.dataTransfer.getData('text/xd') === '') return;
+    const t = page.buttons[from]; page.buttons[from] = page.buttons[to]; page.buttons[to] = t;
+    S.sel = to; saveSoon(); refreshGrid(); renderInspector();
+  }
+  function touch() { saveSoon(); refreshCell(S.sel); }
+
+  const ACTIONS = [['none', 'Sem ação'], ['app', 'Abrir programa'], ['url', 'Abrir site ou link'], ['hotkey', 'Atalho de teclado'], ['text', 'Digitar texto'], ['media', 'Mídia e volume'], ['system', 'Sistema do Windows'], ['command', 'Executar comando'], ['page', 'Ir para outra página / pasta'], ['webhook', 'Webhook (chamar um link)'], ['obs', 'OBS Studio'], ['macro', 'Macro (várias ações em sequência)']];
+  const SIMPLE = ACTIONS.filter(([id]) => !['macro', 'page'].includes(id));
+  const OBS_CMDS = [['record', 'Iniciar/parar gravação'], ['stream', 'Iniciar/parar transmissão'], ['scene', 'Trocar de cena'], ['replay', 'Salvar replay'], ['virtualcam', 'Câmera virtual'], ['mute', 'Mutar/desmutar uma fonte']];
+  function initAction(a, t) {
+    for (const k of Object.keys(a)) delete a[k]; a.type = t;
+    if (t === 'app') Object.assign(a, { path: '', args: '' }); if (t === 'url') a.url = ''; if (t === 'hotkey') a.keys = ''; if (t === 'text') Object.assign(a, { text: '', enter: false });
+    if (t === 'media') a.key = 'playpause'; if (t === 'system') a.cmd = Object.keys(S.sys)[0] || 'lock'; if (t === 'command') a.command = '';
+    if (t === 'page') { const o = S.pages.find((p, i) => i !== S.page); a.page = o ? o.id : ''; }
+    if (t === 'webhook') Object.assign(a, { url: '', method: 'GET', body: '' }); if (t === 'obs') Object.assign(a, { cmd: 'record', arg: '' }); if (t === 'macro') a.steps = [];
+  }
+  const MEDIA = [['playpause', 'Play / Pause'], ['next', 'Próxima faixa'], ['prev', 'Faixa anterior'], ['stop', 'Parar'], ['volup', 'Volume +'], ['voldown', 'Volume −'], ['mute', 'Mudo']];
+  const EMOJIS = Array.from('🎮🎵🎬📺💻🖥️⌨️🖱️📷🎤🔊🔇⚡🔥🚀⭐❤️✅❌⚙️🔒🔑📁📄🌐💬📧📅⏰🛒💡🎯🏠☕🎧📱🔔👍🎨🧩');
+
+  function fileToIcon(file) {
+    return new Promise((resolve) => {
+      const fr = new FileReader();
+      fr.onerror = () => resolve(null);
+      fr.onload = () => {
+        const img = new Image();
+        img.onerror = () => resolve(null);
+        img.onload = () => {
+          const N = 256; const c = document.createElement('canvas'); c.width = c.height = N; const ctx = c.getContext('2d');
+          const r = Math.min(N / img.width, N / img.height); const w = img.width * r; const hh = img.height * r;
+          ctx.drawImage(img, (N - w) / 2, (N - hh) / 2, w, hh); resolve(c.toDataURL('image/png'));
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+  function pickImage() {
+    return new Promise((resolve) => {
+      const inp = h('input', { type: 'file', accept: 'image/*' });
+      inp.onchange = async () => { resolve(inp.files[0] ? await fileToIcon(inp.files[0]) : null); };
+      inp.click();
+    });
+  }
+  function comboFromEvent(e) {
+    if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return null;
+    const mods = []; if (e.ctrlKey) mods.push('ctrl'); if (e.shiftKey) mods.push('shift'); if (e.altKey) mods.push('alt'); if (e.metaKey) mods.push('win');
+    let k = e.key;
+    if (/^Key[A-Z]$/.test(e.code)) k = e.code.slice(3).toLowerCase(); else if (/^Digit\d$/.test(e.code)) k = e.code.slice(5);
+    else { const map = { ' ': 'space', Escape: 'esc', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'enter', Backspace: 'backspace', Delete: 'delete', Tab: 'tab', PrintScreen: 'printscreen', PageUp: 'pageup', PageDown: 'pagedown', Home: 'home', End: 'end', Insert: 'insert' }; k = map[k] || k.toLowerCase(); }
+    return mods.concat(k).join('+');
+  }
+
+  function field(label, ...kids) { return h('div', { class: 'field' }, h('label', { text: label }), ...kids); }
+  function swatches(value, onPick) {
+    const wrap = h('div', { class: 'swatches' });
+    XD.COLORS.forEach((c) => wrap.append(h('button', { class: 'sw' + (c.toLowerCase() === String(value).toLowerCase() ? ' on' : ''), style: { background: 'linear-gradient(180deg,' + c + ',' + c + 'bb)' }, title: c, onclick: () => onPick(c) })));
+    const custom = h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(value) ? value : '#0A84FF', style: { width: '28px', height: '24px', padding: '0', border: '0', background: 'none' }, title: 'Cor personalizada' });
+    custom.addEventListener('input', () => onPick(custom.value));
+    wrap.append(custom);
+    return wrap;
+  }
+  function sw(on, onChange) { const b = h('button', { class: 'switch' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(!!on) }); b.onclick = () => { const v = !b.classList.contains('on'); b.classList.toggle('on', v); b.setAttribute('aria-checked', String(v)); onChange(v); }; return b; }
+
+  function renderInspector() {
+    const host = $('insp'); if (!host) return; host.textContent = '';
+    const b = cur();
+    if (!b) { host.append(h('div', { class: 'empty-insp' }, h('div', { html: XD.glyphSvg('pen') }), h('div', { text: 'Selecione um botão para editar' }), h('div', { class: 'mini', text: 'ou clique em um espaço vazio para criar' })), XDUI.pageRotation(S.pages[S.page])); return; }
+
+    host.append(h('h3', {}, 'Botão ' + (S.sel + 1), h('button', { class: 'btn sm danger', text: 'Remover', onclick: () => { S.pages[S.page].buttons[S.sel] = null; S.sel = -1; saveSoon(); refreshGrid(); renderInspector(); } })));
+
+    const name = h('input', { type: 'text', value: b.label, maxlength: 40, placeholder: 'Nome do botão' });
+    name.addEventListener('input', () => { b.label = name.value; touch(); });
+    host.append(field('Nome', h('div', { class: 'inline' }, name, sw(b.showLabel !== false, (v) => { b.showLabel = v; touch(); }))));
+
+    // ícone
+    const tabs = h('div', { class: 'seg', style: { marginBottom: '8px' } }, [['glyph', 'Símbolos'], ['emoji', 'Emoji'], ['image', 'Imagem']].map(([id, l]) => h('button', { class: S.iconTab === id ? 'on' : '', text: l, onclick: () => { S.iconTab = id; renderInspector(); } })));
+    const iconBody = h('div');
+    if (S.iconTab === 'glyph') {
+      const grid = h('div', { class: 'glyph-grid' });
+      XD.GLYPH_LIST.forEach((g) => grid.append(h('button', { class: 'gchip' + (b.icon.type === 'glyph' && b.icon.value === g ? ' on' : ''), title: XD.GLYPHS[g].l, html: XD.glyphSvg(g), onclick: () => { b.icon = { type: 'glyph', value: g }; touch(); renderInspector(); } })));
+      iconBody.append(grid);
+    } else if (S.iconTab === 'emoji') {
+      const em = h('input', { type: 'text', value: b.icon.type === 'emoji' ? b.icon.value : '', placeholder: 'Digite ou cole um emoji', maxlength: 8 });
+      em.addEventListener('input', () => { if (em.value) { b.icon = { type: 'emoji', value: em.value }; touch(); } });
+      const eg = h('div', { class: 'emoji-grid' }, EMOJIS.map((e) => h('button', { text: e, onclick: () => { b.icon = { type: 'emoji', value: e }; em.value = e; touch(); } })));
+      iconBody.append(em, eg);
+    } else {
+      const prev = b.icon.type === 'image' ? h('img', { class: 'imgprev', src: b.icon.value }) : null;
+      const bar = h('div', { class: 'inline', style: { flexWrap: 'wrap' } }, prev,
+        h('button', { class: 'btn sm', text: 'Escolher imagem…', onclick: async () => { const d = await pickImage(); if (d) { b.icon = { type: 'image', value: d }; touch(); renderInspector(); } else toast('Imagem inválida', true); } }));
+      if (b.action.type === 'app' && b.action.path) bar.append(h('button', { class: 'btn sm', text: 'Ícone do programa', onclick: async () => { const r = await inv('app:describe', b.action.path); if (r && r.icon) { b.icon = { type: 'image', value: r.icon }; touch(); renderInspector(); } else toast('Não consegui extrair o ícone', true); } }));
+      if (b.action.type === 'url' && b.action.url) bar.append(h('button', { class: 'btn sm', text: 'Ícone do site', onclick: async () => { const d = await inv('icon:favicon', b.action.url); if (d) { b.icon = { type: 'image', value: d }; touch(); renderInspector(); } else toast('Site sem ícone (ou sem internet)', true); } }));
+      iconBody.append(bar, h('div', { class: 'mini', text: 'PNG, JPG ou WebP. Fundo transparente fica melhor.' }));
+    }
+    host.append(field('Ícone', tabs, iconBody));
+    host.append(field('Cor do botão', swatches(b.color, (c) => { b.color = c; touch(); renderInspector(); })));
+
+    // ação
+    const sel = h('select', {}, ACTIONS.map(([id, l]) => h('option', { value: id, text: l, selected: b.action.type === id })));
+    sel.addEventListener('change', () => { initAction(b.action, sel.value); touch(); renderInspector(); });
+    host.append(field('Ao tocar', sel));
+    actionFields(b).forEach((f) => host.append(f));
+    if (b.action.type !== 'none' && b.action.type !== 'page') {
+      host.append(h('div', { class: 'field' }, h('div', { class: 'inline' }, h('div', { style: { flex: 1 } }, 'Pedir confirmação no celular', h('div', { class: 'mini', text: 'Bom para desligar/reiniciar' })), sw(!!b.confirm, (v) => { b.confirm = v; saveSoon(); }))));
+      host.append(h('div', { class: 'field' }, h('div', { class: 'inline' }, h('div', { style: { flex: 1 } }, 'Pedir PIN no celular', h('div', { class: 'mini', text: 'Defina o PIN em Ajustes › Segurança' })), sw(!!b.protect, (v) => { b.protect = v; saveSoon(); }))));
+      host.append(h('div', { class: 'field' }, h('div', { class: 'inline' }, h('div', { style: { flex: 1 } }, 'Botão de alternar (liga/desliga)', h('div', { class: 'mini', text: 'Acende quando ligado, bom para mutar e modos' })), sw(!!b.toggle, (v) => { b.toggle = v; saveSoon(); renderInspector(); }))));
+      if (b.toggle) {
+        const l2 = h('input', { type: 'text', placeholder: 'Nome quando ligado (ex.: Mutado)', value: b.label2 || '' }); l2.addEventListener('input', () => { b.label2 = l2.value; saveSoon(); });
+        host.append(field('Quando ligado', l2, swatches(b.color2 || '#30D158', (c) => { b.color2 = c; saveSoon(); renderInspector(); })));
+      }
+    }
+    if (b.action.type !== 'none') {
+      const has = b.action2 && b.action2.type && b.action2.type !== 'none';
+      const s2 = h('select', {}, [['none', 'Nenhuma']].concat(SIMPLE.filter(([id]) => id !== 'none')).map(([id, l]) => h('option', { value: id, text: l, selected: (has ? b.action2.type : 'none') === id })));
+      b.action2 = b.action2 || { type: 'none' };
+      s2.addEventListener('change', () => { initAction(b.action2, s2.value); saveSoon(); renderInspector(); });
+      host.append(field('Ao segurar o dedo (toque longo)', s2));
+      if (has) actionFields(b, b.action2).forEach((f) => host.append(f));
+    }
+    if (b.action.type !== 'none' && b.action.type !== 'page') {
+      host.append(h('button', { class: 'btn', style: { width: '100%' }, text: 'Testar agora no PC', onclick: async () => { await flushSave(); const r = await inv('action:test', b.action); toast(r.ok ? 'Executado ✓' : r.error, !r.ok); } }));
+    }
+  }
+
+  function actionFields(b, act) {
+    const a = act || b.action; const out = [];
+    const text = (key, ph, area) => { const el = h(area ? 'textarea' : 'input', area ? { placeholder: ph, value: a[key] || '' } : { type: 'text', placeholder: ph, value: a[key] || '' }); el.addEventListener('input', () => { a[key] = el.value; saveSoon(); }); return el; };
+    switch (a.type) {
+      case 'app': {
+        const path = text('path', 'C:\\Program Files\\...\\programa.exe');
+        out.push(field('Programa', h('div', { class: 'inline' }, path, h('button', { class: 'btn sm', text: 'Escolher…', onclick: async () => { const r = await inv('pick:app'); if (!r) return; a.path = r.path; if (!b.label || b.label === 'Novo') b.label = r.name.slice(0, 20); if (r.icon) { b.icon = { type: 'image', value: r.icon }; S.iconTab = 'image'; } touch(); renderInspector(); } }))),
+          field('Argumentos (opcional)', text('args', '--fullscreen')));
+        break;
+      }
+      case 'url': {
+        out.push(field('Endereço', text('url', 'https://… ou spotify: / steam:// / discord://')));
+        break;
+      }
+      case 'hotkey': {
+        const el = text('keys', 'ctrl+shift+m');
+        const rec = h('button', { class: 'btn sm', text: 'Gravar' });
+        rec.onclick = () => {
+          if (S.recording) return;
+          rec.textContent = 'Pressione…'; el.value = '';
+          const fn = (e) => { e.preventDefault(); e.stopPropagation(); const c = comboFromEvent(e); if (!c) return; document.removeEventListener('keydown', fn, true); S.recording = null; a.keys = c; el.value = c; rec.textContent = 'Gravar'; saveSoon(); };
+          S.recording = fn; document.addEventListener('keydown', fn, true);
+        };
+        out.push(field('Combinação', h('div', { class: 'inline' }, el, rec), h('div', { class: 'mini', text: 'Ex.: ctrl+shift+m · win+d · alt+f4 · f13 (F13–F24 são ótimos para o OBS)' })));
+        break;
+      }
+      case 'text': {
+        out.push(field('Texto a digitar', text('text', 'Escreva aqui…', true)),
+          h('div', { class: 'field' }, h('div', { class: 'inline' }, h('div', { style: { flex: 1 }, text: 'Pressionar Enter no final' }), sw(!!a.enter, (v) => { a.enter = v; saveSoon(); }))));
+        break;
+      }
+      case 'media': {
+        const s = h('select', {}, MEDIA.map(([id, l]) => h('option', { value: id, text: l, selected: a.key === id })));
+        s.addEventListener('change', () => { a.key = s.value; saveSoon(); });
+        out.push(field('Controle', s)); break;
+      }
+      case 'system': {
+        const s = h('select', {}, Object.keys(S.sys).map((id) => h('option', { value: id, text: S.sys[id], selected: a.cmd === id })));
+        s.addEventListener('change', () => { a.cmd = s.value; if (['shutdown', 'restart', 'logoff'].includes(a.cmd)) { b.confirm = true; renderInspector(); } saveSoon(); });
+        out.push(field('Comando', s)); break;
+      }
+      case 'command': out.push(field('Comando (cmd)', text('command', 'start "" "C:\\jogo.exe" /min'))); break;
+      case 'page': {
+        const s = h('select', {}, S.pages.map((p, i) => i === S.page ? null : h('option', { value: p.id, text: p.name, selected: a.page === p.id })));
+        s.addEventListener('change', () => { a.page = s.value; saveSoon(); });
+        out.push(field('Página de destino', S.pages.length > 1 ? s : h('div', { class: 'mini', text: 'Crie outra página primeiro (+ Página).' })));
+        break;
+      }
+      case 'webhook': {
+        const m = h('select', {}, [['GET', 'GET (só chamar)'], ['POST', 'POST (enviar dados)']].map(([id, l]) => h('option', { value: id, text: l, selected: a.method === id })));
+        m.addEventListener('change', () => { a.method = m.value; saveSoon(); });
+        out.push(field('Endereço (http/https)', text('url', 'http://homeassistant.local:8123/api/webhook/minha-luz')), field('Método', m), field('Corpo (opcional, JSON ou texto)', text('body', '{"ligar": true}', true)));
+        break;
+      }
+      case 'obs': {
+        const s = h('select', {}, OBS_CMDS.map(([id, l]) => h('option', { value: id, text: l, selected: a.cmd === id })));
+        s.addEventListener('change', () => { a.cmd = s.value; saveSoon(); renderInspector(); });
+        out.push(field('Comando do OBS', s));
+        if (a.cmd === 'scene' || a.cmd === 'mute') out.push(field(a.cmd === 'scene' ? 'Nome da cena' : 'Nome da fonte de áudio', text('arg', a.cmd === 'scene' ? 'Jogo' : 'Mic/Aux')));
+        out.push(h('div', { class: 'mini', text: 'No OBS: Ferramentas › Configurações do servidor WebSocket › ativar. Depois informe a senha em Ajustes › OBS.' }));
+        break;
+      }
+      case 'macro': {
+        a.steps = a.steps || [];
+        a.steps.forEach((st, k) => {
+          const t = h('select', {}, SIMPLE.filter(([id]) => id !== 'none').map(([id, l]) => h('option', { value: id, text: l, selected: st.action.type === id })));
+          t.addEventListener('change', () => { initAction(st.action, t.value); saveSoon(); renderInspector(); });
+          const w = h('input', { type: 'number', min: 0, max: 30000, step: 100, value: st.wait, style: { width: '84px' } }); w.addEventListener('input', () => { st.wait = Math.max(0, Math.min(30000, Number(w.value) || 0)); saveSoon(); });
+          const card = h('div', { class: 'macrostep' }, h('div', { class: 'inline' }, h('b', { text: (k + 1) + '.' }), t, h('button', { class: 'btn sm danger', text: '✕', onclick: () => { a.steps.splice(k, 1); saveSoon(); renderInspector(); } })));
+          actionFields({ label: '', action: st.action }, st.action).forEach((f) => card.append(f));
+          card.append(h('div', { class: 'inline' }, h('span', { class: 'mini', text: 'Esperar depois (ms)' }), w));
+          out.push(card);
+        });
+        out.push(h('button', { class: 'btn sm', text: '+ Adicionar passo', onclick: () => { if (a.steps.length >= 12) return toast('Máximo de 12 passos', true); const st = { action: { type: 'url' }, wait: 400 }; initAction(st.action, 'url'); a.steps.push(st); saveSoon(); renderInspector(); } }));
+        break;
+      }
+      default:
+    }
+    return out;
+  }
+
+  // ---------- APARÊNCIA ----------
+  function rowSeg(label, desc, value, opts, onPick) {
+    return h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 't', text: label }), desc && h('div', { class: 'd', text: desc })),
+      h('div', { class: 'seg' }, opts.map(([id, l]) => h('button', { class: value === id ? 'on' : '', text: l, onclick: () => onPick(id) }))));
+  }
+  function rowStep(label, value, min, max, onChange) {
+    return h('div', { class: 'row' }, h('div', { class: 'grow t', text: label }),
+      h('div', { class: 'stepper' }, h('button', { text: '−', onclick: () => value > min && onChange(value - 1) }), h('b', { text: String(value) }), h('button', { text: '+', onclick: () => value < max && onChange(value + 1) })));
+  }
+  function rowSwitch(label, desc, value, onChange) { return h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 't', text: label }), desc && h('div', { class: 'd', text: desc })), sw(value, onChange)); }
+
+  function accentRow(list, value, onPick) {
+    const w = h('div', { class: 'swatches' });
+    list.forEach((c) => w.append(h('button', { class: 'sw' + (c.toLowerCase() === String(value).toLowerCase() ? ' on' : ''), style: { background: 'linear-gradient(180deg,' + c + ',' + c + 'bb)' }, title: c, onclick: () => onPick(c) })));
+    return w;
+  }
+
+  const STYLES = [['glossy', 'Brilhante'], ['flat', 'Plano'], ['glass', 'Cristal'], ['neon', 'Neon'], ['outline', 'Contorno'], ['aurora', 'Aurora'], ['minimal', 'Minimalista'], ['retro', 'Retrô'], ['soft', 'Suave'], ['cyber', 'Cyber'], ['pastel', 'Pastel'], ['mono', 'Mono']];
+  function renderLook() {
+    const v = $('view'); v.textContent = ''; const s = S.settings;
+    const set = async (p) => { await setS(p); renderLook(); };
+    const accents = ['#0A84FF', '#22D3EE', '#30D158', '#BF5AF2', '#FF375F', '#FF9F0A'];
+    const samples = [['Chrome', 'globe', '#0A84FF'], ['Música', 'music', '#30D158'], ['Câmera', 'camera', '#FF9F0A']];
+    const themes = h('div', { class: 'themes' }, STYLES.map(([id, label]) => h('button', { class: 'theme' + (s.iconStyle === id ? ' on' : ''), onclick: () => set({ iconStyle: id }) },
+      h('div', { class: 'tpv', 'data-style': id, 'data-shape': s.iconShape, 'data-labels': s.showLabels }, samples.map((x) => h('div', { class: 'cell' }, XD.makeTile({ label: x[0], showLabel: true, color: x[2], icon: { type: 'glyph', value: x[1] } })))), h('span', { text: label }))));
+    const firstBtn = S.pages.find((p) => p.type === 'buttons') || S.pages[0];
+    v.append(h('h1', { class: 'h1', text: 'Aparência' }), h('p', { class: 'sub', text: 'Tudo aqui vale para o app e para o painel do celular.' }),
+      firstBtn && firstBtn.buttons ? h('div', { class: 'stagebox', style: { marginBottom: '8px' } }, deckEl(firstBtn, false, 'ed-deck')) : null,
+      h('div', { class: 'group-title', text: 'Tema dos ícones' }), themes,
+      h('div', { class: 'group-title', text: 'Botões' }),
+      h('div', { class: 'group' },
+        rowSeg('Forma', null, s.iconShape, [['squircle', 'Arredondado'], ['circle', 'Círculo'], ['rounded', 'Suave'], ['square', 'Quadrado']], (id) => set({ iconShape: id })),
+        rowSeg('Textos dos botões', 'Esconda os nomes para deixar só os ícones', s.showLabels, [['auto', 'Mostrar'], ['hide', 'Esconder']], (id) => set({ showLabels: id })),
+        rowSeg('Tamanho do nome', null, s.labelSize, [['sm', 'Pequeno'], ['md', 'Médio'], ['lg', 'Grande']], (id) => set({ labelSize: id })),
+        rowSeg('Fundo do painel', null, s.background, [['dark', 'Escuro'], ['black', 'Preto (OLED)'], ['aurora', 'Aurora']], (id) => set({ background: id }))),
+      h('div', { class: 'group-title', text: 'Grade e tela' }),
+      h('div', { class: 'group' },
+        rowSeg('Posição do celular', 'Trocar inverte colunas e linhas', s.orientation, [['landscape', 'Deitado'], ['portrait', 'Em pé'], ['auto', 'Automático']], (id) => id !== s.orientation && set(id === 'auto' ? { orientation: id } : { orientation: id, cols: s.orientation === 'auto' ? s.cols : s.rows, rows: s.orientation === 'auto' ? s.rows : s.cols })),
+        rowStep('Colunas', s.cols, 2, 8, (n) => set({ cols: n })), rowStep('Linhas', s.rows, 1, 6, (n) => set({ rows: n })),
+        rowSwitch('Adaptar a qualquer tela', 'Se girar o aparelho ou usar outro tamanho, a grade troca colunas por linhas sozinha', s.adaptive, (x) => setS({ adaptive: x })),
+        rowSwitch('Prévia no tamanho real do celular', s.screenW ? 'Tela detectada: ' + s.screenW + '×' + s.screenH : 'Conecte o celular uma vez para detectar', s.autoAspect, (x) => set({ autoAspect: x }))),
+      h('div', { class: 'group-title', text: 'Cor de destaque' }),
+      h('div', { class: 'group' }, h('div', { class: 'row' }, h('div', { class: 'grow t', text: 'Cor' }), accentRow(accents, s.accent, (c) => set({ accent: c })))),
+      h('div', { class: 'group', style: { marginTop: '14px' } }, rowSwitch('Vibrar ao tocar', 'Retorno tátil no celular', s.haptics, (x) => setS({ haptics: x }))));
+  }
+
+  // ---------- AJUSTES ----------
+  function renderSettings() {
+    const v = $('view'); v.textContent = ''; const s = S.settings; const st = S.state;
+    const set = async (p) => { await setS(p); };
+    const browser = h('select', { style: { width: '180px' } }, [['auto', 'Padrão do celular'], ['chrome', 'Google Chrome'], ['samsung', 'Samsung Internet']].map(([id, l]) => h('option', { value: id, text: l, selected: s.phoneBrowser === id })));
+    browser.addEventListener('change', () => set({ phoneBrowser: browser.value }));
+    v.append(h('h1', { class: 'h1', text: 'Ajustes' }), h('p', { class: 'sub', text: 'Inicialização automática e comportamento com o celular.' }),
+      h('div', { class: 'group-title', text: 'Windows' }),
+      h('div', { class: 'group' },
+        rowSwitch('Iniciar com o Windows', st.packaged ? 'Abre em segundo plano e já ativa o painel se o celular estiver conectado.' : 'Funciona no app instalado (.exe). No modo de desenvolvimento fica desligado.', s.autoStart, (x) => set({ autoStart: x })),
+        rowSwitch('Iniciar minimizado na bandeja', 'Quando abrir junto com o Windows', s.startHidden, (x) => set({ startHidden: x })),
+        rowSwitch('Fechar para a bandeja', 'O botão vermelho mantém o painel funcionando', s.closeToTray, (x) => set({ closeToTray: x }))),
+      h('div', { class: 'group-title', text: 'Celular' }),
+      h('div', { class: 'group' },
+        rowSwitch('Abrir o painel ao conectar o cabo', 'A imagem do Stream Deck aparece sozinha no celular', s.autoOpenOnPhone, (x) => set({ autoOpenOnPhone: x })),
+        rowSwitch('Entrar em tela cheia automaticamente', 'Dá um toque na tela do celular para ativar a tela cheia', s.autoTap, (x) => set({ autoTap: x })),
+        rowSwitch('Manter a tela ligada enquanto no USB', 'Avançado: usa o ADB. O painel já pede tela ligada sozinho.', s.adbStayAwake, (x) => set({ adbStayAwake: x })),
+        h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 't', text: 'Navegador do celular' }), h('div', { class: 'd', text: 'Onde o painel será aberto' })), browser)),
+      h('div', { class: 'group-title', text: 'Ferramentas' }),
+      h('div', { class: 'group' },
+        h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 't', text: 'ADB (ponte USB do Google)' }), h('div', { class: 'd', text: st.adb.adbFound ? 'Pronto para uso' : 'Não encontrado' })),
+          h('button', { class: 'btn sm', text: st.adb.adbFound ? 'Reparar' : 'Baixar', onclick: st.adb.adbFound ? repairAdb : downloadAdb })),
+        h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 't', text: 'Porta local' }), h('div', { class: 'd', text: 'Em uso: ' + st.server.port + ' (somente neste PC)' }))),
+        h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 't', text: 'Backup dos botões' })),
+          h('button', { class: 'btn sm', text: 'Exportar', onclick: async () => { const r = await inv('config:export'); if (r.ok) toast('Botões exportados'); } }),
+          h('button', { class: 'btn sm', text: 'Importar', onclick: async () => { const r = await inv('config:import'); if (r.ok) { S.settings = r.config.settings; S.pages = r.config.pages; S.social = r.config.social.accounts; if (window.XDUI) XDUI.resetSocialDraft(); S.page = 0; S.sel = -1; applyAccent(); toast('Botões importados'); } else if (r.error) toast(r.error, true); } }))));
+    XDUI.settingsExtras(v, set);
+    if (XDUI.settingsMore) XDUI.settingsMore(v, set);
+  }
+
+  // ---------- SOBRE ----------
+  function renderAbout() {
+    const v = $('view'); v.textContent = '';
+    v.append(h('div', { class: 'about' }, h('div', { class: 'brand-icon' }, h('i'), h('i'), h('i'), h('i')),
+      h('h1', { class: 'h1', text: 'Cranko Deck' }), h('p', { class: 'sub', text: 'Versão ' + S.state.version + ' · seu celular Android vira um Stream Deck por USB' }),
+      h('p', { style: { color: '#22d3ee', fontWeight: '600', margin: '0 0 14px' }, text: 'Edição pessoal independente' })),
+      h('div', { class: 'group-title', text: 'Como funciona' }),
+      h('div', { class: 'group' }, [
+        ['USB + ADB', 'O cabo cria um túnel seguro entre o PC e o celular. Nada passa pela internet.'],
+        ['Painel no navegador', 'O celular abre uma página local (localhost) com os seus botões em tela cheia.'],
+        ['Toque = ação no PC', 'Cada toque chega ao Cranko Deck, que executa o atalho, programa, site ou comando.']
+      ].map((r) => h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 't', text: r[0] }), h('div', { class: 'd', text: r[1] }))))));
+  }
+
+  // ---------- inicialização ----------
+  async function poll() {
+    try {
+      const st = await inv('state:get');
+      const a = st.adb;
+      const sig = JSON.stringify([a.status, a.serial, a.model, a.battery, a.adbFound, st.server.clients, st.server.port, st.send, st.speaker, st.settings && st.settings.speakerOn]);
+      S.state = st;
+      chip();
+      if (sig !== S.sig) { S.sig = sig; if (S.view === 'home') renderHome(); if (S.view === 'settings') renderSettings(); }
+    } catch (_) { /* janela fechando */ }
+  }
+
+  async function init() {
+    try {
+      const [cfg, st, sys] = await Promise.all([inv('config:get'), inv('state:get'), inv('system:list')]);
+      S.settings = cfg.settings; S.pages = cfg.pages; S.social = (cfg.social && cfg.social.accounts) || []; S.state = st; S.sys = sys || {}; if (!hist.length) hist.push(JSON.stringify(S.pages));
+    } catch (e) { document.body.textContent = 'Erro ao iniciar: ' + e.message; return; }
+    applyAccent();
+    $('ver').textContent = 'v' + S.state.version;
+    $('b-close').onclick = () => inv('win:close'); $('b-min').onclick = () => inv('win:minimize'); $('b-max').onclick = () => inv('win:maximize');
+    window.addEventListener('dragover', (e) => e.preventDefault()); window.addEventListener('drop', (e) => e.preventDefault());
+    window.addEventListener('blur', () => $('lights').classList.add('inactive')); window.addEventListener('focus', () => $('lights').classList.remove('inactive'));
+    window.addEventListener('beforeunload', () => { if (saveTimer) inv('config:save', S.pages); });
+    renderNav(); chip(); render();
+    setInterval(poll, 1000);
+  }
+  window.XDUI = { h, S, inv, toast, modal, sw, saveSoon, rowSeg, rowStep, rowSwitch, aspect, renderSettings, rerenderInspector: () => renderPageInspector() };
+  init();
+})();

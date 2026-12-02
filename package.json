@@ -1,0 +1,77 @@
+{
+  "name": "cranko-deck",
+  "productName": "Cranko Deck",
+  "version": "1.0.0",
+  "description": "Transforme seu celular Android em um Stream Deck pelo cabo USB ou Wi-Fi.",
+  "main": "main.js",
+  "author": "Cranko Deck",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "build": "electron-builder --win",
+    "build:nsis": "electron-builder --win nsis",
+    "build:portable": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.crankodeck.app",
+    "productName": "Cranko Deck",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "preload-audio.js",
+      "package.json",
+      "assets/**/*",
+      "deck-client/**/*",
+      "renderer/**/*",
+      "shared/**/*",
+      "src/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/platform-tools",
+        "to": "platform-tools",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Cranko Deck",
+      "artifactName": "CrankoDeck-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "CrankoDeck-Portatil-${version}.exe"
+    }
+  }
+}

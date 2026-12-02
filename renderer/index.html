@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com; font-src 'self'; connect-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../shared/tile.css">
+<link rel="stylesheet" href="../shared/pages/pages.css">
+<link rel="stylesheet" href="style.css">
+<title>Cranko Deck</title>
+</head>
+<body>
+  <div class="window">
+    <div class="drag"></div>
+    <div class="lights" id="lights">
+      <button class="light red" id="b-close" title="Fechar" aria-label="Fechar"><svg viewBox="0 0 10 10"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5"/></svg></button>
+      <button class="light yellow" id="b-min" title="Minimizar" aria-label="Minimizar"><svg viewBox="0 0 10 10"><path d="M2 5h6"/></svg></button>
+      <button class="light green" id="b-max" title="Maximizar" aria-label="Maximizar"><svg viewBox="0 0 10 10"><path d="M2.5 7.5v-5h5M7.5 2.5l-5 5"/></svg></button>
+    </div>
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon"><i></i><i></i><i></i><i></i></div>
+        <div><b>Cranko Deck</b><small id="ver">v1.0.0</small></div>
+      </div>
+      <nav id="nav"></nav>
+      <div class="side-foot">
+        <div class="dev" id="dev-chip"><span class="dot"></span><span id="dev-txt">Procurando…</span></div>
+        <div id="credit"><b>Cranko Deck</b> · uso pessoal</div>
+      </div>
+    </aside>
+    <main id="view"></main>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toast"></div>
+  <script src="../shared/glyphs.js"></script>
+  <script src="../shared/platforms.js"></script>
+  <script src="../shared/wx.js"></script>
+  <script src="../shared/pages/common.js"></script>
+  <script src="../shared/pages/fx.js"></script>
+  <script src="../shared/pages/clock.js"></script>
+  <script src="../shared/pages/weather.js"></script>
+  <script src="../shared/pages/hardware.js"></script>
+  <script src="../shared/pages/social.js"></script>
+  <script src="../shared/pages/widgets.js"></script>
+  <script src="../shared/youtube-url.js"></script>
+  <script src="../shared/pages/media.js"></script>
+  <script src="../shared/pages/video.js"></script>
+  <script src="../shared/pages/audio.js"></script>
+  <script src="../shared/pages/speaker.js"></script>
+  <script src="app.js"></script>
+  <script src="../shared/qr.js"></script>
+  <script src="pages-ui.js"></script>
+  <script src="extras-ui.js"></script>
+</body>
+</html>

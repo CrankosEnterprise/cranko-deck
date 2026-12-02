@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="xd-token" content="__TOKEN__">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/shared/tile.css">
+<link rel="stylesheet" href="/shared/pages/pages.css">
+<link rel="stylesheet" href="/deck.css">
+<title>Cranko Deck</title>
+</head>
+<body>
+  <div id="bg"></div>
+  <main id="stage" class="deck-grid" aria-label="Painel Cranko Deck"></main>
+  <div id="view" class="hidden" aria-label="Página"></div>
+  <nav id="dots" aria-hidden="true"></nav>
+  <button id="back" class="hidden" aria-label="Voltar">‹ Voltar</button>
+  <button id="lock" class="hidden" aria-label="Travar nesta página"></button>
+  <div id="volbar" aria-label="Volume"><div class="vp">100%</div><div class="vt"><div class="vf"></div><div class="vk"></div></div></div>
+
+  <section id="splash">
+    <div class="logo"><span></span><span></span><span></span><span></span></div>
+    <h1>Cranko Deck</h1>
+    <p id="splash-msg">Toque na tela para iniciar</p>
+    <small>Stream Deck via USB</small>
+  </section>
+
+  <section id="conn" class="hidden"><div class="spin"></div><p>Reconectando ao PC…</p></section>
+
+  <section id="confirm" class="hidden">
+    <div class="sheet">
+      <h2 id="confirm-title">Confirmar?</h2>
+      <p>Essa ação pode fechar ou desligar o seu PC.</p>
+      <div class="row"><button id="confirm-no">Cancelar</button><button id="confirm-yes" class="danger">Executar</button></div>
+    </div>
+  </section>
+
+  <section id="pin" class="hidden">
+    <div class="sheet pinpad">
+      <h2 id="pin-msg">Digite o PIN</h2><div id="pin-dots">—</div>
+      <div class="keys">
+        <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+        <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+        <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+        <button data-k="x" class="alt">✕</button><button data-k="0">0</button><button data-k="b" class="alt">⌫</button>
+      </div>
+      <button data-k="ok" class="okbtn">Confirmar</button>
+    </div>
+  </section>
+
+  <section id="bye" class="hidden" aria-live="polite">
+    <div class="byebox"><div class="byet">Desligando o painel</div><div id="bye-n">5</div><div class="byes">A tela vai apagar. Para ligar, use o botão no computador.</div></div>
+  </section>
+
+  <div id="toast"></div>
+  <script src="/shared/glyphs.js"></script>
+  <script src="/shared/platforms.js"></script>
+  <script src="/shared/wx.js"></script>
+  <script src="/shared/pages/common.js"></script>
+  <script src="/shared/pages/fx.js"></script>
+  <script src="/shared/pages/clock.js"></script>
+  <script src="/shared/pages/weather.js"></script>
+  <script src="/shared/pages/hardware.js"></script>
+  <script src="/shared/pages/social.js"></script>
+  <script src="/shared/pages/widgets.js"></script>
+  <script src="/shared/youtube-url.js"></script>
+  <script src="/shared/pages/media.js"></script>
+  <script src="/shared/pages/video.js"></script>
+  <script src="/shared/audio-bands.js"></script>
+  <script src="/shared/pcm-player.js"></script>
+  <script src="/shared/pages/audio.js"></script>
+  <script src="/shared/pages/speaker.js"></script>
+  <script src="/deck.js"></script>
+</body>
+</html>
