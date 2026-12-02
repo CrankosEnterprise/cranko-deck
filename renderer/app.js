@@ -575,7 +575,7 @@
     const v = $('view'); v.textContent = '';
     v.append(h('div', { class: 'about' }, h('div', { class: 'brand-icon' }, h('i'), h('i'), h('i'), h('i')),
       h('h1', { class: 'h1', text: 'Cranko Deck' }), h('p', { class: 'sub', text: 'Versão ' + S.state.version + ' · seu celular Android vira um Stream Deck por USB' }),
-      h('p', { style: { color: '#22d3ee', fontWeight: '600', margin: '0 0 14px' }, text: 'Edição pessoal independente' })),
+      h('p', { style: { color: '#22d3ee', fontWeight: '600', margin: '0 0 14px' }, text: 'Cranko Enterprise' })),
       h('div', { class: 'group-title', text: 'Como funciona' }),
       h('div', { class: 'group' }, [
         ['USB + ADB', 'O cabo cria um túnel seguro entre o PC e o celular. Nada passa pela internet.'],
