@@ -1,75 +1,230 @@
-# Cranko Deck
+# Cranko Deck — Stream Deck no Android para Windows
 
-**Cranko Enterprise**
+[![Electron](https://img.shields.io/badge/Electron-33.4.11-47848F.svg?logo=electron&logoColor=white)](https://www.electronjs.org/)
+[![Plataforma](https://img.shields.io/badge/Plataforma-Windows%20x64-0078D6.svg?logo=windows&logoColor=white)](https://www.microsoft.com/windows)
+[![Android](https://img.shields.io/badge/Cliente-Android%20(USB%20%7C%20Wi--Fi)-3DDC84.svg?logo=android&logoColor=white)](https://developer.android.com/tools/adb)
+[![Versão](https://img.shields.io/badge/Vers%C3%A3o-1.0.0-22D3EE.svg)](https://github.com/CrankosEnterprise/cranko-deck)
+[![CrankosEnterprise](https://img.shields.io/badge/CrankosEnterprise-Cranko%20Deck-0F172A.svg)](https://github.com/CrankosEnterprise/cranko-deck)
 
-O **Cranko Deck** é um aplicativo desktop para Windows que transforma seu celular Android em um **Stream Deck**, permitindo controlar ações, atalhos, programas, mídia e integrações diretamente no PC.
+O **Cranko Deck** é um aplicativo desktop para Windows desenvolvido pela **CrankosEnterprise** que transforma qualquer celular Android em um **Stream Deck** completo e personalizável. Conectado pelo **cabo USB via ADB** (em um túnel local sem depender da internet) ou pela rede **Wi-Fi com autenticação por chave e QR Code**, o painel roda em tela cheia no navegador do celular e dispara ações, atalhos, macros, integrações e controles em tempo real no PC.
 
-## Como funciona
+---
 
-O aplicativo executa um servidor local no computador e conecta o celular Android via **cabo USB (ADB)** — criando um túnel local seguro sem depender da internet — ou via **Wi-Fi**. O painel é aberto em tela cheia no navegador do celular e cada toque envia o comando instantaneamente para o PC.
+## 🖼️ Capturas de Tela
 
-## Principais funcionalidades
+> Ainda não há capturas de tela versionadas neste repositório.  
+> Para exibir pré-visualizações reais do aplicativo aqui, adicione suas imagens na pasta [`docs/images/`](docs/images/) (por exemplo, `desktop-home.png`, `desktop-editor.png`, `android-deck.png`) e referencie-as nesta seção.
 
-- **Botões e páginas personalizáveis**: organize múltiplos botões e páginas com ícones, cores e ações sob medida.
-- **Execução de ações no PC**: dispare atalhos de teclado, abra programas, sites e comandos com um toque.
-- **Conexão via USB (ADB) e Wi-Fi**: conexão automática por cabo USB ou acesso na rede local com QR Code.
-- **Integrações e controles**: suporte a controle de mídia, áudio do PC, alto-falante, OBS, Spotify e Discord.
-- **Widgets e painéis especiais**: relógio, previsão do tempo, monitoramento de hardware e acompanhamento de redes sociais.
-- **Backup de configuração**: exportação e importação das páginas e botões configurados.
+---
 
-## Tecnologias utilizadas
+## 🎯 Principais Funcionalidades
 
-- **Electron** — interface desktop para Windows.
-- **Node.js** — servidor local, orquestração de ações e integrações.
-- **HTML, CSS e JavaScript** — interface desktop e cliente web do painel no celular.
-- **ADB (Android Debug Bridge)** — ponte USB local entre o PC e o dispositivo Android.
-- **electron-builder** — empacotamento e geração de instalador e versão portátil.
+### 1. Conexão Flexível: Cabo USB (ADB) e Wi-Fi Local
+- **Túnel USB via ADB (`adb reverse`):** Cria uma ponte local segura entre o PC e o celular pelo cabo USB, sem tráfego pela internet e com `platform-tools` (`adb.exe`) já empacotado no aplicativo.
+- **Abertura Automática no Celular:** Pode abrir o painel automaticamente ao conectar o cabo USB, entrar em tela cheia e manter a tela ligada durante o uso.
+- **Modo Wi-Fi (LAN) com QR Code:** Permite conectar o celular pela rede local usando endereço e chave exclusiva exibidos via QR Code nas configurações.
+- **Atualização em Tempo Real (SSE):** Alterações de layout, botões e dados chegam instantaneamente ao celular via *Server-Sent Events*.
 
-## Como executar o projeto
+### 2. Painéis de Botões, Macros e Personalização Visual
+- **Grade e Estilo Configuráveis:** Ajuste de colunas, linhas, orientação, estilo e formato dos ícones, rótulos, fundo, cor de destaque (*accent*) e feedback háptico.
+- **Toque Curto e Toque Longo:** Cada botão pode executar uma ação principal no toque simples e uma ação secundária ao segurar.
+- **Ações no Windows:**
+  - **Atalhos de Teclado (`hotkey`):** Combinações de teclas com baixa latência via worker PowerShell persistente (`user32.dll` / `keybd_event`).
+  - **Programas e Arquivos (`app`):** Execução de aplicativos com suporte a argumentos personalizados e extração de ícones.
+  - **Sites e Links (`url`):** Abertura direta de endereços no navegador padrão.
+  - **Macros (`macro`):** Sequências de até 12 passos combinando ações com intervalos configuráveis entre elas.
+  - **Texto Rápido (`text`):** Cola textos pré-definidos na área de transferência com envio opcional de `Enter`.
+  - **Webhooks (`webhook`):** Requisições HTTP `GET` e `POST` (JSON ou texto) para automações externas.
+  - **Comandos de Sistema e Terminal (`system` / `command`):** Bloquear PC, suspender, desligar/reiniciar com cancelamento, captura de tela, Gerenciador de Tarefas, Terminal, Explorador de Arquivos e comandos personalizados no `cmd.exe`.
+- **Rotação Automática e Modo Noturno:** Alternância automática entre páginas com efeitos de transição e escurecimento programado por horário.
+- **Backup de Configuração:** Exportação e importação das páginas e botões configurados.
 
-### Pré-requisitos
+### 3. Páginas Especiais e Widgets em Tempo Real
+Além das páginas de botões tradicionais, o Cranko Deck oferece telas dedicadas no celular:
+- **Relógio (`clock`):** Exibição em tela cheia para uso como painel de mesa.
+- **Clima (`weather`):** Previsão atual, horária e diária via API gratuita **Open-Meteo** (sem necessidade de chave de API).
+- **Monitor de Hardware (`hardware`):** Acompanhamento em tempo real de CPU, memória RAM, GPU (NVIDIA via `nvidia-smi` e contadores do Windows), disco, rede e temperaturas.
+- **Tocando Agora (`media`):** Exibe capa, título, artista e controles de reprodução lendo as sessões nativas de mídia do Windows (**SMTC**) e integrando com a API oficial do **Spotify**.
+- **Monitor de Redes Sociais (`social`):** Acompanhamento de seguidores/inscritos com histórico e metas para diversas plataformas (YouTube, Twitch, GitHub, Reddit, Bluesky, Mastodon, Discord, Spotify, Instagram, TikTok, X, Facebook, Kick, Threads, Telegram, Pinterest, SoundCloud, LinkedIn, Kwai, endpoint JSON próprio e modo manual).
+- **Widgets e Cotações (`widgets`):** Painel combinado incluindo cotações de Dólar (USD), Euro (EUR) e Bitcoin (BTC) via **AwesomeAPI**.
+- **Vídeo e Visualizador de Áudio (`video` / `audio`):** Suporte a vídeo embarcado e espectro de áudio em tempo real capturado do PC.
 
-- [Node.js](https://nodejs.org/) (LTS recomendado)
-- Windows (x64)
+### 4. Celular como Caixa de Som do PC
+- **Streaming de Áudio Local (PCM):** Captura o áudio do computador (PCM 16 bits, 48 kHz, estéreo) e transmite diretamente para o celular pela conexão local.
+- **Controle Integrado:** Permite ativar/desativar rapidamente pela interface ou bandeja do sistema, ajustar volume e latência e silenciar automaticamente a saída de áudio do PC enquanto o celular reproduz o som.
 
-### Passos
+### 5. Integrações Nativas (OBS Studio, Spotify e Discord)
+- **OBS Studio:** Cliente WebSocket próprio (`obs-websocket v5`, porta `4455`) sem dependências externas para acionar comandos diretamente pelos botões do deck.
+- **Spotify:** Autenticação oficial via **OAuth 2.0 PKCE** local para exibir o que está tocando e controlar reprodução (play, pausa, próxima e anterior).
+- **Discord:** Comunicação local via **Discord RPC (IPC pipe)** para visualizar status de voz e alternar microfone (**Mudo**) e áudio (**Surdo**) direto pelo celular.
 
-1. Instale as dependências:
+### 6. Execução Discreta na Bandeja do Sistema (System Tray)
+- Funciona em segundo plano com controle de instância única (*Single Instance Lock*).
+- Menu rápido na bandeja do Windows para abrir o aplicativo, reenviar o painel ao celular, ligar/desligar a tela do painel, alternar o modo caixa de som e habilitar inicialização automática com o Windows.
 
-```bash
-npm install
-```
+---
 
-2. Inicie o aplicativo:
+## 🏗️ Arquitetura do Projeto
 
-```bash
-npm start
-```
+O projeto é organizado de forma modular, separando o processo principal Electron, os serviços de backend, a interface desktop, o cliente web do celular e os módulos compartilhados:
 
-> Também é possível iniciar com `npm run dev`.
-
-## Como gerar o instalador
-
-Os scripts de build utilizam o `electron-builder` e geram os artefatos na pasta `dist/`:
-
-- **Instalador NSIS + Versão Portátil**:
-
-```bash
-npm run build
-```
-
-- **Apenas instalador Windows (NSIS)** (`dist/CrankoDeck-Setup-<versao>.exe`):
-
-```bash
-npm run build:nsis
-```
-
-- **Apenas executável portátil** (`dist/CrankoDeck-Portatil-<versao>.exe`):
-
-```bash
-npm run build:portable
+```text
+cranko-deck/
+├── assets/                     # Ícones da aplicação e da bandeja do sistema
+│   ├── icon-512.png
+│   ├── icon.ico
+│   ├── icon.svg
+│   └── tray.png
+├── deck-client/                # Cliente web exibido em tela cheia no celular Android
+│   ├── deck.css                # Estilos do painel no navegador móvel
+│   ├── deck.js                 # Lógica do cliente (SSE, ações, páginas e áudio)
+│   ├── index.html              # Página principal servida ao celular
+│   └── manifest.webmanifest    # Manifesto Web App (PWA) para tela cheia
+├── docs/
+│   └── images/                 # Diretório reservado para capturas de tela reais
+├── renderer/                   # Interface gráfica desktop (Electron Renderer)
+│   ├── app.js                  # Lógica principal da interface desktop e tela Sobre
+│   ├── audio-pcm-worklet.js    # AudioWorklet para captura PCM do áudio do PC
+│   ├── audio-worker.html       # Janela oculta de captura de áudio
+│   ├── audio-worker.js         # Processamento de espectro e stream PCM
+│   ├── extras-ui.js            # Componentes extras de configuração e integrações
+│   ├── index.html              # Estrutura HTML da janela principal
+│   ├── pages-ui.js             # Editor de páginas especiais e widgets
+│   ├── pcm-track.js            # Manipulação de trilha PCM
+│   └── style.css               # Estilos da interface desktop
+├── shared/                     # Módulos compartilhados entre desktop e cliente Android
+│   ├── pages/                  # Renderizadores das páginas especiais (clock, weather,
+│   │                           # hardware, media, social, audio, speaker, video, widgets, fx)
+│   ├── audio-bands.js          # Cálculo de bandas do espectro de áudio
+│   ├── glyphs.js               # Catálogo de ícones/glifos dos botões
+│   ├── pcm-player.js           # Reprodutor PCM no navegador do celular
+│   ├── platforms.js            # Catálogo de plataformas de redes sociais
+│   ├── qr.js                   # Gerador local de QR Code para conexão Wi-Fi
+│   ├── tile.css                # Estilos compartilhados dos botões/tiles
+│   ├── wx.js                   # Mapeamento de códigos climáticos
+│   └── youtube-url.js          # Utilitário para links de vídeo do YouTube
+├── src/                        # Serviços e integrações do processo principal (Node.js)
+│   ├── actions.js              # Executor de ações (teclas, apps, URLs, macros, webhooks, OBS)
+│   ├── adb.js                  # Gerenciador ADB (detecção, túnel reverse e download)
+│   ├── audio.js                # Controle da janela oculta de captura de áudio
+│   ├── deck-server.js          # Servidor HTTP/SSE/PCM local e autenticação de sessão
+│   ├── discord.js              # Cliente Discord RPC local (IPC pipe)
+│   ├── hwmon.js                # Monitoramento de hardware (CPU, RAM, GPU, rede, temp)
+│   ├── icon-extract.js         # Extração de ícones de executáveis no Windows
+│   ├── media.js                # Leitura de mídia do Windows (SMTC)
+│   ├── obs.js                  # Cliente obs-websocket v5 sem dependências externas
+│   ├── orchestrator.js         # Orquestração entre ADB, servidor e abertura no celular
+│   ├── pcmute.js               # Controle de mudo do PC durante uso como caixa de som
+│   ├── quotes.js               # Serviço de cotações (AwesomeAPI)
+│   ├── secrets.js              # Cofre local de credenciais via Electron safeStorage (DPAPI)
+│   ├── social.js               # Serviço de contagem e histórico de redes sociais
+│   ├── spotify.js              # Integração oficial Spotify OAuth 2.0 PKCE
+│   ├── store.js                # Persistência de configurações e páginas
+│   └── weather.js              # Serviço de previsão do tempo (Open-Meteo)
+├── vendor/
+│   └── platform-tools/         # Binários ADB embutidos para empacotamento no Windows
+├── main.js                     # Ponto de entrada do processo principal Electron
+├── preload.js                  # Ponte segura IPC da janela principal
+├── preload-audio.js            # Ponte segura IPC da janela oculta de áudio
+├── package.json                # Metadados, scripts e configuração do electron-builder
+└── README.md                   # Documentação do projeto
 ```
 
 ---
 
-**Cranko Enterprise**
+## 🛠️ Tecnologias Utilizadas
+
+- **Runtime Desktop:** [Electron](https://www.electronjs.org/) `33.4.11`
+- **Backend Local:** Node.js (módulos nativos `http`, `net`, `crypto`, `child_process`, `os`, `fs`) — sem dependências de runtime externas
+- **Frontend (Desktop e Celular):** HTML5, CSS3 e JavaScript puro (*Vanilla JS*), com *Server-Sent Events* (SSE) e *Web Audio API / AudioWorklet*
+- **Ponte USB Android:** Android Debug Bridge (**ADB** / `platform-tools`)
+- **APIs Nativas do Windows:**
+  - `user32.dll` (`keybd_event`) via PowerShell worker para simulação de atalhos e teclas de mídia
+  - `Windows.Media.Control` (SMTC) para controle e leitura de mídia em reprodução
+  - `Win32_Processor`, `MSAcpi_ThermalZoneTemperature`, contadores de GPU e `nvidia-smi` para monitoramento de hardware
+  - `Electron safeStorage` (**Windows DPAPI**) para criptografia de credenciais e chaves
+- **Empacotamento e Distribuição:** [electron-builder](https://www.electron.build/) `^25.1.8` (NSIS e Portable x64)
+
+---
+
+## 💻 Requisitos do Sistema
+
+- **Sistema Operacional:** Windows (arquitetura **x64**).
+- **Dispositivo Móvel:** Celular Android com navegador moderno (Chrome ou equivalente).
+  - Para uso via **USB:** Depuração USB ativada nas Opções do Desenvolvedor do Android e cabo USB de dados.
+  - Para uso via **Wi-Fi:** PC e celular conectados na mesma rede local.
+- **Para Desenvolvimento e Compilação:** [Node.js](https://nodejs.org/) e `npm` instalados.
+
+---
+
+## 🚀 Como Executar em Desenvolvimento
+
+### 1. Clonar o Repositório
+```powershell
+git clone https://github.com/CrankosEnterprise/cranko-deck.git
+cd cranko-deck
+```
+
+### 2. Instalar as Dependências
+```powershell
+npm install
+```
+
+### 3. Iniciar o Cranko Deck
+```powershell
+npm start
+```
+*(O script `npm run dev` também executa `electron .`.)*
+
+> **Dica no PowerShell:** Caso a política de execução do Windows bloqueie `npm.ps1`, utilize `npm.cmd` no lugar de `npm` (ex.: `npm.cmd install`, `npm.cmd start`).
+
+---
+
+## 📦 Como Gerar o Instalador (.exe)
+
+O empacotamento para Windows é configurado diretamente no campo `"build"` do [`package.json`](package.json) utilizando o **electron-builder**, incluindo automaticamente os binários do ADB (`vendor/platform-tools`) em `resources/platform-tools`.
+
+### Gerar Instalador NSIS + Versão Portátil
+```powershell
+npm run build
+```
+
+### Gerar Apenas o Instalador Windows (NSIS)
+```powershell
+npm run build:nsis
+```
+
+### Gerar Apenas o Executável Portátil
+```powershell
+npm run build:portable
+```
+
+### Artefatos Gerados
+Os arquivos finais são gerados na pasta `dist/`:
+
+- **Instalador NSIS (x64):** `dist/CrankoDeck-Setup-1.0.0.exe`
+  - Permite escolher o diretório de instalação (`oneClick: false`).
+  - Cria atalhos na Área de Trabalho e no Menu Iniciar (`Cranko Deck`).
+- **Executável Portátil (x64):** `dist/CrankoDeck-Portatil-1.0.0.exe`
+
+---
+
+## 🔒 Segurança e Privacidade
+
+O Cranko Deck foi projetado para operar localmente com isolamento estrito:
+
+- **Servidor Local por Padrão:** Escuta apenas em `127.0.0.1` e `::1` quando o modo Wi-Fi está desativado, validando explicitamente o cabeçalho `Host`.
+- **Autenticação de Sessão e LAN:** Todas as rotas `/api/*` exigem um token aleatório por execução (`X-Deck-Token`) validado com comparação em tempo constante (`crypto.timingSafeEqual`). No modo Wi-Fi, o acesso exige a chave de rede (`xdk`), armazenada em cookie `HttpOnly; SameSite=Strict`.
+- **Isolamento no Electron:** A janela principal opera com `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, bloqueio de navegação externa e *Content Security Policy* (CSP) restrita.
+- **Proteção de Credenciais:** Chaves de API, tokens do Spotify/Discord e segredos são criptografados localmente via `safeStorage` (**Windows DPAPI**) em `secrets.js` e nunca são salvos em texto puro.
+- **Proteção por PIN:** Suporte a PIN para proteger ações sensíveis, armazenado com hash `scrypt` e sal aleatório.
+
+---
+
+## 📄 Licença
+
+Este repositório está configurado como projeto privado (`"private": true` em [`package.json`](package.json)) sob a identidade **CrankosEnterprise** e não possui um arquivo de licença de código aberto publicado no momento.
+
+---
+
+Desenvolvido por **CrankosEnterprise**.
