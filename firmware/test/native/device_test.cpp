@@ -1,0 +1,74 @@
+// Teste da lógica de toque da placa (core/device.cpp, porta de shared/esp/sim.js) com um "host" falso.
+// Uso: device_test <pasta>   (usa pages.json exportado do app; a página 0 precisa ser de botões)
+#include <stdio.h>
+#include <vector>
+#include <string>
+#include "../../src/core/device.h"
+
+static std::vector<uint8_t> readAll(const std::string& p) {
+  std::vector<uint8_t> b; FILE* f = fopen(p.c_str(), "rb"); if (!f) return b;
+  fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET); b.resize(n); if (n) fread(b.data(), 1, n, f); fclose(f); return b;
+}
+
+struct FakeHost : Host {
+  JsonDocument doc; std::vector<std::string> log;
+  bool loadPage(int idx, Page& out) override {
+    for (JsonObjectConst p : doc.as<JsonArrayConst>()) if ((p["i"] | -1) == idx) { parsePage(p, out); return true; }
+    return false;
+  }
+  void press(const std::string& pg, int i, bool lg) override { log.push_back("press " + pg + " " + std::to_string(i) + (lg ? " long" : "")); }
+  void cmd(const std::string& n, const std::string& a) override { log.push_back("cmd " + n + " " + a); }
+  void gesture(const char* g, const std::string&) override { log.push_back(std::string("gesture ") + g); }
+  void pageView(const std::string& id) override { log.push_back("view " + id); }
+  void click() override {}
+  int rnd(int lo, int) override { return lo; }
+};
+
+static int fails = 0;
+static void expect(bool ok, const char* what) { printf("%s %s\n", ok ? "ok  " : "FALHOU", what); if (!ok) fails++; }
+static bool has(const FakeHost& h, const std::string& s) { for (auto& l : h.log) if (l.rfind(s, 0) == 0) return true; return false; }
+
+int main(int argc, char** argv) {
+  if (argc < 2) return 2;
+  FakeHost H; std::vector<uint8_t> pj = readAll(std::string(argv[1]) + "/pages.json");
+  if (deserializeJson(H.doc, (const char*)pj.data(), pj.size())) { printf("pages.json inválido\n"); return 1; }
+  Assets A;
+  BoardCfg c; c.loaded = true; c.transition = "slide"; c.saverOn = true; c.saverAfter = 1;
+  for (JsonObjectConst p : H.doc.as<JsonArrayConst>()) { int i = p["i"] | -1; if (i >= 0 && i < 100) { PageInfo pi; pi.id = p["id"] | ""; c.pages.push_back(pi); } }
+  Device d; d.begin(&H, &A); d.setConfig(c);
+  uint32_t t = 1000;
+  expect(d.page == 0 && !d.cur.hits.empty(), "abre na primeira página, com áreas de toque");
+  const Hit h0 = d.cur.hits[0]; const int cx = h0.x + h0.w / 2, cy = h0.y + h0.h / 2;
+  // toque curto
+  d.onDown(cx, cy, t); d.tick(t += 40, 12); d.onUp(cx, cy, t += 40);
+  expect(has(H, "press " + d.cur.id + " 0") && !has(H, "press " + d.cur.id + " 0 long"), "toque curto dispara o botão 0");
+  // deslizar para a esquerda = próxima página
+  H.log.clear(); d.onDown(250, 120, t); d.onMove(200, 120, t += 30); d.onMove(120, 120, t += 30); d.onUp(120, 120, t += 30);
+  expect(d.page == 1 && has(H, "view "), "deslizar troca para a página seguinte");
+  for (int k = 0; k < 10; k++) d.tick(t += 40, 12);
+  // deslizar para a direita volta
+  d.onDown(60, 120, t); d.onMove(200, 120, t += 30); d.onUp(200, 120, t += 30);
+  expect(d.page == 0, "deslizar para o outro lado volta");
+  for (int k = 0; k < 10; k++) d.tick(t += 40, 12);
+  // gesto para cima
+  H.log.clear(); d.onDown(160, 200, t); d.onMove(160, 120, t += 30); d.onUp(160, 100, t += 30);
+  expect(has(H, "gesture up"), "arrastar para cima = gesto");
+  // tela de descanso após 1 min sem toque, e o toque só acorda
+  d.tick(t += 61000, 12);
+  expect(d.saver, "tela de descanso liga sozinha");
+  H.log.clear(); d.onDown(cx, cy, t); d.onUp(cx, cy, t += 40);
+  expect(!d.saver && H.log.empty(), "toque na tela de descanso só acorda");
+  // sem PC: nada dispara
+  d.setOffline(true, "x"); H.log.clear(); d.onDown(cx, cy, t); d.onUp(cx, cy, t += 40);
+  expect(H.log.empty(), "sem PC os toques não vão para o PC");
+  d.setOffline(false, "");
+  // toque longo em botão com ação de segurar
+  int lg = -1; for (size_t k = 0; k < d.cur.hits.size(); k++) if (d.cur.hits[k].lg) { lg = (int)k; break; }
+  if (lg >= 0) {
+    const Hit& hl = d.cur.hits[lg]; H.log.clear();
+    d.onDown(hl.x + 3, hl.y + 3, t); d.tick(t += SPEC_LONG_MS + 10, 12); d.onUp(hl.x + 3, hl.y + 3, t += 20);
+    expect(has(H, "press " + d.cur.id + " " + std::to_string(hl.i) + " long") && H.log.size() == 1, "segurar dispara só a ação longa");
+  } else printf("(sem botão com toque longo na página 0: pulado)\n");
+  printf(fails ? "%d falha(s)\n" : "tudo certo\n", fails);
+  return fails ? 1 : 0;
+}

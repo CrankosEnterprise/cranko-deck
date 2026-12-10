@@ -1,0 +1,185 @@
+/* Cranko Deck ESP32 - a placa virtual (simulador). Mesmo comportamento do firmware (firmware/src/ui.cpp):
+   toque curto/longo, deslizar para trocar de página, gestos, confirmação, aviso, tela de descanso e modo noturno. */
+(function () {
+  'use strict';
+  const X = window.XESP; const SPEC = X.SPEC; const W = SPEC.W; const H = SPEC.H;
+
+  function Device(canvas, hooks) {
+    this.cv = canvas; this.ctx = canvas.getContext('2d'); this.hooks = hooks || {};
+    this.F = new X.Frame(W, H); this.F2 = new X.Frame(W, H); this.img = this.ctx.createImageData(W, H);
+    this.L = null; this.assets = null; this.esp = {}; this.vals = {}; this.local = { 'link.kind': 'SIM' };
+    this.page = 0; this.tr = null; this.toastT = 0; this.toastMsg = ''; this.toastErr = false; this.confirm = null;
+    this.idleAt = Date.now(); this.saver = false; this.offline = false; this.down = null; this.lastBgTap = 0; this.dirty = true;
+    this.lastSs = 0;
+    this._bind();
+    this.timer = setInterval(() => this.tick(), 40);
+  }
+  Device.prototype.destroy = function () { clearInterval(this.timer); this._unbind(); };
+
+  // ---------- dados ----------
+  Device.prototype.setConfig = function (L, assets, esp) {
+    const curId = this.L && this.L.pages[this.page] && this.L.pages[this.page].id;
+    this.L = L; this.assets = assets; this.esp = esp || {};
+    let i = curId ? L.pages.findIndex((p) => p.id === curId) : -1; if (i < 0) i = Math.min(this.page, L.pages.length - 1);
+    this.page = Math.max(0, i); this.dirty = true;
+  };
+  Device.prototype.setVals = function (v) { Object.assign(this.vals, v); this.dirty = true; };
+  Device.prototype.setOffline = function (on) { this.offline = !!on; this.local['link.kind'] = on ? '' : 'SIM'; this.local['off.msg'] = on ? 'Sem conexão com o PC' : ''; this.dirty = true; };
+  Device.prototype.gotoId = function (id) { const i = this.L ? this.L.pages.findIndex((p) => p.id === id) : -1; if (i >= 0) this.go(i, i > this.page ? 1 : -1); };
+  Device.prototype.showToast = function (msg, err) { this.toastMsg = msg; this.toastErr = !!err; this.toastT = Date.now() + 1800; this.dirty = true; };
+  Device.prototype.currentId = function () { return this.L && this.L.pages[this.page] ? this.L.pages[this.page].id : ''; };
+
+  Device.prototype.allVals = function () {
+    return Object.assign({}, this.vals, X.timeValsOf(new Date()), this.local);
+  };
+  Device.prototype.visible = function () { return this.L ? this.L.pages.map((p, i) => (p.hidden ? -1 : i)).filter((i) => i >= 0) : []; };
+
+  // ---------- navegação ----------
+  Device.prototype.go = function (i, dir) {
+    if (!this.L || i === this.page || i < 0 || i >= this.L.pages.length) return;
+    const fx = this.esp.transition || 'slide';
+    this.tr = fx === 'none' ? null : { from: this.page, fx, dir: dir || 1, t0: Date.now(), ms: fx === 'fade' ? 220 : 240 };
+    this.page = i; this.dirty = true; this.confirm = null;
+    if (this.hooks.pageView) this.hooks.pageView(this.L.pages[i].id);
+  };
+  Device.prototype.step = function (d) {
+    const vis = this.visible(); let k = vis.indexOf(this.page);
+    if (k < 0) { if (vis.length) this.go(vis[0], d); return; }
+    k += d; if (k < 0 || k >= vis.length) return;
+    this.go(vis[k], d);
+  };
+
+  // ---------- desenho ----------
+  Device.prototype.screenList = function () {
+    if (this.saver && this.L) return this.L.saver.items;
+    if (this.offline && this.L) return this.L.offline.items;
+    return this.L && this.L.pages[this.page] ? this.L.pages[this.page].items : [];
+  };
+  Device.prototype.nightAlpha = function () {
+    const b = this.esp.board || {}; let level = b.brightness == null ? 100 : b.brightness;
+    const n = b.night || {};
+    if (n.on) { const h = new Date().getHours(); const inR = n.from <= n.to ? (h >= n.from && h < n.to) : (h >= n.from || h < n.to); if (inR) level = Math.min(level, n.level == null ? 20 : n.level); }
+    if (this.saver && (this.esp.saver || {}).mode === 'off') level = 0;
+    return Math.max(0, Math.min(255, Math.round((100 - level) * 2.3)));
+  };
+  Device.prototype.render = function () {
+    const F = this.F; const v = this.allVals(); const A = this.assets;
+    F.ox = 0; F.oy = 0; F.noclip();
+    if (!this.L || !A) { F.clear(0x000000); this.blit(); return; }
+    const tr = this.tr; const now = Date.now();
+    if (tr && !this.saver && !this.offline) {
+      const p = Math.min(1, (now - tr.t0) / tr.ms); const e = 1 - (1 - p) * (1 - p);
+      const from = this.L.pages[tr.from].items; const to = this.L.pages[this.page].items;
+      if (tr.fx === 'fade') {
+        const a = Math.round(e * 255);
+        X.drawList(F, from, v, A);
+        const G = this.F2; G.noclip(); G.ox = 0; G.oy = 0; X.drawList(G, to, v, A);
+        for (let k = 0; k < F.px.length; k++) {
+          const s = G.px[k]; const d = F.px[k];
+          const r = ((X.r8(s) * a + X.r8(d) * (255 - a) + 127) / 255) | 0; const g = ((X.g8(s) * a + X.g8(d) * (255 - a) + 127) / 255) | 0; const b = ((X.b8(s) * a + X.b8(d) * (255 - a) + 127) / 255) | 0;
+          F.px[k] = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+        }
+      } else {
+        const off = Math.round(e * W) * tr.dir;   // a nova página entra pelo lado do gesto
+        F.ox = -off; F.clip(0, 0, W, H); X.drawList(F, from, v, A);
+        F.ox = tr.dir > 0 ? W - Math.abs(off) : -(W - Math.abs(off));
+        X.drawList(F, to, v, A);
+        F.ox = 0; F.noclip();
+      }
+      if (p >= 1) this.tr = null;
+    } else X.drawList(F, this.screenList(), v, A);
+    if (this.down && this.down.hit && this.down.pressed && !this.saver) X.drawPressed(F, this.down.hit);
+    if (this.confirm) X.drawConfirm(F, A, this.confirm.title, X.hex888(this.L.accent));
+    if (this.toastT > now) X.drawToast(F, A, this.toastMsg, this.toastErr);
+    X.dim(F, this.nightAlpha());
+    this.blit();
+  };
+  Device.prototype.blit = function () {
+    const px = this.F.px; const d = this.img.data;
+    for (let k = 0; k < px.length; k++) { const p = px[k]; d[k * 4] = X.r8(p); d[k * 4 + 1] = X.g8(p); d[k * 4 + 2] = X.b8(p); d[k * 4 + 3] = 255; }
+    this.ctx.putImageData(this.img, 0, 0);
+  };
+  Device.prototype.tick = function () {
+    const now = Date.now(); const sv = this.esp.saver || {};
+    if (sv.on && !this.saver && !this.offline && now - this.idleAt > Math.max(1, sv.after || 5) * 60000) { this.saver = true; this.dirty = true; }
+    if (this.saver && now - this.lastSs > 30000) { this.lastSs = now; this.local['ss.dx'] = Math.round((Math.random() - 0.5) * 120); this.local['ss.dy'] = Math.round((Math.random() - 0.5) * 90); this.dirty = true; }
+    const sec = Math.floor(now / 1000); if (sec !== this.lastSec) { this.lastSec = sec; this.dirty = true; }
+    if (this.tr || (this.toastT && this.toastT + 50 > now)) this.dirty = true;
+    if (this.dirty) { this.dirty = false; this.render(); }
+  };
+  Device.prototype.startSaverNow = function () { if ((this.esp.saver || {}).on !== false) { this.saver = true; this.dirty = true; } };
+
+  // ---------- toque ----------
+  Device.prototype.hitAt = function (x, y) {
+    if (!this.L) return null; const p = this.L.pages[this.page]; if (!p) return null; const v = this.allVals();
+    for (const h of p.hits) {
+      if (h.if && !X.truthy(v[h.if])) continue;
+      if (x >= h.x && y >= h.y && x < h.x + h.w && y < h.y + h.h) return h;
+    }
+    return null;
+  };
+  Device.prototype.click = function () { if ((this.esp.board || {}).click !== false && this.hooks.click) this.hooks.click(); };
+  Device.prototype.slide = function (h, x, y) {
+    const p = h.vert ? Math.round((h.y + h.h - 1 - y) * 1000 / Math.max(1, h.h - 1)) : Math.round((x - h.x) * 1000 / Math.max(1, h.w - 1));
+    const v = Math.max(0, Math.min(1000, p)); this.vals[h.v] = v; this.dirty = true;
+    const now = Date.now(); if (!this.down.sent || now - this.down.sent > 90) { this.down.sent = now; if (this.hooks.cmd) this.hooks.cmd(h.n, { i: h.i, v: Math.round(v / 10) }); }
+  };
+  Device.prototype.onDown = function (x, y) {
+    this.idleAt = Date.now();
+    if (this.saver) { this.saver = false; this.dirty = true; this.down = { consumed: true }; return; }
+    if (this.offline) { this.down = { consumed: true }; return; }
+    if (this.confirm) {
+      const b = X.confirmBox(W, H); const inR = (r) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
+      if (inR(b.yes)) { const c = this.confirm; this.confirm = null; this.click(); c.yes(); } else if (inR(b.no)) { this.confirm = null; this.click(); }
+      this.dirty = true; this.down = { consumed: true }; return;
+    }
+    const hit = this.hitAt(x, y);
+    this.down = { x, y, t: Date.now(), hit, pressed: !!hit && hit.t !== 'sl', moved: false };
+    if (hit && hit.t === 'sl') this.slide(hit, x, y);
+    this.dirty = true;
+    if (hit && hit.lg) this.down.lt = setTimeout(() => { const d = this.down; if (d && d.hit === hit && !d.moved) { d.consumed = true; d.pressed = false; this.click(); this.firePress(hit, true); this.dirty = true; } }, SPEC.LONG_MS);
+  };
+  Device.prototype.onMove = function (x, y) {
+    const d = this.down; if (!d || d.consumed) return;
+    if (d.hit && d.hit.t === 'sl') { this.slide(d.hit, x, y); return; }
+    if (Math.abs(x - d.x) > 10 || Math.abs(y - d.y) > 10) { d.moved = true; d.pressed = false; this.dirty = true; }
+  };
+  Device.prototype.onUp = function (x, y) {
+    const d = this.down; this.down = null; if (!d) return; clearTimeout(d.lt); this.dirty = true;
+    if (d.consumed) return;
+    const h = d.hit;
+    if (h && h.t === 'sl') { if (this.hooks.cmd) this.hooks.cmd(h.n, { i: h.i, v: Math.round((this.vals[h.v] | 0) / 10) }); return; }
+    const dx = x - d.x; const dy = y - d.y;
+    if (Math.abs(dx) > SPEC.SWIPE_PX && Math.abs(dx) > Math.abs(dy)) { this.step(dx < 0 ? 1 : -1); return; }
+    if (Math.abs(dy) > SPEC.SWIPE_PX && Math.abs(dy) > Math.abs(dx)) { this.gesture(dy < 0 ? 'up' : 'down'); return; }
+    if (d.moved) return;
+    if (!h) {
+      const now = Date.now();
+      if (now - this.lastBgTap < SPEC.DOUBLE_MS) { this.lastBgTap = 0; this.gesture('double'); } else this.lastBgTap = now;
+      return;
+    }
+    this.click(); this.tap(h);
+  };
+  Device.prototype.gesture = function (g) { if (this.hooks.gesture) this.hooks.gesture(g, this.currentId()); };
+  Device.prototype.firePress = function (h, long) { if (this.hooks.press) this.hooks.press(this.currentId(), h.i, long); };
+  Device.prototype.tap = function (h) {
+    if (h.t === 'page') { const i = this.L.pages.findIndex((p) => p.id === h.p); if (i >= 0) this.go(i, i > this.page ? 1 : -1); return; }
+    if (h.t === 'cmd') { if (this.hooks.cmd) this.hooks.cmd(h.n, h.a); return; }
+    if (h.t === 'press') {
+      const run = () => { if (h.tg) this.local[h.tg] = this.local[h.tg] ? 0 : 1; this.firePress(h, false); this.dirty = true; };
+      if (h.cf) this.confirm = { title: h.cf, yes: run }; else run();
+    }
+  };
+
+  // eventos do mouse no canvas (escala para 320x240)
+  Device.prototype._pt = function (e) { const r = this.cv.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) * W / r.width), Math.floor((e.clientY - r.top) * H / r.height)]; };
+  Device.prototype._bind = function () {
+    this._d = (e) => { e.preventDefault(); this.cv.setPointerCapture(e.pointerId); const [x, y] = this._pt(e); this.onDown(x, y); };
+    this._m = (e) => { if (!this.down) return; const [x, y] = this._pt(e); this.onMove(x, y); };
+    this._u = (e) => { const [x, y] = this._pt(e); this.onUp(x, y); };
+    this.cv.addEventListener('pointerdown', this._d); this.cv.addEventListener('pointermove', this._m); this.cv.addEventListener('pointerup', this._u); this.cv.addEventListener('pointercancel', this._u);
+  };
+  Device.prototype._unbind = function () { this.cv.removeEventListener('pointerdown', this._d); this.cv.removeEventListener('pointermove', this._m); this.cv.removeEventListener('pointerup', this._u); this.cv.removeEventListener('pointercancel', this._u); };
+
+  X.Device = Device;
+})();

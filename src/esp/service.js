@@ -1,0 +1,151 @@
+'use strict';
+// Serviço da placa ESP32 no processo principal: valores ao vivo, toques, gestos, perfis por app, mixer, ping e gravação.
+const path = require('path');
+const { EspLink } = require('./esp-link');
+const { Mixer } = require('./mixer');
+const { NetMon } = require('./netmon');
+const { Foreground } = require('./foreground');
+const { Flasher } = require('./flasher');
+const { listPorts } = require('./transports');
+const { ValueBook } = require('../../shared/esp/values');
+const SPEC = require('../../shared/esp/spec');
+
+class EspService {
+  constructor(o) {
+    // o: { dir, toolsDir, appDir, resourcesPath, store, hw, weather, media, discord, actions, secrets, nativeImage, runPress, obsCfg, obsRequest, log }
+    this.o = o; const getEsp = () => o.store.get().esp32;
+    this.link = new EspLink({ dir: o.dir, getEsp, getLanKey: () => o.store.get().settings.lanKey, getWeatherPos: () => ({ lat: o.store.get().settings.weatherLat, lon: o.store.get().settings.weatherLon }) });
+    this.mixer = new Mixer({ dir: o.toolsDir });
+    this.net = new NetMon({ getConfig: () => getEsp().net });
+    this.fg = new Foreground({ dir: o.toolsDir });
+    this.flasher = new Flasher({
+      candidates: [path.join(o.resourcesPath || '', 'esptool'), path.join(o.appDir, 'vendor', 'esptool'), path.join(o.toolsDir, 'esptool')],
+      toolsDir: o.toolsDir, firmwareDirs: [path.join(o.resourcesPath || '', 'firmware'), path.join(o.appDir, 'firmware-dist')]
+    });
+    this.book = new ValueBook(); this.simSeen = 0; this.timer = null; this.obs = { rec: 0, str: 0, at: 0 };
+    this.cover = { key: '', w: 0, h: 0, data: null, sentKey: '' };
+    this.nav = { seq: 0, id: '' }; this.boardPage = ''; this.profile = null;
+    this.link.on('press', (m) => this.press(m.page, m.i, !!m.long).then((r) => { if (!r.ok) this.link.toast(r.error || 'Falhou', true); }));
+    this.link.on('cmd', (m) => this.cmd(m.n, m.a).then((r) => { if (r && r.ok === false && r.error) this.link.toast(r.error, true); }));
+    this.link.on('gesture', (m) => this.gesture(m.g));
+    this.link.on('pageview', (id) => { this.boardPage = id; });
+    this.link.on('need-vals', () => { this.cover.sentKey = ''; this.tick(); });
+    this.link.on('connected', () => { this.cover.sentKey = ''; });
+    this.fg.on('change', (exe) => this.onForeground(exe));
+  }
+  esp() { return this.o.store.get().esp32; }
+  start() { this.link.start(); this.timer = setInterval(() => this.tick(), 1000); }
+  stop() { clearInterval(this.timer); this.link.stop(); this.mixer.stop(); this.net.stop(); this.fg.stop(); }
+  boardOn() { return this.link.state.status === 'connected'; }
+  simOn() { return Date.now() - this.simSeen < 4000; }
+  active() { return this.esp().enabled && (this.boardOn() || this.simOn()); }
+
+  // que dados as páginas da placa usam
+  needs() {
+    const esp = this.esp(); const on = this.active(); const types = new Set(esp.pages.map((p) => p.type));
+    const states = new Set(); for (const p of esp.pages) for (const b of p.buttons || []) if (b && b.stateFrom) states.add(b.stateFrom.split('.')[0]);
+    const st = esp.status || {}; const statusUses = (w) => st.on !== false && [st.left, st.center, st.right].includes(w);
+    return {
+      hw: on && (types.has('hardware') || statusUses('cpu') || statusUses('ram')),
+      media: on && (types.has('media') || states.has('media')),
+      discord: on && (types.has('discord') || states.has('discord')),
+      mixer: on && types.has('mixer'), net: on && types.has('ping'), obs: on && states.has('obs'),
+      fg: on && esp.profiles.length > 0
+    };
+  }
+  sync() {
+    const n = this.needs(); const esp = this.esp();
+    const mx = esp.pages.find((p) => p.type === 'mixer'); if (mx) this.mixer.configure(mx.opts.count, mx.opts.apps);
+    this.mixer.setActive(n.mixer); this.net.setActive(n.net); this.fg.setActive(n.fg);
+    if (n.hw) this.o.hw.touch();
+    if (n.media) this.o.media.touch();
+    return n;
+  }
+
+  // ---------- valores ----------
+  states() {
+    const out = {}; const d = this.o.discord.get() || {}; const m = this.o.media.get() || {};
+    for (const p of this.esp().pages) for (const b of p.buttons || []) {
+      if (!b || !b.stateFrom) continue;
+      const v = { 'discord.mute': d.mute, 'discord.deaf': d.deaf, 'media.playing': m.status === 'playing', 'obs.recording': this.obs.rec, 'obs.streaming': this.obs.str }[b.stateFrom];
+      out['st.' + b.id] = v ? 1 : 0;
+    }
+    return out;
+  }
+  async pollObs() {
+    if (Date.now() - this.obs.at < 3000) return; this.obs.at = Date.now();
+    const c = this.o.obsCfg();
+    const [r, s] = await Promise.all([this.o.obsRequest(Object.assign({}, c, { type: 'GetRecordStatus', timeoutMs: 1500 })), this.o.obsRequest(Object.assign({}, c, { type: 'GetStreamStatus', timeoutMs: 1500 }))]);
+    this.obs.rec = r.ok && r.data.outputActive ? 1 : 0; this.obs.str = s.ok && s.data.outputActive ? 1 : 0;
+  }
+  vals() {
+    const n = this.needs(); const b = this.book; const o = this.o;
+    const v = Object.assign({}, b.hw(o.hw.latest), b.weather(o.weather.get()), b.media(o.media.get()), b.discord(o.discord.get()), b.mixer(this.mixer.list()), b.net(this.net.snapshot()), this.states());
+    v.alert = n.net ? (this.net.alert || '') : '';
+    if (this.mixer.error && n.mixer) v['mx.err'] = this.mixer.error;
+    return v;
+  }
+  coverPixels() {
+    const m = this.o.media.get(); const key = m && m.cover && m.coverKey ? 'c' + String(m.coverKey).slice(-12) : '';
+    if (!key) return null;
+    if (this.cover.key === key) return this.cover;
+    try {
+      const C = SPEC.COVER; let img = this.o.nativeImage.createFromDataURL(m.cover); const sz = img.getSize();
+      const side = Math.min(sz.width, sz.height); if (!side) return null;
+      img = img.crop({ x: Math.floor((sz.width - side) / 2), y: Math.floor((sz.height - side) / 2), width: side, height: side }).resize({ width: C, height: C, quality: 'best' });
+      const bgra = img.toBitmap(); const out = Buffer.alloc(C * C * 2);
+      for (let i = 0; i < C * C; i++) { const b = bgra[i * 4]; const g = bgra[i * 4 + 1]; const r = bgra[i * 4 + 2]; out.writeUInt16LE(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3), i * 2); }
+      this.cover = { key, w: C, h: C, data: out, sentKey: '' };
+      return this.cover;
+    } catch (_) { return null; }
+  }
+  tick() {
+    if (!this.active()) return;
+    const n = this.sync();
+    if (n.obs) this.pollObs().catch(() => { /* */ });
+    if (this.boardOn()) {
+      this.link.sendVals(this.vals());
+      const c = n.media ? this.coverPixels() : null;
+      if (c && c.sentKey !== c.key) { c.sentKey = c.key; this.link.sendCover(c.key, c.w, c.h, c.data); }
+    }
+  }
+
+  // ---------- toques ----------
+  async press(pageId, i, long) {
+    const r = await this.o.runPress(this.esp().pages, pageId, i, { long, from: 'ESP32' });
+    if (r && r.needPin) return { ok: false, error: 'Botão com PIN: use pelo celular' };
+    return r;
+  }
+  async cmd(name, arg) {
+    const o = this.o;
+    if (name === 'media:playpause' || name === 'media:next' || name === 'media:prev') return o.media.command(name.slice(6));
+    if (name === 'discord:mute') return o.discord.toggle('mute');
+    if (name === 'discord:deafen') return o.discord.toggle('deaf');
+    if (name === 'mixer:set') { const a = arg || {}; return this.mixer.set(a.i | 0, Math.max(0, Math.min(100, a.v | 0))); }
+    if (name === 'mixer:mute') return this.mixer.mute(arg | 0);
+    return { ok: false, error: 'Comando desconhecido' };
+  }
+  async gesture(g) {
+    const act = this.esp().gestures[g];
+    if (!act || act.type === 'none') return { ok: true };
+    if (act.type === 'page') { this.goto(act.page); return { ok: true }; }
+    return this.o.actions.run(act);
+  }
+  goto(id) { if (!id) return; this.nav = { seq: this.nav.seq + 1, id }; this.link.goto(id); }
+
+  // perfil por app: o programa em foco tem uma página? vai para ela; saiu dele, volta para onde estava
+  onForeground(exe) {
+    const esp = this.esp(); const prof = esp.profiles.find((p) => p.exe === exe || p.exe === exe.replace(/\.exe$/, ''));
+    if (prof && esp.pages.some((p) => p.id === prof.page)) {
+      if (!this.profile) this.profile = { back: this.boardPage || this.nav.id || '' };
+      this.profile.page = prof.page; this.goto(prof.page);
+    } else if (this.profile) {
+      const back = this.profile.back; this.profile = null;
+      if (esp.profileBack && back) this.goto(back);
+    }
+  }
+
+  async ports() { return listPorts(); }
+}
+
+module.exports = { EspService };

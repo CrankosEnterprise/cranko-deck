@@ -1,0 +1,305 @@
+// Cranko Deck - firmware da CYD 2.8". A tela é desenhada pelo mesmo rasterizador do simulador do app
+// (core/raster.cpp = shared/esp/raster.js), então a placa mostra exatamente os pixels do simulador.
+#include <Arduino.h>
+#include <Preferences.h>
+#include <WiFi.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
+#include <esp_random.h>
+#include <sys/time.h>
+#include "spec.h"
+#include "hw.h"
+#include "link.h"
+#include "store.h"
+#include "core/device.h"
+#include "core/timevals.h"
+
+static LGFX lcd;
+static Link link_;
+static Store store;
+static Assets assets;
+static Device dev;
+static Preferences prefs;
+
+static const int STRIP = 20;
+static uint16_t* stripA = nullptr;   // faixa da tela
+static uint16_t* stripB = nullptr;   // segunda faixa (transição esmaecer)
+
+static int32_t tzMin = -180;         // fuso do PC (minutos); salvo para o modo sem PC
+static bool timeOk = false;
+static String lanKey;
+static uint32_t lastPing = 0, lastWx = 0, clickOff = 0, lastLvl = 0;
+static int curBright = -1; static float ldrAvg = -1;
+static bool receiving = false;       // recebendo pacote/config: mostra progresso em vez das páginas
+static String recvWhat;
+
+// ---------- utilidades ----------
+static void sendJson(uint8_t type, JsonDocument& d) { String s; serializeJson(d, s); link_.sendJson(type, s); }
+static void ack(uint8_t t, bool ok, const char* err = nullptr) {
+  JsonDocument d; d["t"] = t; d["ok"] = ok; if (!ok && err) d["e"] = err; sendJson(FR_ACK, d);
+}
+static void logPc(const String& s) { link_.sendJson(FR_LOG, s); }
+
+static bool localTime(struct tm& out) {
+  time_t now = time(nullptr); if (now < 1600000000) return false;
+  now += (time_t)tzMin * 60; gmtime_r(&now, &out); return true;
+}
+
+// ---------- tela de sistema (antes de existir pacote/config, ou recebendo) ----------
+static void systemScreen(const char* title, const String& line1, const String& line2, int pct) {
+  lcd.startWrite();
+  lcd.fillScreen(TFT_BLACK);
+  lcd.setTextDatum(textdatum_t::middle_center);
+  lcd.setTextColor(0x2D7F, TFT_BLACK); lcd.setFont(&fonts::FreeSansBold12pt7b); lcd.drawString("Cranko Deck", SPEC_W / 2, 70);
+  lcd.setTextColor(TFT_WHITE, TFT_BLACK); lcd.setFont(&fonts::FreeSans9pt7b); lcd.drawString(title, SPEC_W / 2, 112);
+  lcd.setTextColor(0x8C51, TFT_BLACK); lcd.setFont(&fonts::Font2);
+  lcd.drawString(line1, SPEC_W / 2, 144); lcd.drawString(line2, SPEC_W / 2, 166);
+  if (pct >= 0) { lcd.drawRoundRect(40, 190, SPEC_W - 80, 10, 5, 0x4208); lcd.fillRoundRect(40, 190, (SPEC_W - 80) * pct / 100, 10, 5, 0x2D7F); }
+  lcd.endWrite();
+}
+
+// ---------- extras da placa ----------
+static void led(uint8_t r, uint8_t g, uint8_t b) {
+  if (!dev.cfg.led) r = g = b = 0;
+  digitalWrite(pin::LED_R, r ? LOW : HIGH); digitalWrite(pin::LED_G, g ? LOW : HIGH); digitalWrite(pin::LED_B, b ? LOW : HIGH);
+}
+static void clickNow() {
+  const int duty = map(constrain(dev.cfg.volume, 0, 100), 0, 100, 0, 128); if (!duty) return;
+  ledcWriteTone(2, 2400); ledcWrite(2, duty); clickOff = millis() + 12;
+}
+static void brightnessTick(uint32_t now) {
+  if (now - lastLvl < 250) return; lastLvl = now;
+  struct tm t; const int hour = localTime(t) ? t.tm_hour : 12;
+  int lv = dev.level(hour);
+  if (dev.cfg.ldr && lv > 0) {
+    const int raw = analogRead(pin::LDR);                            // 0 = muita luz ... ~1500+ = escuro (ajuste quando a placa chegar)
+    ldrAvg = ldrAvg < 0 ? raw : ldrAvg * 0.9f + raw * 0.1f;
+    const float amb = 1.0f - constrain(ldrAvg / 1500.0f, 0.0f, 1.0f); // 1 = claro
+    lv = (int)(lv * (0.25f + 0.75f * amb));
+  }
+  const int b = lv <= 0 ? 0 : max(4, lv * 255 / 100);
+  if (b != curBright) { curBright = b; lcd.setBrightness(b); }
+}
+
+// ---------- interface com a lógica da tela ----------
+class App : public Host {
+ public:
+  bool loadPage(int idx, Page& out) override { return store.loadPage(idx, out); }
+  void press(const std::string& page, int i, bool lg) override {
+    JsonDocument d; d["page"] = page.c_str(); d["i"] = i; d["long"] = lg; sendJson(FR_PRESS, d);
+  }
+  void cmd(const std::string& n, const std::string& a) override {
+    JsonDocument d; d["n"] = n.c_str(); if (!a.empty()) d["a"] = serialized(a.c_str()); sendJson(FR_CMD, d);
+  }
+  void gesture(const char* g, const std::string& page) override { JsonDocument d; d["g"] = g; d["page"] = page.c_str(); sendJson(FR_GESTURE, d); }
+  void pageView(const std::string& id) override { JsonDocument d; d["id"] = id.c_str(); sendJson(FR_PAGEVIEW, d); }
+  void click() override { clickNow(); }
+  int rnd(int lo, int hi) override { return lo + (int)(esp_random() % (uint32_t)(hi - lo + 1)); }
+};
+static App app;
+
+static void reloadConfig() {
+  BoardCfg c; if (!store.loadCfg(c)) c = BoardCfg();
+  lcd.setRotation(c.rotate ? 3 : 1);
+  dev.setConfig(c);
+}
+
+// ---------- quadros do PC ----------
+static void hello() {
+  JsonDocument d;
+  d["fw"] = SPEC_FW_VERSION; d["pack"] = assets.ok ? assets.hash : 0; d["cfg"] = dev.cfg.loaded ? dev.cfg.hash : 0;
+  d["w"] = SPEC_W; d["h"] = SPEC_H; d["heap"] = ESP.getFreeHeap(); d["mac"] = WiFi.macAddress();
+  if (WiFi.status() == WL_CONNECTED) { d["ip"] = WiFi.localIP().toString(); d["rssi"] = WiFi.RSSI(); }
+  d["key"] = lanKey;
+  sendJson(FR_HELLO, d);
+}
+
+static void onFrame(Via via, uint8_t t, const uint8_t* p, uint32_t n) {
+  const uint32_t now = millis();
+  auto json = [&](JsonDocument& d) { return !deserializeJson(d, (const char*)p, n); };
+  switch (t) {
+    case FR_HELLO: hello(); dev.setLink(via == Via::Usb ? "USB" : "Wi-Fi"); break;
+    case FR_PONG: break;
+    case FR_PING: link_.send(FR_PONG, nullptr, 0); break;
+    case FR_TIME: {
+      JsonDocument d; if (!json(d)) break;
+      struct timeval tv = { (time_t)(d["epoch"] | 0LL), 0 }; settimeofday(&tv, nullptr); timeOk = true;
+      const int32_t tz = d["tz"] | -180; if (tz != tzMin) { tzMin = tz; prefs.putInt("tz", tz); }
+      break;
+    }
+    case FR_VALS: {
+      JsonDocument d; if (!json(d)) break;
+      dev.vals.merge(d.as<JsonObjectConst>()); dev.dirty = true; break;
+    }
+    case FR_COVER: {   // [u8 tamanho da chave][chave][u16 w][u16 h][RGB565 LE]
+      if (n < 1) break; const uint8_t kl = p[0]; if (n < 1u + kl + 4u) break;
+      const uint16_t w = p[1 + kl] | (p[2 + kl] << 8), h = p[3 + kl] | (p[4 + kl] << 8);
+      if (w > 128 || h > 128 || n < 5u + kl + (uint32_t)w * h * 2u) break;
+      static uint16_t* cover = nullptr; static uint32_t coverCap = 0;
+      if (coverCap < (uint32_t)w * h) { free(cover); cover = (uint16_t*)malloc(w * h * 2); coverCap = cover ? w * h : 0; }
+      if (!cover) break;
+      memcpy(cover, p + 5 + kl, w * h * 2);
+      assets.imgKey.assign((const char*)p + 1, kl); assets.img.w = w; assets.img.h = h; assets.img.px = cover; dev.dirty = true;
+      break;
+    }
+    case FR_GOTO: { JsonDocument d; if (json(d)) dev.gotoId(d["id"] | "", now); break; }
+    case FR_TOAST: { JsonDocument d; if (json(d)) dev.showToast(d["text"] | "", (d["err"] | 0) != 0, now); break; }
+    case FR_PACK_BEGIN: {
+      JsonDocument d; if (!json(d)) { ack(t, false, "json"); break; }
+      store.unmapPack(assets); receiving = true; recvWhat = "Gravando icones e fontes";
+      systemScreen("Recebendo do PC", recvWhat, "", 0);
+      String err; const bool ok = store.packBegin(d["size"] | 0u, err); ack(t, ok, err.c_str());
+      break;
+    }
+    case FR_PACK_DATA: {
+      if (n < 4) { ack(t, false, "curto"); break; }
+      const uint32_t off = p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
+      const bool ok = store.packData(off, p + 4, n - 4); ack(t, ok, "falha ao gravar");
+      if ((off / 4096) % 16 == 0) systemScreen("Recebendo do PC", recvWhat, String(store.packProgress() / 1024) + " de " + String(store.packTotal() / 1024) + " KB", store.packProgress() * 100 / max(1u, store.packTotal()));
+      break;
+    }
+    case FR_PACK_END: {
+      JsonDocument d; json(d); String err;
+      bool ok = store.packEnd(d["hash"] | 0u, err);
+      const bool mapped = store.mapPack(assets); if (ok && !mapped) { ok = false; err = "não consegui abrir o pacote"; }
+      receiving = false; dev.dirty = true; ack(t, ok, err.c_str());
+      break;
+    }
+    case FR_CFG_BEGIN: { receiving = true; recvWhat = "Recebendo paginas"; const bool ok = store.cfgBegin(p, n); ack(t, ok, "falha ao gravar"); systemScreen("Recebendo do PC", recvWhat, "", -1); break; }
+    case FR_PAGE: {
+      JsonDocument d; JsonDocument filter; filter["i"] = true;
+      if (deserializeJson(d, (const char*)p, n, DeserializationOption::Filter(filter))) { ack(t, false, "json"); break; }
+      ack(t, store.cfgPage(d["i"] | -1, p, n), "falha ao gravar"); break;
+    }
+    case FR_CFG_END: { const bool ok = store.cfgEnd(); receiving = false; if (ok) reloadConfig(); ack(t, ok, "falha ao trocar a configuracao"); break; }
+    case FR_WIFI: {
+      JsonDocument d; if (!json(d)) break;
+      const String ssid = d["ssid"] | ""; prefs.putString("ssid", ssid);
+      if (!d["pass"].isNull()) prefs.putString("pass", (const char*)(d["pass"] | ""));
+      lanKey = (const char*)(d["key"] | ""); prefs.putString("key", lanKey);
+      link_.startWifi(ssid, prefs.getString("pass", ""));
+      logPc("wifi: " + ssid);
+      break;
+    }
+    case FR_REBOOT: delay(100); ESP.restart(); break;
+    case FR_CALIBRATE: {
+      uint16_t cal[8]; lcd.fillScreen(TFT_BLACK); lcd.setTextDatum(textdatum_t::middle_center); lcd.setTextColor(TFT_WHITE); lcd.setFont(&fonts::Font2);
+      lcd.drawString("Toque nas pontas das setas", SPEC_W / 2, SPEC_H / 2);
+      lcd.calibrateTouch(cal, TFT_WHITE, TFT_BLACK, 20); prefs.putBytes("cal", cal, sizeof cal); dev.dirty = true;
+      break;
+    }
+    default: break;
+  }
+}
+
+// ---------- sem PC: hora pela internet e clima direto do Open-Meteo ----------
+static void offlineWeather(uint32_t now) {
+  if (!dev.offline || !dev.cfg.offlineOn || !dev.cfg.hasPos || WiFi.status() != WL_CONNECTED) return;
+  if (lastWx && now - lastWx < 15 * 60000u) return;
+  lastWx = now ? now : 1;
+  char url[256];
+  snprintf(url, sizeof url, "http://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto", dev.cfg.lat, dev.cfg.lon);
+  HTTPClient http; http.setTimeout(6000);
+  if (!http.begin(url)) return;
+  if (http.GET() == 200) {
+    JsonDocument d;
+    if (!deserializeJson(d, http.getStream())) {
+      const int code = d["current"]["weather_code"] | 3; const bool day = (d["current"]["is_day"] | 1) != 0;
+      dev.vals.setStr("wx.temp.t", degTxt(d["current"]["temperature_2m"] | 0.0));
+      dev.vals.setStr("wx.kind", wxKind(code, day)); dev.vals.setStr("wx.desc", wxText(code));
+      if (!d["daily"]["temperature_2m_max"][0].isNull())
+        dev.vals.setStr("wx.mm.t", "M\xC3\xA1x " + degTxt(d["daily"]["temperature_2m_max"][0] | 0.0) + " \xC2\xB7 M\xC3\xADn " + degTxt(d["daily"]["temperature_2m_min"][0] | 0.0));
+      dev.dirty = true;
+    }
+  }
+  http.end();
+}
+
+// ---------- toque ----------
+static bool wasDown = false; static int lastX = 0, lastY = 0;
+static void touchTick(uint32_t now) {
+  lgfx::touch_point_t tp; const bool down = lcd.getTouch(&tp) > 0;
+  if (down) {
+    const int x = constrain(tp.x, 0, SPEC_W - 1), y = constrain(tp.y, 0, SPEC_H - 1);
+    if (!wasDown) dev.onDown(x, y, now); else if (x != lastX || y != lastY) dev.onMove(x, y, now);
+    lastX = x; lastY = y;
+  } else if (wasDown) dev.onUp(lastX, lastY, now);
+  wasDown = down;
+}
+
+// ---------- desenho em faixas ----------
+static void render(uint32_t now) {
+  lcd.startWrite();
+  for (int y0 = 0; y0 < SPEC_H; y0 += STRIP) {
+    const int h = min(STRIP, SPEC_H - y0);
+    Frame F(SPEC_W, h, stripA); F.clear(0);
+    dev.renderStrip(F, y0, stripB, now);
+    lcd.pushImage(0, y0, SPEC_W, h, (const lgfx::rgb565_t*)stripA);
+  }
+  lcd.endWrite();
+}
+
+void setup() {
+  pinMode(pin::LED_R, OUTPUT); pinMode(pin::LED_G, OUTPUT); pinMode(pin::LED_B, OUTPUT);
+  digitalWrite(pin::LED_R, HIGH); digitalWrite(pin::LED_G, HIGH); digitalWrite(pin::LED_B, HIGH);
+  ledcSetup(2, 2400, 8); ledcAttachPin(pin::SPK, 2); ledcWrite(2, 0);
+  analogSetPinAttenuation(pin::LDR, ADC_0db);
+
+  lcd.init(); lcd.setRotation(1); lcd.setBrightness(160); lcd.fillScreen(TFT_BLACK);
+  stripA = (uint16_t*)heap_caps_malloc(SPEC_W * STRIP * 2, MALLOC_CAP_DMA);
+  stripB = (uint16_t*)heap_caps_malloc(SPEC_W * STRIP * 2, MALLOC_CAP_8BIT);
+
+  prefs.begin("cranko", false);
+  tzMin = prefs.getInt("tz", -180); lanKey = prefs.getString("key", "");
+  uint16_t cal[8];
+  if (prefs.getBytes("cal", cal, sizeof cal) == sizeof cal) lcd.setTouchCalibrate(cal);
+  else {   // primeira vez: calibrar o toque
+    lcd.setTextDatum(textdatum_t::middle_center); lcd.setTextColor(TFT_WHITE); lcd.setFont(&fonts::Font2);
+    lcd.drawString("Toque nas pontas das setas", SPEC_W / 2, SPEC_H / 2);
+    lcd.calibrateTouch(cal, TFT_WHITE, TFT_BLACK, 20); prefs.putBytes("cal", cal, sizeof cal);
+  }
+
+  link_.onFrame = onFrame; link_.begin();
+  const bool fsOk = store.begin();
+  dev.begin(&app, &assets);
+  store.mapPack(assets);
+  reloadConfig();
+  if (!fsOk) systemScreen("Erro na memoria", "LittleFS ou particao assets", "Regrave o firmware pelo app", -1);
+
+  const String ssid = prefs.getString("ssid", "");
+  if (ssid.length()) { link_.startWifi(ssid, prefs.getString("pass", "")); configTime(0, 0, "pool.ntp.org", "time.google.com"); }
+}
+
+void loop() {
+  const uint32_t now = millis();
+  link_.loop();
+  if (clickOff && now > clickOff) { ledcWrite(2, 0); clickOff = 0; }
+
+  // presença do PC: pede "pong" de vez em quando; sem resposta, entra no modo sem PC
+  if (link_.active != Via::None && now - lastPing > 2500) { lastPing = now; link_.send(FR_PING, nullptr, 0); }
+  const bool pc = link_.connected(now);
+  dev.setOffline(!pc, WiFi.status() == WL_CONNECTED ? "Sem conex\xC3\xA3o com o PC" : "Sem PC e sem Wi\xE2\x80\x91" "Fi");
+  if (!pc) dev.setLink("");
+  led(!pc, pc && link_.active == Via::Usb, pc && link_.active == Via::Wifi);   // vermelho sem PC, verde no cabo, azul no Wi-Fi
+  if (!pc && !timeOk && time(nullptr) > 1600000000) timeOk = true;   // hora veio do NTP
+  offlineWeather(now);
+
+  if (receiving && now - link_.lastRx > 15000) { receiving = false; store.mapPack(assets); reloadConfig(); }   // transferência caiu no meio
+  if (receiving) { delay(1); return; }
+  touchTick(now);
+  brightnessTick(now);
+
+  struct tm t; const bool hasT = localTime(t);
+  if (hasT) { static int lastS = -1; if (t.tm_sec != lastS) { lastS = t.tm_sec; timeVals({ t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec, t.tm_wday }, dev.timev); } }
+  if (!dev.cfg.loaded || !assets.ok) {
+    static uint32_t lastSys = 0;
+    if (now - lastSys > 2000) {
+      lastSys = now;
+      const String l2 = link_.ip().length() ? "Wi-Fi " + link_.ip() : "Cabo USB 921600";
+      systemScreen(pc ? "Conectada ao PC" : "Aguardando o PC", "Abra o Cranko Deck > Placa ESP32 > Aplicar", l2, -1);
+    }
+    delay(5); return;
+  }
+  if (dev.tick(now, hasT ? t.tm_hour : 12)) render(now);
+  delay(2);
+}

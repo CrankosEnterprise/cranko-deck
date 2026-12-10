@@ -1,0 +1,60 @@
+/* Cranko Deck - aba "Placa ESP32" */
+@font-face { font-family: 'CDMont'; font-weight: 500; font-style: normal; src: url('../assets/fonts/montserrat-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'CDMont'; font-weight: 700; font-style: normal; src: url('../assets/fonts/montserrat-latin-700-normal.woff2') format('woff2'); }
+
+.esp-head { display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.esp-head .grow { flex: 1; min-width: 260px; }
+.esp-conn { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--card); border-radius: 12px; padding: 10px 12px; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.07); }
+.esp-conn .what { display: flex; flex-direction: column; min-width: 170px; }
+.esp-conn .what b { font-size: 13px; } .esp-conn .what small { color: var(--text2); font-size: 11.5px; }
+.esp-conn .pend { font-size: 11.5px; color: var(--orange); font-weight: 600; }
+.esp-prog { height: 4px; border-radius: 2px; background: rgba(255,255,255,.1); overflow: hidden; width: 160px; }
+.esp-prog i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
+
+.esp-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.esp-top .spacer { flex: 1; }
+.esp-top .pchip { display: inline-flex; align-items: center; gap: 6px; }
+.esp-top .pchip svg { width: 14px; height: 14px; }
+.esp-top .pchip.hid { opacity: .65; font-style: italic; }
+
+.esp-main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.esp-stage { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+.esp-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
+
+/* moldura da CYD (placa amarela) */
+.cyd { position: relative; background: linear-gradient(160deg, #f6c544, #e0a91f); border-radius: 10px; padding: 14px 40px 14px 14px; box-shadow: 0 10px 30px rgba(0,0,0,.45), inset 0 0 0 1px rgba(0,0,0,.25); }
+.cyd::before { content: ''; position: absolute; right: 12px; top: 50%; width: 14px; height: 34px; margin-top: -17px; border-radius: 3px; background: linear-gradient(180deg, #c9ccd2, #8d9098); box-shadow: inset 0 0 0 1px rgba(0,0,0,.3); }
+.cyd::after { content: 'ESP32-2432S028R'; position: absolute; left: 16px; bottom: 1px; font: 600 8px/1 monospace; color: rgba(60,40,0,.55); letter-spacing: .08em; }
+.cyd .bezel { position: relative; background: #000; padding: 5px; border-radius: 3px; box-shadow: inset 0 0 0 1px #333; }
+.cyd canvas { display: block; image-rendering: pixelated; touch-action: none; cursor: pointer; }
+.cyd .led { position: absolute; right: 16px; top: 12px; width: 6px; height: 6px; border-radius: 50%; background: #333; }
+.cyd .led.on { background: #30d158; box-shadow: 0 0 6px #30d158; } .cyd .led.blue { background: #0a84ff; box-shadow: 0 0 6px #0a84ff; }
+.cyd .ov { position: absolute; left: 5px; top: 5px; pointer-events: none; }
+.cyd .ov .slot { position: absolute; border-radius: 4px; pointer-events: auto; cursor: pointer; }
+.cyd .ov .slot:hover { box-shadow: inset 0 0 0 2px rgba(255,255,255,.55); }
+.cyd .ov .slot.sel { box-shadow: inset 0 0 0 2px #fff, 0 0 0 2px var(--accent); }
+.cyd .ov .slot.empty { border: 1px dashed rgba(255,255,255,.28); }
+.cyd .ov .slot.empty:hover::after { content: '+'; position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255,255,255,.7); font-size: 18px; }
+.cyd .ov .slot.drop { box-shadow: inset 0 0 0 2px var(--orange); }
+
+.esp-hint { color: var(--text3); font-size: 11.5px; text-align: center; max-width: 520px; }
+.esp-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.esp-tabs button { border: 0; border-radius: 7px; padding: 5px 10px; background: rgba(255,255,255,.07); font-size: 12px; color: var(--text2); cursor: default; }
+.esp-tabs button.on { background: var(--accent); color: #fff; }
+.esp-sec { font-size: 11.5px; font-weight: 600; color: var(--text3); text-transform: uppercase; letter-spacing: .04em; margin: 16px 0 8px; }
+.esp-row { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
+.esp-row > span:first-child { flex: 1; min-width: 0; }
+.esp-row .d { display: block; font-size: 11.5px; color: var(--text3); }
+.esp-row select, .esp-row input[type=number] { width: auto; min-width: 90px; }
+.esp-row input[type=range] { width: 130px; accent-color: var(--accent); }
+.esp-themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.esp-theme { border: 0; border-radius: 10px; padding: 6px; background: rgba(255,255,255,.05); cursor: default; display: flex; flex-direction: column; gap: 5px; align-items: stretch; font-size: 11.5px; color: var(--text2); }
+.esp-theme.on { box-shadow: 0 0 0 2px var(--accent); color: #fff; }
+.esp-theme .pv { height: 34px; border-radius: 6px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 4px; }
+.esp-theme .pv i { border-radius: 3px; }
+.esp-list .it { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.esp-list .it input, .esp-list .it select { flex: 1; min-width: 0; }
+.esp-log { font: 11px/1.45 ui-monospace, Consolas, monospace; background: rgba(0,0,0,.25); border-radius: 8px; padding: 8px; max-height: 140px; overflow: auto; color: var(--text2); white-space: pre-wrap; }
+.esp-note { font-size: 12px; color: var(--text2); background: rgba(255,255,255,.05); border-radius: 9px; padding: 9px 11px; margin-bottom: 10px; }
+.esp-note.warn { background: rgba(255,159,10,.12); color: #ffcf8a; }
+.esp-size { font-size: 11.5px; color: var(--text3); }

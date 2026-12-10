@@ -1,0 +1,82 @@
+// Cranko Deck - a lógica da tela (porta de shared/esp/sim.js): toque curto/longo, deslizar, gestos,
+// confirmação, aviso, tela de descanso e transições. Portável: o hardware entra pela interface Host.
+#pragma once
+#include <stdint.h>
+#include <string>
+#include <vector>
+#include "model.h"
+#include "assets.h"
+#include "raster.h"
+
+struct PageInfo { std::string id, name; bool hidden = false; };
+
+struct BoardCfg {
+  bool loaded = false;
+  std::vector<PageInfo> pages;
+  uint32_t accent = 0x0A84FF; std::string transition = "slide";
+  int brightness = 100; bool ldr = false, led = true, click = true, rotate = false; int volume = 40;
+  bool nightOn = false; int nightFrom = 22, nightTo = 7, nightLevel = 20;
+  bool saverOn = true; int saverAfter = 5; std::string saverMode = "clock";
+  bool offlineOn = true; bool hasPos = false; double lat = 0, lon = 0;
+  uint32_t hash = 0, pack = 0;
+  bool parse(JsonObjectConst h);
+};
+
+class Host {
+ public:
+  virtual ~Host() {}
+  virtual bool loadPage(int idx, Page& out) = 0;    // idx 0..n-1, 100 descanso, 101 sem PC
+  virtual void press(const std::string& pageId, int i, bool lg) = 0;
+  virtual void cmd(const std::string& n, const std::string& aJson) = 0;
+  virtual void gesture(const char* g, const std::string& pageId) = 0;
+  virtual void pageView(const std::string& id) = 0;
+  virtual void click() = 0;
+  virtual int rnd(int lo, int hi) = 0;
+};
+
+class Device {
+ public:
+  Host* host = nullptr; Assets* A = nullptr; BoardCfg cfg;
+  Vals vals, timev, local;
+  Page cur, from, saverPg, offlinePg;
+  int page = 0;
+  bool saver = false, offline = false, dirty = true;
+  bool simDim = false;          // no simulador o brilho vira escurecimento; na placa vai para a luz de fundo
+
+  void begin(Host* h, Assets* a) { host = h; A = a; local.setStr("link.kind", ""); }
+  void setConfig(const BoardCfg& c);
+  void setOffline(bool on, const char* msg);
+  void setLink(const char* kind) { const Val* v = local.get("link.kind"); if (v && v->s == kind) return; local.setStr("link.kind", kind); dirty = true; }
+  void gotoId(const std::string& id, uint32_t now);
+  void showToast(const std::string& msg, bool err, uint32_t now) { toastMsg = msg; toastErr = err; toastT = now + 1800; dirty = true; }
+  void startSaverNow() { if (cfg.saverOn) { saver = true; dirty = true; } }
+  const std::string& currentId() const { return cur.id; }
+  void wake(uint32_t now) { idleAt = now; if (saver) { saver = false; dirty = true; } }
+
+  bool tick(uint32_t now, int hour);        // true = precisa redesenhar
+  void renderStrip(Frame& F, int y0, uint16_t* tmp, uint32_t now);
+  int level(int hour) const;                // brilho efetivo 0-100 (noite e descanso incluídos)
+
+  void onDown(int x, int y, uint32_t now);
+  void onMove(int x, int y, uint32_t now);
+  void onUp(int x, int y, uint32_t now);
+
+ private:
+  struct Tr { bool on = false; bool fade = false; int dir = 1; uint32_t t0 = 0, ms = 240; } tr;
+  struct Down { bool on = false, consumed = false, pressed = false, moved = false, longFired = false; int x = 0, y = 0; uint32_t t = 0, sent = 0; int hit = -1; } down;
+  struct Confirm { bool on = false; std::string title; Hit hit; } confirm;
+  std::string toastMsg; bool toastErr = false; uint32_t toastT = 0;
+  uint32_t idleAt = 0, lastBgTap = 0, lastSs = 0, lastSec = 0;
+  int lastHour = -1;
+
+  ValView view() const { ValView v; v.L[0] = &local; v.L[1] = &timev; v.L[2] = &vals; return v; }
+  std::vector<int> visible() const;
+  void go(int i, int dir, uint32_t now);
+  void step(int d, uint32_t now);
+  int hitAt(int x, int y) const;
+  void slide(const Hit& h, int x, int y, uint32_t now);
+  void tap(const Hit& h, uint32_t now);
+  void runPress(const Hit& h);
+  void doClick() { if (cfg.click && host) host->click(); }
+  int nightAlpha(int hour) const;
+};

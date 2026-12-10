@@ -1,0 +1,8 @@
+# Cranko Deck - CYD 2.8" (4 MB). "assets" guarda o pacote de fontes e ícones enviado pelo app (lido direto da flash).
+# Name,    Type, SubType,  Offset,   Size
+nvs,       data, nvs,      0x9000,   0x5000
+phy_init,  data, phy,      0xe000,   0x1000
+factory,   app,  factory,  0x10000,  0x1E0000
+assets,    data, 0x40,     0x1F0000, 0x100000
+spiffs,    data, spiffs,   0x2F0000, 0x100000
+coredump,  data, coredump, 0x3F0000, 0x10000

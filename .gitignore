@@ -29,3 +29,8 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# Firmware da placa ESP32 (gerados)
+firmware/.pio/
+firmware-dist/
+vendor/esptool/

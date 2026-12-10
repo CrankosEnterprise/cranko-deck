@@ -62,6 +62,15 @@ Além das páginas de botões tradicionais, o Cranko Deck oferece telas dedicada
 - Funciona em segundo plano com controle de instância única (*Single Instance Lock*).
 - Menu rápido na bandeja do Windows para abrir o aplicativo, reenviar o painel ao celular, ligar/desligar a tela do painel, alternar o modo caixa de som e habilitar inicialização automática com o Windows.
 
+### 7. Tela Física ESP32 (CYD 2.8" — "placa amarela")
+A aba **Placa ESP32** transforma uma ESP32-2432S028R (320×240, toque resistivo) em um deck físico ligado ao PC pelo cabo USB ou pelo Wi-Fi.
+- **Simulador fiel:** a tela da placa aparece dentro do app com os mesmos pixels que a placa vai mostrar. No modo *Usar*, o simulador funciona como um deck de verdade (toques executam as ações no PC).
+- **Páginas:** Botões, Apps (ícone real do programa), Relógio, Clima, Monitor de hardware, Tocando agora (com capa), Discord, Mixer de volume por app e Ping. Também dá para importar uma página do celular.
+- **Personalização:** 6 temas prontos + ajustes finos (cores, cantos, tamanhos, barra de status, transição) e estilo por botão; botões com estado (ex.: muda quando o Discord está mudo).
+- **Gestos e perfis:** deslizar para cima/baixo e toque duplo com ações próprias; troca automática de página conforme o programa em foco no PC.
+- **Placa:** brilho, brilho automático pelo sensor de luz, modo noturno, tela de descanso, LED RGB de status, clique sonoro e modo **sem PC** (relógio e clima direto pelo Wi-Fi da placa).
+- **Aplicar na placa:** envia ícones, fontes e páginas pela serial; o firmware também é gravado pelo próprio app (esptool).
+
 ---
 
 ## 🏗️ Arquitetura do Projeto
@@ -177,6 +186,23 @@ npm start
 *(O script `npm run dev` também executa `electron .`.)*
 
 > **Dica no PowerShell:** Caso a política de execução do Windows bloqueie `npm.ps1`, utilize `npm.cmd` no lugar de `npm` (ex.: `npm.cmd install`, `npm.cmd start`).
+
+---
+
+## 🔌 Firmware da Placa ESP32
+
+O firmware fica em `firmware/` (PlatformIO + Arduino + LovyanGFX). A tela não usa LVGL: o app monta cada página como uma lista de desenho e o firmware a desenha com o **mesmo rasterizador** do simulador (`shared/esp/raster.js` ⇄ `firmware/src/core/raster.cpp`), por isso o simulador mostra exatamente os pixels da placa. Fontes (Montserrat) e ícones são gerados no PC e gravados numa partição própria da placa.
+
+```powershell
+npm run spec:gen   # gera firmware/include/spec.h a partir de shared/esp/spec.js
+npm run fw:build   # compila (precisa do PlatformIO) e copia os .bin para firmware-dist/
+npm run test:fw    # confere no PC que o C++ da placa gera os mesmos pixels do simulador (precisa de g++ ou Visual Studio C++)
+npm run test:esp   # testa o protocolo serial e o pacote de ícones/fontes
+```
+
+**Primeira gravação:** conecte a placa no USB (driver CH340 se a porta COM não aparecer), abra **Placa ESP32 › Conexão**, clique em **Baixar** (esptool) e depois em **Instalar / atualizar firmware**. Na primeira inicialização a placa pede a calibração do toque. Depois disso é só clicar em **Aplicar na placa**.
+
+> A CYD de **duas portas USB** usa o controlador ST7789: descomente `-DCYD_ST7789` em `firmware/platformio.ini`.
 
 ---
 

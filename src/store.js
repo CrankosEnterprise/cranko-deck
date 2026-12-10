@@ -232,12 +232,114 @@ function defaultPages(n) {
   return [{ id: uid('p'), name: 'Principal', type: 'buttons', buttons: fitButtons(b, n) }];
 }
 
+// ---- placa ESP32 (CYD 2.8") ----
+const ESP_PAGE_TYPES = ['buttons', 'apps', 'clock', 'weather', 'hardware', 'media', 'discord', 'mixer', 'ping'];
+const ESP_THEMES = ['dark', 'light', 'neon', 'retro', 'ocean', 'sunset'];
+const ESP_TILES = ['auto', 'solid', 'gradient', 'outline'];
+const ESP_SIZES = ['sm', 'md', 'lg'];
+const ESP_STATUS = ['time', 'page', 'cpu', 'ram', 'link', 'weather', 'date', 'none'];
+const ESP_STATES = ['', 'discord.mute', 'discord.deaf', 'media.playing', 'obs.recording', 'obs.streaming'];
+const ESP_HW = ['cpu', 'gpu', 'ram', 'vram', 'cpuTemp', 'gpuTemp', 'disk', 'netDown', 'netUp'];
+const ESP_GESTURES = ['up', 'down', 'double'];
+
+function bool(v, d) { return typeof v === 'boolean' ? v : d; }
+function sanitizeEspButton(b) {
+  const base = sanitizeButton(b); if (!base) return null;
+  const s = b.style && typeof b.style === 'object' ? b.style : {};
+  base.stateFrom = oneOf(b.stateFrom, ESP_STATES, '');
+  base.icon2 = str(b.icon2, 30);
+  base.style = { tile: oneOf(s.tile, ESP_TILES, 'auto'), iconSize: oneOf(s.iconSize, ESP_SIZES, ''), labelSize: oneOf(s.labelSize, ESP_SIZES, ''), textColor: hex(s.textColor, ''), iconColor: hex(s.iconColor, '') };
+  return base;
+}
+function espSlots(p, grid) {
+  const o = p.opts || {};
+  if (p.type === 'apps') return (o.cols || 4) * (o.rows || 2);
+  return (o.cols || grid.cols) * (o.rows || grid.rows);
+}
+function sanitizeEspOpts(type, raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  switch (type) {
+    case 'buttons': return { cols: int(r.cols, 0, 5, 0), rows: int(r.rows, 0, 4, 0) };
+    case 'apps': return { cols: int(r.cols, 1, 5, 4), rows: int(r.rows, 1, 4, 2) };
+    case 'clock': return { template: oneOf(r.template, ['big', 'minimal', 'weather'], 'big'), h24: bool(r.h24, true), seconds: bool(r.seconds, false), date: bool(r.date, true), color: hex(r.color, '') };
+    case 'weather': return { mode: oneOf(r.mode, ['hourly', 'daily'], 'hourly') };
+    case 'hardware': { const m = Array.isArray(r.metrics) ? r.metrics.filter((x) => ESP_HW.includes(x)).slice(0, 6) : []; return { template: oneOf(r.template, ['bars', 'graphs', 'big'], 'bars'), metrics: m.length ? m : ['cpu', 'gpu', 'ram', 'cpuTemp'], mono: !!r.mono }; }
+    case 'mixer': return { count: int(r.count, 2, 6, 5), apps: Array.isArray(r.apps) ? r.apps.slice(0, 6).map((x) => str(x, 60).toLowerCase()).filter(Boolean) : [] };
+    default: return {};
+  }
+}
+function sanitizeEspPages(raw, grid) {
+  const arr = Array.isArray(raw) ? raw.slice(0, 12) : []; const seen = new Set();
+  return arr.map((p, i) => {
+    let id = str(p && p.id, 30) || uid('e'); if (seen.has(id)) id = uid('e'); seen.add(id);
+    const type = oneOf(p && p.type, ESP_PAGE_TYPES, 'buttons');
+    const out = { id, name: str(p && p.name, 24) || ('Página ' + (i + 1)), type, hidden: !!(p && p.hidden), bg: hex(p && p.bg, ''), opts: sanitizeEspOpts(type, p && p.opts) };
+    if (type === 'buttons' || type === 'apps') { const n = espSlots(out, grid); out.buttons = []; for (let k = 0; k < n; k++) out.buttons.push(sanitizeEspButton(p && p.buttons && p.buttons[k])); }
+    return out;
+  });
+}
+function defaultEspPages(grid) {
+  const n = grid.cols * grid.rows;
+  const b = [
+    mk('Anterior', '#5E5CE6', 'prev', { type: 'media', key: 'prev' }), Object.assign(mk('Play', '#30D158', 'play', { type: 'media', key: 'playpause' }), { stateFrom: 'media.playing', icon2: 'pause', label2: 'Pausar', color2: '#FF9F0A' }),
+    mk('Próxima', '#5E5CE6', 'next', { type: 'media', key: 'next' }), mk('Mudo', '#FF453A', 'mute', { type: 'media', key: 'mute' }),
+    mk('Vol −', '#FF9F0A', 'voldown', { type: 'media', key: 'voldown' }), mk('Vol +', '#FF9F0A', 'volup', { type: 'media', key: 'volup' }),
+    mk('Captura', '#0A84FF', 'screenshot', { type: 'hotkey', keys: 'win+shift+s' }), mk('Desktop', '#64D2FF', 'monitor', { type: 'hotkey', keys: 'win+d' }),
+    mk('Bloquear', '#8E8E93', 'lock', { type: 'system', cmd: 'lock' }), mk('Tarefas', '#BF5AF2', 'cpu', { type: 'system', cmd: 'taskmgr' }),
+    mk('Explorer', '#FFD60A', 'folder', { type: 'system', cmd: 'explorer' }), mk('Calc', '#3A3A3C', 'calc', { type: 'system', cmd: 'calc' })
+  ].slice(0, n);
+  return [
+    { id: uid('e'), name: 'Principal', type: 'buttons', opts: {}, buttons: b },
+    { id: uid('e'), name: 'Relógio', type: 'clock', opts: { template: 'weather' } },
+    { id: uid('e'), name: 'Hardware', type: 'hardware', opts: {} },
+    { id: uid('e'), name: 'Tocando agora', type: 'media', opts: {} }
+  ];
+}
+function sanitizeEsp(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const o = (k) => (r[k] && typeof r[k] === 'object' ? r[k] : {});
+  const g = o('grid'); const st = o('style'); const ss = o('status'); const bd = o('board'); const nt = bd.night && typeof bd.night === 'object' ? bd.night : {};
+  const sv = o('saver'); const ge = o('gestures'); const wf = o('wifi'); const net = o('net'); const off = o('offline');
+  const grid = { cols: int(g.cols, 1, 5, 4), rows: int(g.rows, 1, 4, 3) };
+  const gestures = {}; for (const k of ESP_GESTURES) gestures[k] = sanitizeAction(ge[k]);
+  const targets = Array.isArray(net.targets) ? net.targets.slice(0, 4).map((t) => ({ name: str(t && t.name, 20) || 'Alvo', host: str(t && t.host, 120).trim() })).filter((t) => t.host) : null;
+  return {
+    enabled: bool(r.enabled, true), transport: oneOf(r.transport, ['auto', 'serial', 'wifi'], 'auto'), port: str(r.port, 20),
+    wifi: { on: bool(wf.on, false), ssid: str(wf.ssid, 32), tcpPort: int(wf.tcpPort, 1024, 65000, 47801) },
+    grid, theme: oneOf(r.theme, ESP_THEMES, 'dark'),
+    style: { accent: hex(st.accent, ''), bg: hex(st.bg, ''), bg2: hex(st.bg2, ''), text: hex(st.text, ''), tile: oneOf(st.tile, ESP_TILES, 'auto'), radius: int(st.radius, -1, 24, -1), iconSize: oneOf(st.iconSize, ESP_SIZES, 'md'), labelSize: oneOf(st.labelSize, ESP_SIZES, 'md'), labels: bool(st.labels, true), dots: bool(st.dots, true) },
+    status: { on: bool(ss.on, true), left: oneOf(ss.left, ESP_STATUS, 'time'), center: oneOf(ss.center, ESP_STATUS, 'page'), right: oneOf(ss.right, ESP_STATUS, 'cpu') },
+    transition: oneOf(r.transition, ['slide', 'fade', 'none'], 'slide'),
+    board: { brightness: int(bd.brightness, 5, 100, 80), ldr: bool(bd.ldr, false), led: bool(bd.led, true), click: bool(bd.click, true), volume: int(bd.volume, 0, 100, 40), rotate: bool(bd.rotate, false),
+      night: { on: bool(nt.on, false), from: int(nt.from, 0, 23, 22), to: int(nt.to, 0, 23, 7), level: int(nt.level, 1, 100, 15) } },
+    saver: { on: bool(sv.on, true), after: int(sv.after, 1, 240, 5), mode: oneOf(sv.mode, ['clock', 'dim', 'off'], 'clock') },
+    gestures,
+    profiles: Array.isArray(r.profiles) ? r.profiles.slice(0, 20).map((p) => ({ exe: str(p && p.exe, 80).toLowerCase().trim(), page: str(p && p.page, 30) })).filter((p) => p.exe && p.page) : [],
+    profileBack: bool(r.profileBack, true),
+    net: { targets: targets || [{ name: 'Google', host: '8.8.8.8' }, { name: 'Cloudflare', host: '1.1.1.1' }, { name: 'Discord', host: 'discord.com' }], intervalSec: int(net.intervalSec, 2, 60, 5), alertMs: int(net.alertMs, 50, 3000, 300) },
+    offline: { on: bool(off.on, true) },
+    pages: Array.isArray(r.pages) && r.pages.length ? sanitizeEspPages(r.pages, grid) : sanitizeEspPages(defaultEspPages(grid), grid)
+  };
+}
+// a grade mudou: reposiciona os botões das páginas que usam a grade geral, mantendo linha/coluna
+function regridEsp(oldEsp, esp) {
+  const a = oldEsp.grid; const b = esp.grid;
+  if (a.cols === b.cols && a.rows === b.rows) return esp;
+  esp.pages = esp.pages.map((p) => {
+    if (p.type !== 'buttons' || (p.opts && (p.opts.cols || p.opts.rows))) return p;
+    const nb = new Array(b.cols * b.rows).fill(null);
+    for (let r = 0; r < Math.min(a.rows, b.rows); r++) for (let c = 0; c < Math.min(a.cols, b.cols); c++) nb[r * b.cols + c] = (p.buttons || [])[r * a.cols + c] || null;
+    return Object.assign({}, p, { buttons: nb });
+  });
+  return esp;
+}
+
 function sanitizeConfig(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const settings = sanitizeSettings(r.settings);
   const n = settings.cols * settings.rows;
   const pages = Array.isArray(r.pages) && r.pages.length ? sanitizePages(r.pages, n) : defaultPages(n);
-  return { version: 2, settings, pages, social: sanitizeSocial(r.social) };
+  return { version: 2, settings, pages, social: sanitizeSocial(r.social), esp32: sanitizeEsp(r.esp32) };
 }
 
 class Store {
@@ -275,7 +377,17 @@ class Store {
     this.saveSoon();
     return this.cfg;
   }
-  replace(raw) { this.cfg = sanitizeConfig(raw); this.saveSoon(); return this.cfg; }
+  replace(raw) { this.cfg = sanitizeConfig(Object.assign({ esp32: this.cfg && this.cfg.esp32 }, raw)); this.saveSoon(); return this.cfg; }
+  // placa ESP32: grava a seção inteira (a grade nova reposiciona os botões)
+  setEsp(raw) {
+    const old = this.cfg.esp32;
+    const r = Object.assign({}, raw);
+    const grid = sanitizeEsp({ grid: r.grid, pages: [{}] }).grid;
+    if (Array.isArray(r.pages)) r.pages = regridEsp(old, { grid, pages: r.pages.map((p) => Object.assign({}, p, { buttons: p && p.buttons ? p.buttons.slice() : p && p.buttons })) }).pages;
+    this.cfg.esp32 = sanitizeEsp(r);
+    this.saveSoon();
+    return this.cfg.esp32;
+  }
   saveSoon() { clearTimeout(this._timer); this._timer = setTimeout(() => this.saveNow(), 250); }
   saveNow() {
     clearTimeout(this._timer);
@@ -289,6 +401,6 @@ class Store {
 }
 
 module.exports = {
-  Store, sanitizeConfig, sanitizeSettings, sanitizePages, sanitizeButton, sanitizeAction, sanitizeSocial, sanitizeOpts, defaultPages, DEFAULT_SETTINGS, uid,
+  Store, sanitizeConfig, sanitizeSettings, sanitizeEsp, sanitizeEspButton, ESP_PAGE_TYPES, ESP_HW, sanitizePages, sanitizeButton, sanitizeAction, sanitizeSocial, sanitizeOpts, defaultPages, DEFAULT_SETTINGS, uid,
   PAGE_TYPES, ICON_STYLES, SHAPES, CLOCK_TEMPLATES, HW_TEMPLATES, HW_METRICS, SOCIAL_TEMPLATES, WIDGET_TYPES, WIDGET_SIZES
 };

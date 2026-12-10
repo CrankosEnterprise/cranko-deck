@@ -1,0 +1,131 @@
+/* Cranko Deck ESP32 - valores ao vivo usados pelas listas de desenho ({chave} nos textos, barras, gráficos).
+   timeVals() existe igual no firmware (firmware/src/values.cpp): a placa calcula a hora sozinha.
+   ValueBook roda no PC: transforma hw/clima/mídia/Discord/mixer/ping em textos e números prontos (inteiros). */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.XESP = Object.assign(root.XESP || {}, factory());
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  const DAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  const DAYS_LONG = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
+  const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const MON3 = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const p2 = (n) => (n < 10 ? '0' : '') + n;
+
+  // t = { mo (0-11), d, h, mi, s, dow (0=domingo) }
+  function timeVals(t) {
+    const h12 = t.h % 12 || 12;
+    const hm = p2(t.h) + ':' + p2(t.mi);
+    return {
+      'time.hm': hm, 'time.hms': hm + ':' + p2(t.s), 'time.s': p2(t.s),
+      'time.hm12': h12 + ':' + p2(t.mi), 'time.hms12': h12 + ':' + p2(t.mi) + ':' + p2(t.s), 'time.ampm': t.h < 12 ? 'AM' : 'PM',
+      'time.dow': DAYS_LONG[t.dow], 'time.dm': t.d + ' de ' + MONTHS[t.mo],
+      'time.date': DAYS[t.dow] + ', ' + t.d + ' ' + MON3[t.mo]
+    };
+  }
+  function timeValsOf(date) { return timeVals({ mo: date.getMonth(), d: date.getDate(), h: date.getHours(), mi: date.getMinutes(), s: date.getSeconds(), dow: date.getDay() }); }
+
+  // ---------- formatos ----------
+  const R = (n) => Math.round(Number(n) || 0);
+  function pm(v, max) { const x = Math.round((Number(v) || 0) * 1000 / (max || 1)); return x < 0 ? 0 : (x > 1000 ? 1000 : x); }
+  function dec(n, d) { return Number(n).toFixed(d).replace('.', ','); }
+  function rate(b) { b = Number(b) || 0; if (b >= 1048576) return dec(b / 1048576, b >= 104857600 ? 0 : 1) + ' MB/s'; if (b >= 1024) return R(b / 1024) + ' KB/s'; return R(b) + ' B/s'; }
+  function rateN(b) { b = Number(b) || 0; if (b >= 1048576) return [dec(b / 1048576, b >= 104857600 ? 0 : 1), 'MB/s']; if (b >= 1024) return [String(R(b / 1024)), 'KB/s']; return [String(R(b)), 'B/s']; }
+  function mmss(s) { s = Math.max(0, Math.floor(Number(s) || 0)); const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); return (h ? h + ':' + p2(m) : String(m)) + ':' + p2(s % 60); }
+  function wxKind(code, isDay) {
+    let k = 'cloudy';
+    if (code === 0 || code === 1) k = 'clear'; else if (code === 2) k = 'partly'; else if (code === 3) k = 'cloudy';
+    else if (code === 45 || code === 48) k = 'fog'; else if (code >= 51 && code <= 57) k = 'drizzle';
+    else if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) k = 'rain';
+    else if ((code >= 71 && code <= 77) || code === 85 || code === 86) k = 'snow'; else if (code >= 95) k = 'storm';
+    if ((k === 'clear' || k === 'partly') && isDay === false) k += '-n';
+    return k;
+  }
+  const WX_TEXT = { 0: 'Céu limpo', 1: 'Quase limpo', 2: 'Parcialmente nublado', 3: 'Nublado', 45: 'Neblina', 48: 'Neblina', 51: 'Garoa fraca', 53: 'Garoa', 55: 'Garoa forte', 61: 'Chuva fraca', 63: 'Chuva', 65: 'Chuva forte', 71: 'Neve fraca', 73: 'Neve', 75: 'Neve forte', 80: 'Pancadas de chuva', 81: 'Pancadas fortes', 82: 'Pancadas violentas', 95: 'Trovoada', 96: 'Trovoada c/ granizo', 99: 'Trovoada c/ granizo' };
+
+  const HIST = 40;
+  function ValueBook() { this.h = {}; this.netMax = { netDown: 1048576, netUp: 262144 }; this.last = {}; }
+  ValueBook.prototype.push = function (k, v) { const a = this.h[k] || (this.h[k] = []); a.push(v); if (a.length > HIST) a.shift(); return a.slice(); };
+
+  // lê uma amostra do monitor de hardware (só quando chega uma nova)
+  ValueBook.prototype.hw = function (s) {
+    const out = {}; if (!s) return out;
+    if (s.t && s.t === this.last.hwT) return this.last.hw; this.last.hwT = s.t;
+    const put = (m, txt, p, n, u) => { out['hw.' + m + '.t'] = txt; out['hw.' + m + '.p'] = p; out['hw.' + m + '.n'] = n; out['hw.' + m + '.u'] = u; out['hw.' + m + '.h'] = this.push(m, p); };
+    const pct = (m, v) => { if (v == null) put(m, '—', 0, '—', '%'); else put(m, R(v) + '%', pm(v, 100), String(R(v)), '%'); };
+    const deg = (m, v) => { if (v == null) put(m, '—', 0, '—', '°C'); else put(m, R(v) + '°C', pm(v, 100), String(R(v)), '°C'); };
+    pct('cpu', s.cpu && s.cpu.load); pct('ram', s.ram && s.ram.pct); pct('gpu', s.gpu && s.gpu.load);
+    deg('cpuTemp', s.cpu && s.cpu.temp); deg('gpuTemp', s.gpu && s.gpu.temp);
+    if (s.gpu && s.gpu.memTotal) { const v = s.gpu.memUsed / s.gpu.memTotal * 100; put('vram', R(v) + '%', pm(v, 100), String(R(v)), '%'); } else pct('vram', null);
+    const d = s.disks && s.disks[0]; pct('disk', d ? d.pct : null);
+    for (const [m, v] of [['netDown', s.net && s.net.down], ['netUp', s.net && s.net.up]]) {
+      const b = Number(v) || 0; this.netMax[m] = Math.max(this.netMax[m] * 0.995, b, 65536);
+      const [n, u] = rateN(b); put(m, rate(b), pm(b, this.netMax[m]), n, u);
+    }
+    this.last.hw = out; return out;
+  };
+
+  ValueBook.prototype.weather = function (w, units) {
+    const out = {}; if (!w || !w.ok || !w.now) return out;
+    const deg = (v) => (v == null ? '—' : R(v) + '°');
+    const n = w.now;
+    out['wx.temp.t'] = deg(n.temp); out['wx.kind'] = wxKind(n.code, n.isDay !== false); out['wx.desc'] = WX_TEXT[n.code] || 'Tempo';
+    out['wx.place'] = String(w.place || '').split(',')[0];
+    const d0 = w.daily && w.daily[0];
+    out['wx.mm.t'] = d0 ? 'Máx ' + deg(d0.max) + ' · Mín ' + deg(d0.min) : '';
+    out['wx.extra.t'] = 'Sensação ' + deg(n.feels) + ' · Umid. ' + R(n.humidity) + '% · Vento ' + R(n.wind) + ' km/h';
+    const hours = (w.hourly || []).filter((x) => new Date(x.t).getTime() >= Date.now() - 3600000).slice(0, 5);
+    hours.forEach((x, i) => { out['wx.h' + i + '.lbl'] = p2(new Date(x.t).getHours()) + 'h'; out['wx.h' + i + '.kind'] = wxKind(x.code, x.isDay !== false); out['wx.h' + i + '.t'] = deg(x.temp); });
+    (w.daily || []).slice(0, 4).forEach((x, i) => {
+      const dt = new Date(x.date + 'T12:00:00');
+      out['wx.d' + i + '.lbl'] = i === 0 ? 'Hoje' : DAYS[dt.getDay()].replace(/^./, (c) => c.toUpperCase());
+      out['wx.d' + i + '.kind'] = wxKind(x.code, true); out['wx.d' + i + '.t'] = deg(x.max) + '/' + deg(x.min);
+    });
+    return out;
+  };
+
+  ValueBook.prototype.media = function (m) {
+    const out = {};
+    if (!m || m.status === 'none' || !m.title) {
+      Object.assign(out, { 'media.title': 'Nada tocando', 'media.artist': 'Toque algo no PC', 'media.app': '', 'media.playing': 0, 'media.prog': 0, 'media.pos.t': '', 'media.dur.t': '', 'media.cover': '' });
+      return out;
+    }
+    const playing = m.status === 'playing';
+    const pos = Math.min(m.dur || 0, (m.pos || 0) + (playing && m.at ? (Date.now() - m.at) / 1000 : 0));
+    out['media.title'] = m.title; out['media.artist'] = m.artist || ''; out['media.app'] = m.source === 'spotify' ? 'Spotify' : (m.app || '').replace(/\.exe$/i, '').split('!').pop().split('.').pop();
+    out['media.playing'] = playing ? 1 : 0; out['media.prog'] = m.dur ? pm(pos, m.dur) : 0;
+    out['media.pos.t'] = m.dur ? mmss(pos) : ''; out['media.dur.t'] = m.dur ? mmss(m.dur) : '';
+    out['media.cover'] = m.coverKey && m.cover ? 'c' + String(m.coverKey).slice(-12) : '';
+    return out;
+  };
+
+  ValueBook.prototype.discord = function (d) {
+    const st = d && d.status;
+    const txt = st === 'ready' || st === 'connected' ? 'Conectado' : st === 'connecting' ? 'Conectando…' : (d && d.error) || 'Desligado';
+    return { 'dc.status.t': txt, 'dc.mute': d && d.mute ? 1 : 0, 'dc.deaf': d && d.deaf ? 1 : 0, 'dc.channel': (d && d.channel) || '' };
+  };
+
+  // mixer: [{name, vol 0-100, mute}] (o primeiro é o volume geral)
+  ValueBook.prototype.mixer = function (list) {
+    const out = {};
+    for (let i = 0; i < 6; i++) {
+      const s = list && list[i]; const p = 'mx.' + i;
+      if (!s) { out[p + '.on'] = 0; continue; }
+      out[p + '.on'] = 1; out[p + '.name'] = s.name; out[p + '.p'] = pm(s.vol, 100); out[p + '.vol.t'] = R(s.vol) + '%'; out[p + '.mute'] = s.mute ? 1 : 0;
+    }
+    return out;
+  };
+
+  // ping: [{name, ms|null, hist:[ms|null]}], alert texto
+  ValueBook.prototype.net = function (n) {
+    const out = { 'net.alert': (n && n.alert) || '' };
+    (n && n.targets || []).slice(0, 4).forEach((x, i) => {
+      const p = 'net.' + i; out[p + '.name'] = x.name; out[p + '.down'] = x.ms == null ? 1 : 0;
+      out[p + '.ms.t'] = x.ms == null ? 'sem resposta' : R(x.ms) + ' ms';
+      out[p + '.h'] = (x.hist || []).map((v) => (v == null ? 1000 : pm(Math.min(v, 200), 200)));
+    });
+    return out;
+  };
+
+  return { timeVals, timeValsOf, ValueBook, wxKind, mmss, rate, pm, WX_TEXT, DAYS, DAYS_LONG, MONTHS, MON3 };
+});

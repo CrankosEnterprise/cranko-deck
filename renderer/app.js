@@ -63,7 +63,7 @@
 
   // ---------- navegação ----------
   const NAV = [
-    ['home', 'Painel', 'monitor', '#0A84FF'], ['buttons', 'Botões', 'grid', '#30D158'], ['social', 'Redes sociais', 'heart', '#FF375F'], ['look', 'Aparência', 'eye', '#BF5AF2'],
+    ['home', 'Painel', 'monitor', '#0A84FF'], ['buttons', 'Botões', 'grid', '#30D158'], ['esp32', 'Placa ESP32', 'cpu', '#22D3EE'], ['social', 'Redes sociais', 'heart', '#FF375F'], ['look', 'Aparência', 'eye', '#BF5AF2'],
     ['settings', 'Ajustes', 'sliders', '#8E8E93'], ['about', 'Sobre', 'bulb', '#FF9F0A']
   ];
   function renderNav() {
@@ -74,7 +74,9 @@
   function render() {
     const v = $('view'); v.scrollTop = 0;
     if (window.XDUI && XDUI.stopPreview) XDUI.stopPreview();
-    ({ home: renderHome, buttons: renderEditor, social: () => XDUI.renderSocial($('view')), look: renderLook, settings: renderSettings, about: renderAbout })[S.view]();
+    if (window.XDUI && XDUI.stopEsp) XDUI.stopEsp();
+    S.actx = null;
+    ({ home: renderHome, buttons: renderEditor, esp32: () => XDUI.renderEsp32($('view')), social: () => XDUI.renderSocial($('view')), look: renderLook, settings: renderSettings, about: renderAbout })[S.view]();
     v.firstChild && v.firstChild.classList && v.classList.remove('fade-in'); void v.offsetWidth; v.classList.add('fade-in');
   }
 
@@ -302,7 +304,7 @@
     for (const k of Object.keys(a)) delete a[k]; a.type = t;
     if (t === 'app') Object.assign(a, { path: '', args: '' }); if (t === 'url') a.url = ''; if (t === 'hotkey') a.keys = ''; if (t === 'text') Object.assign(a, { text: '', enter: false });
     if (t === 'media') a.key = 'playpause'; if (t === 'system') a.cmd = Object.keys(S.sys)[0] || 'lock'; if (t === 'command') a.command = '';
-    if (t === 'page') { const o = S.pages.find((p, i) => i !== S.page); a.page = o ? o.id : ''; }
+    if (t === 'page') { const X = S.actx; const o = (X ? X.pages : S.pages).find((p, i) => i !== (X ? X.cur : S.page)); a.page = o ? o.id : ''; }
     if (t === 'webhook') Object.assign(a, { url: '', method: 'GET', body: '' }); if (t === 'obs') Object.assign(a, { cmd: 'record', arg: '' }); if (t === 'macro') a.steps = [];
   }
   const MEDIA = [['playpause', 'Play / Pause'], ['next', 'Próxima faixa'], ['prev', 'Faixa anterior'], ['stop', 'Parar'], ['volup', 'Volume +'], ['voldown', 'Volume −'], ['mute', 'Mudo']];
@@ -415,11 +417,12 @@
 
   function actionFields(b, act) {
     const a = act || b.action; const out = [];
-    const text = (key, ph, area) => { const el = h(area ? 'textarea' : 'input', area ? { placeholder: ph, value: a[key] || '' } : { type: 'text', placeholder: ph, value: a[key] || '' }); el.addEventListener('input', () => { a[key] = el.value; saveSoon(); }); return el; };
+    const X = S.actx; const sv = () => (X ? X.save() : sv()); const rr = () => (X ? X.rerender() : rr()); const tc = () => (X ? X.touch() : touch());
+    const text = (key, ph, area) => { const el = h(area ? 'textarea' : 'input', area ? { placeholder: ph, value: a[key] || '' } : { type: 'text', placeholder: ph, value: a[key] || '' }); el.addEventListener('input', () => { a[key] = el.value; sv(); }); return el; };
     switch (a.type) {
       case 'app': {
         const path = text('path', 'C:\\Program Files\\...\\programa.exe');
-        out.push(field('Programa', h('div', { class: 'inline' }, path, h('button', { class: 'btn sm', text: 'Escolher…', onclick: async () => { const r = await inv('pick:app'); if (!r) return; a.path = r.path; if (!b.label || b.label === 'Novo') b.label = r.name.slice(0, 20); if (r.icon) { b.icon = { type: 'image', value: r.icon }; S.iconTab = 'image'; } touch(); renderInspector(); } }))),
+        out.push(field('Programa', h('div', { class: 'inline' }, path, h('button', { class: 'btn sm', text: 'Escolher…', onclick: async () => { const r = await inv('pick:app'); if (!r) return; a.path = r.path; if (!b.label || b.label === 'Novo') b.label = r.name.slice(0, 20); if (r.icon) { b.icon = { type: 'image', value: r.icon }; S.iconTab = 'image'; } tc(); rr(); } }))),
           field('Argumentos (opcional)', text('args', '--fullscreen')));
         break;
       }
@@ -433,7 +436,7 @@
         rec.onclick = () => {
           if (S.recording) return;
           rec.textContent = 'Pressione…'; el.value = '';
-          const fn = (e) => { e.preventDefault(); e.stopPropagation(); const c = comboFromEvent(e); if (!c) return; document.removeEventListener('keydown', fn, true); S.recording = null; a.keys = c; el.value = c; rec.textContent = 'Gravar'; saveSoon(); };
+          const fn = (e) => { e.preventDefault(); e.stopPropagation(); const c = comboFromEvent(e); if (!c) return; document.removeEventListener('keydown', fn, true); S.recording = null; a.keys = c; el.value = c; rec.textContent = 'Gravar'; sv(); };
           S.recording = fn; document.addEventListener('keydown', fn, true);
         };
         out.push(field('Combinação', h('div', { class: 'inline' }, el, rec), h('div', { class: 'mini', text: 'Ex.: ctrl+shift+m · win+d · alt+f4 · f13 (F13–F24 são ótimos para o OBS)' })));
@@ -441,35 +444,36 @@
       }
       case 'text': {
         out.push(field('Texto a digitar', text('text', 'Escreva aqui…', true)),
-          h('div', { class: 'field' }, h('div', { class: 'inline' }, h('div', { style: { flex: 1 }, text: 'Pressionar Enter no final' }), sw(!!a.enter, (v) => { a.enter = v; saveSoon(); }))));
+          h('div', { class: 'field' }, h('div', { class: 'inline' }, h('div', { style: { flex: 1 }, text: 'Pressionar Enter no final' }), sw(!!a.enter, (v) => { a.enter = v; sv(); }))));
         break;
       }
       case 'media': {
         const s = h('select', {}, MEDIA.map(([id, l]) => h('option', { value: id, text: l, selected: a.key === id })));
-        s.addEventListener('change', () => { a.key = s.value; saveSoon(); });
+        s.addEventListener('change', () => { a.key = s.value; sv(); });
         out.push(field('Controle', s)); break;
       }
       case 'system': {
         const s = h('select', {}, Object.keys(S.sys).map((id) => h('option', { value: id, text: S.sys[id], selected: a.cmd === id })));
-        s.addEventListener('change', () => { a.cmd = s.value; if (['shutdown', 'restart', 'logoff'].includes(a.cmd)) { b.confirm = true; renderInspector(); } saveSoon(); });
+        s.addEventListener('change', () => { a.cmd = s.value; if (['shutdown', 'restart', 'logoff'].includes(a.cmd)) { b.confirm = true; rr(); } sv(); });
         out.push(field('Comando', s)); break;
       }
       case 'command': out.push(field('Comando (cmd)', text('command', 'start "" "C:\\jogo.exe" /min'))); break;
       case 'page': {
-        const s = h('select', {}, S.pages.map((p, i) => i === S.page ? null : h('option', { value: p.id, text: p.name, selected: a.page === p.id })));
-        s.addEventListener('change', () => { a.page = s.value; saveSoon(); });
-        out.push(field('Página de destino', S.pages.length > 1 ? s : h('div', { class: 'mini', text: 'Crie outra página primeiro (+ Página).' })));
+        const PG = X ? X.pages : S.pages; const CUR = X ? X.cur : S.page;
+        const s = h('select', {}, (X && X.extraPages ? X.extraPages : []).map(([id, l]) => h('option', { value: id, text: l, selected: a.page === id })).concat(PG.map((p, i) => i === CUR ? null : h('option', { value: p.id, text: p.name, selected: a.page === p.id }))));
+        s.addEventListener('change', () => { a.page = s.value; sv(); });
+        out.push(field('Página de destino', PG.length > 1 || (X && X.extraPages) ? s : h('div', { class: 'mini', text: 'Crie outra página primeiro (+ Página).' })));
         break;
       }
       case 'webhook': {
         const m = h('select', {}, [['GET', 'GET (só chamar)'], ['POST', 'POST (enviar dados)']].map(([id, l]) => h('option', { value: id, text: l, selected: a.method === id })));
-        m.addEventListener('change', () => { a.method = m.value; saveSoon(); });
+        m.addEventListener('change', () => { a.method = m.value; sv(); });
         out.push(field('Endereço (http/https)', text('url', 'http://homeassistant.local:8123/api/webhook/minha-luz')), field('Método', m), field('Corpo (opcional, JSON ou texto)', text('body', '{"ligar": true}', true)));
         break;
       }
       case 'obs': {
         const s = h('select', {}, OBS_CMDS.map(([id, l]) => h('option', { value: id, text: l, selected: a.cmd === id })));
-        s.addEventListener('change', () => { a.cmd = s.value; saveSoon(); renderInspector(); });
+        s.addEventListener('change', () => { a.cmd = s.value; sv(); rr(); });
         out.push(field('Comando do OBS', s));
         if (a.cmd === 'scene' || a.cmd === 'mute') out.push(field(a.cmd === 'scene' ? 'Nome da cena' : 'Nome da fonte de áudio', text('arg', a.cmd === 'scene' ? 'Jogo' : 'Mic/Aux')));
         out.push(h('div', { class: 'mini', text: 'No OBS: Ferramentas › Configurações do servidor WebSocket › ativar. Depois informe a senha em Ajustes › OBS.' }));
@@ -479,14 +483,14 @@
         a.steps = a.steps || [];
         a.steps.forEach((st, k) => {
           const t = h('select', {}, SIMPLE.filter(([id]) => id !== 'none').map(([id, l]) => h('option', { value: id, text: l, selected: st.action.type === id })));
-          t.addEventListener('change', () => { initAction(st.action, t.value); saveSoon(); renderInspector(); });
-          const w = h('input', { type: 'number', min: 0, max: 30000, step: 100, value: st.wait, style: { width: '84px' } }); w.addEventListener('input', () => { st.wait = Math.max(0, Math.min(30000, Number(w.value) || 0)); saveSoon(); });
-          const card = h('div', { class: 'macrostep' }, h('div', { class: 'inline' }, h('b', { text: (k + 1) + '.' }), t, h('button', { class: 'btn sm danger', text: '✕', onclick: () => { a.steps.splice(k, 1); saveSoon(); renderInspector(); } })));
+          t.addEventListener('change', () => { initAction(st.action, t.value); sv(); rr(); });
+          const w = h('input', { type: 'number', min: 0, max: 30000, step: 100, value: st.wait, style: { width: '84px' } }); w.addEventListener('input', () => { st.wait = Math.max(0, Math.min(30000, Number(w.value) || 0)); sv(); });
+          const card = h('div', { class: 'macrostep' }, h('div', { class: 'inline' }, h('b', { text: (k + 1) + '.' }), t, h('button', { class: 'btn sm danger', text: '✕', onclick: () => { a.steps.splice(k, 1); sv(); rr(); } })));
           actionFields({ label: '', action: st.action }, st.action).forEach((f) => card.append(f));
           card.append(h('div', { class: 'inline' }, h('span', { class: 'mini', text: 'Esperar depois (ms)' }), w));
           out.push(card);
         });
-        out.push(h('button', { class: 'btn sm', text: '+ Adicionar passo', onclick: () => { if (a.steps.length >= 12) return toast('Máximo de 12 passos', true); const st = { action: { type: 'url' }, wait: 400 }; initAction(st.action, 'url'); a.steps.push(st); saveSoon(); renderInspector(); } }));
+        out.push(h('button', { class: 'btn sm', text: '+ Adicionar passo', onclick: () => { if (a.steps.length >= 12) return toast('Máximo de 12 passos', true); const st = { action: { type: 'url' }, wait: 400 }; initAction(st.action, 'url'); a.steps.push(st); sv(); rr(); } }));
         break;
       }
       default:
@@ -610,6 +614,7 @@
     renderNav(); chip(); render();
     setInterval(poll, 1000);
   }
-  window.XDUI = { h, S, inv, toast, modal, sw, saveSoon, rowSeg, rowStep, rowSwitch, aspect, renderSettings, rerenderInspector: () => renderPageInspector() };
+  window.XDUI = { h, S, inv, toast, modal, sw, saveSoon, rowSeg, rowStep, rowSwitch, aspect, renderSettings, rerenderInspector: () => renderPageInspector(),
+    actionFields, initAction, field, swatches, pickImage, comboFromEvent, ACTIONS, SIMPLE, EMOJIS, setView };
   init();
 })();

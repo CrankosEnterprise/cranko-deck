@@ -1,0 +1,151 @@
+'use strict';
+// Teste do firmware no PC (npm run test:fw): confere que o rasterizador C++ da placa gera os MESMOS pixels do
+// simulador (raster.js) em todos os tipos de página, e que a lógica de toque (core/device.cpp) se comporta
+// como o simulador. Roda no Electron (as fontes precisam de um canvas), compila firmware/src/core com
+// g++ ou MSVC e compara. Não precisa da placa nem do PlatformIO.
+const { app, BrowserWindow } = require('electron');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const https = require('https');
+const { execFileSync, spawnSync } = require('child_process');
+const { sanitizeEsp } = require('../src/store');
+
+const ROOT = path.join(__dirname, '..');
+const OUT = path.join(os.tmpdir(), 'cranko-esp-fw-test');
+const AJ_URL = 'https://github.com/bblanchon/ArduinoJson/releases/download/v7.2.1/ArduinoJson-v7.2.1.h';
+
+function sampleEsp() {
+  const types = [['clock', 'Relógio', { template: 'weather', seconds: true }], ['weather', 'Clima', { mode: 'hourly' }], ['weather', 'Dias', { mode: 'daily' }],
+    ['hardware', 'HW', { template: 'bars' }], ['hardware', 'Gráficos', { template: 'graphs' }], ['hardware', 'Números', { template: 'big' }],
+    ['media', 'Música', {}], ['discord', 'Discord', {}], ['mixer', 'Mixer', {}], ['ping', 'Ping', {}]];
+  const base = sanitizeEsp({});
+  const pages = [base.pages[0]].concat(types.map(([type, name, opts], i) => ({ id: 't' + i, name, type, opts, hidden: false, bg: '' })));
+  // um botão com toque longo, confirmação e estado, para exercitar mais caminhos
+  const b = pages[0].buttons.find(Boolean);
+  if (b) { b.action2 = { type: 'media', cmd: 'next' }; b.stateFrom = 'media.playing'; b.label2 = 'Tocando'; b.icon2 = 'pause'; }
+  const b2 = pages[0].buttons.filter(Boolean)[1]; if (b2) b2.confirm = true;
+  return [Object.assign(base, { pages }), Object.assign(sanitizeEsp({}), { pages, theme: 'neon', transition: 'fade' }), Object.assign(sanitizeEsp({}), { pages, theme: 'light', style: Object.assign({}, base.style, { radius: 0, labels: false }) })];
+}
+
+function sampleVals(X) {
+  const V = X.timeValsOf(new Date(2026, 11, 10, 21, 7, 42));
+  const hist = (s) => Array.from({ length: 40 }, (_, i) => Math.round(500 + 400 * Math.sin(i / 3 + s)));
+  for (const m of ['cpu', 'gpu', 'ram', 'vram', 'cpuTemp', 'gpuTemp', 'disk', 'netDown', 'netUp']) Object.assign(V, { ['hw.' + m + '.t']: '47%', ['hw.' + m + '.p']: 470, ['hw.' + m + '.n']: '47', ['hw.' + m + '.u']: '%', ['hw.' + m + '.h']: hist(m.length) });
+  Object.assign(V, { 'wx.temp.t': '23°', 'wx.kind': 'partly-n', 'wx.desc': 'Parcialmente nublado', 'wx.place': 'São Paulo', 'wx.mm.t': 'Máx 27° · Mín 18°', 'wx.extra.t': 'Sensação 24° · Umid. 70% · Vento 9 km/h' });
+  const kinds = ['clear', 'rain', 'storm', 'fog', 'snow'];
+  for (let i = 0; i < 5; i++) Object.assign(V, { ['wx.h' + i + '.lbl']: (22 + i) % 24 + 'h', ['wx.h' + i + '.kind']: kinds[i], ['wx.h' + i + '.t']: 20 - i + '°' });
+  for (let i = 0; i < 4; i++) Object.assign(V, { ['wx.d' + i + '.lbl']: ['Hoje', 'Sex', 'Sáb', 'Dom'][i], ['wx.d' + i + '.kind']: kinds[i], ['wx.d' + i + '.t']: '27°/18°' });
+  Object.assign(V, { 'media.title': 'Uma música com um nome bem comprido para cortar', 'media.artist': 'Artista', 'media.app': 'Spotify', 'media.playing': 1, 'media.prog': 420, 'media.pos.t': '1:42', 'media.dur.t': '4:05', 'media.cover': '' });
+  Object.assign(V, { 'dc.status.t': 'Conectado', 'dc.mute': 1, 'dc.deaf': 0, 'dc.channel': 'Geral' });
+  for (let i = 0; i < 4; i++) Object.assign(V, { ['mx.' + i + '.on']: 1, ['mx.' + i + '.name']: ['Geral', 'Spotify', 'Discord', 'Chrome'][i], ['mx.' + i + '.p']: 250 * (i + 1) - 50, ['mx.' + i + '.vol.t']: 25 * (i + 1) - 5 + '%', ['mx.' + i + '.mute']: i === 2 ? 1 : 0 });
+  Object.assign(V, { 'net.alert': '', 'net.0.name': 'Google', 'net.0.down': 0, 'net.0.ms.t': '12 ms', 'net.0.h': hist(1), 'net.1.name': 'Cloudflare', 'net.1.down': 1, 'net.1.ms.t': 'sem resposta', 'net.1.h': hist(2) });
+  Object.assign(V, { 'link.kind': 'USB', 'ss.dx': 17, 'ss.dy': -9, 'off.msg': 'Sem conexão com o PC', alert: '' });
+  return V;
+}
+
+async function makeFixtures() {
+  const win = new BrowserWindow({ show: false, width: 400, height: 300, webPreferences: { sandbox: true, contextIsolation: true } });
+  await win.loadFile(path.join(__dirname, 'esp-fw-test.html'));
+  const sets = sampleEsp(); const out = [];
+  for (let s = 0; s < sets.length; s++) {
+    const json = await win.webContents.executeJavaScript(`(async () => {
+      const X = XESP; const esp = ${JSON.stringify(sets[s])}; const L = X.build(esp);
+      const fonts = await X.assetgen.fonts(); const icons = []; for (const r of L.icons) icons.push(await X.assetgen.rasterIcon(r));
+      const pack = X.buildPack(fonts, icons); const P = X.parsePack(pack);
+      const vals = (${sampleVals.toString()})(X);
+      const pages = L.pages.map((p, i) => ({ i, id: p.id, items: p.items, hits: p.hits }));
+      pages.push({ i: 100, id: '__saver', items: L.saver.items, hits: [] }, { i: 101, id: '__offline', items: L.offline.items, hits: [] });
+      const assets = { fonts: P.fonts, icons: P.icons, images: new Map() };
+      const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+      const frames = pages.map((p) => { const F = new X.Frame(320, 240); X.drawList(F, p.items, vals, assets); return b64(new Uint8Array(F.px.buffer)); });
+      return JSON.stringify({ pack: b64(pack), pages, vals, frames });
+    })()`);
+    const o = JSON.parse(json); const dir = path.join(OUT, 'set' + s); fs.mkdirSync(dir, { recursive: true });
+    for (const f of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, f));
+    fs.writeFileSync(path.join(dir, 'pack.bin'), Buffer.from(o.pack, 'base64'));
+    fs.writeFileSync(path.join(dir, 'pages.json'), JSON.stringify(o.pages));
+    fs.writeFileSync(path.join(dir, 'vals.json'), JSON.stringify(o.vals));
+    o.frames.forEach((f, i) => fs.writeFileSync(path.join(dir, 'j_' + i + '.565'), Buffer.from(f, 'base64')));
+    out.push({ dir, n: o.pages.length, theme: sets[s].theme });
+  }
+  win.destroy();
+  return out;
+}
+
+function download(url, dest, hops = 0) {
+  return new Promise((resolve, reject) => {
+    https.get(url, { headers: { 'User-Agent': 'cranko-deck-test' } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && hops < 5) { res.resume(); return resolve(download(res.headers.location, dest, hops + 1)); }
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
+      const f = fs.createWriteStream(dest); res.pipe(f); f.on('finish', () => f.close(resolve)); f.on('error', reject);
+    }).on('error', reject);
+  });
+}
+
+function findCompiler() {
+  const has = (cmd) => spawnSync(cmd, ['--version'], { stdio: 'ignore', shell: false }).status === 0;
+  if (has('g++')) return { kind: 'gcc', cmd: 'g++' };
+  if (process.platform === 'win32') {
+    const vswhere = path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
+    if (fs.existsSync(vswhere)) {
+      const inst = execFileSync(vswhere, ['-latest', '-products', '*', '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath'], { encoding: 'utf8' }).trim();
+      const vcvars = inst && path.join(inst, 'VC', 'Auxiliary', 'Build', 'vcvars64.bat');
+      if (vcvars && fs.existsSync(vcvars)) return { kind: 'msvc', vcvars };
+    }
+  }
+  return null;
+}
+
+function build(cc, inc, main, exe) {
+  const core = ['raster', 'model', 'assets', 'timevals', 'device'].map((n) => path.join(ROOT, 'firmware', 'src', 'core', n + '.cpp'));
+  const srcs = [path.join(ROOT, 'firmware', 'test', 'native', main)].concat(core);
+  const incs = [path.join(ROOT, 'firmware', 'include'), inc];
+  if (cc.kind === 'gcc') {
+    const r = spawnSync('g++', ['-std=c++17', '-O2', '-o', exe].concat(incs.map((i) => '-I' + i), srcs), { encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(r.stderr || r.stdout);
+    return;
+  }
+  const bat = path.join(OUT, 'build-' + path.basename(exe, '.exe') + '.bat');
+  fs.writeFileSync(bat, ['@echo off', 'call "' + cc.vcvars + '" >nul', 'cd /d "' + OUT + '"',
+    'cl /nologo /std:c++17 /O2 /EHsc /utf-8 /W3 /wd4996 /wd4244 /wd4267 ' + incs.map((i) => '/I"' + i + '"').join(' ') + ' ' + srcs.map((s) => '"' + s + '"').join(' ') + ' /Fe:"' + exe + '"'].join('\r\n'));
+  const r = spawnSync('cmd.exe', ['/c', bat], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(r.stdout + r.stderr);
+}
+
+function compare(dir, n) {
+  const bad = [];
+  for (let i = 0; i < n; i++) {
+    const j = fs.readFileSync(path.join(dir, 'j_' + i + '.565')); const c = fs.readFileSync(path.join(dir, 'c_' + i + '.565'));
+    let diff = 0; let first = -1; for (let k = 0; k < j.length; k += 2) if (j.readUInt16LE(k) !== c.readUInt16LE(k)) { diff++; if (first < 0) first = k / 2; }
+    if (diff) bad.push('página ' + i + ': ' + diff + ' px diferentes (primeiro em x=' + (first % 320) + ', y=' + Math.floor(first / 320) + ')');
+  }
+  return bad;
+}
+
+app.whenReady().then(async () => {
+  let fail = 0;
+  try {
+    fs.mkdirSync(OUT, { recursive: true });
+    const cc = findCompiler();
+    if (!cc) { console.log('Sem compilador C++ (g++ ou Visual Studio com C++). Instale um deles para rodar este teste.'); app.exit(2); return; }
+    const inc = path.join(OUT, 'inc'); fs.mkdirSync(inc, { recursive: true });
+    if (!fs.existsSync(path.join(inc, 'ArduinoJson.h'))) { console.log('baixando ArduinoJson (só na primeira vez)…'); await download(AJ_URL, path.join(inc, 'ArduinoJson.h')); }
+    console.log('gerando páginas de teste…');
+    const sets = await makeFixtures();
+    console.log('compilando firmware/src/core (' + cc.kind + ')…');
+    const rexe = path.join(OUT, 'raster_test.exe'); const dexe = path.join(OUT, 'device_test.exe');
+    build(cc, inc, 'raster_test.cpp', rexe); build(cc, inc, 'device_test.cpp', dexe);
+    for (const s of sets) {
+      execFileSync(rexe, [s.dir], { stdio: 'ignore' });
+      const bad = compare(s.dir, s.n);
+      console.log((bad.length ? 'FALHOU' : 'ok    ') + ' pixels iguais ao simulador · tema ' + s.theme + ' · ' + s.n + ' telas');
+      bad.forEach((b) => console.log('         ' + b)); if (bad.length) fail++;
+    }
+    const r = spawnSync(dexe, [sets[0].dir], { encoding: 'utf8' });
+    process.stdout.write(r.stdout.split('\n').map((l) => (l ? '  ' + l : l)).join('\n'));
+    if (r.status !== 0) fail++;
+  } catch (e) { console.error('erro:', e.message); fail++; }
+  console.log(fail ? '\nFALHOU' : '\nfirmware: tudo certo');
+  app.exit(fail ? 1 : 0);
+});

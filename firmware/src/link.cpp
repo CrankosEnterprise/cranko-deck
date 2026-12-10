@@ -1,0 +1,85 @@
+// Cranko Deck - transporte e quadros (igual a src/esp/protocol.js e src/esp/transports.js)
+#include "link.h"
+#include <ArduinoJson.h>
+
+uint16_t crc16(const uint8_t* p, size_t n, uint16_t crc) {
+  for (size_t i = 0; i < n; i++) {
+    crc ^= (uint16_t)p[i] << 8;
+    for (int b = 0; b < 8; b++) crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x1021) : (uint16_t)(crc << 1);
+  }
+  return crc;
+}
+
+// máquina de estados: procura 0xA5, lê tipo+tamanho, dados e CRC; lixo (ex.: mensagens de boot) é ignorado
+void Parser::feed(uint8_t b) {
+  switch (st) {
+    case 0: if (b == FR_SYNC) { st = 1; hi = 0; } break;
+    case 1: hdr[hi++] = b; if (hi == 5) {
+        type = hdr[0]; len = (uint32_t)hdr[1] | ((uint32_t)hdr[2] << 8) | ((uint32_t)hdr[3] << 16) | ((uint32_t)hdr[4] << 24);
+        if (len > SPEC_MAX_FRAME) { st = 0; break; }
+        crc = crc16(hdr, 5); got = 0;
+        if (len) { buf = (uint8_t*)malloc(len); if (!buf) { st = 0; break; } st = 2; } else st = 3;
+      } break;
+    case 2: buf[got++] = b; if (got == len) { crc = crc16(buf, len, crc); st = 3; } break;
+    case 3: rcrc = b; st = 4; break;
+    case 4: rcrc |= (uint16_t)b << 8;
+      if (rcrc == crc && onFrame) onFrame(type, buf, len);
+      if (buf) { free(buf); buf = nullptr; }
+      st = 0; break;
+  }
+}
+
+void Link::begin() {
+  Serial.setRxBufferSize(16384);
+  Serial.begin(SPEC_BAUD);
+  pUsb.onFrame = [this](uint8_t t, const uint8_t* d, uint32_t n) { active = Via::Usb; lastRx = millis(); if (onFrame) onFrame(Via::Usb, t, d, n); };
+  pWifi.onFrame = [this](uint8_t t, const uint8_t* d, uint32_t n) {
+    // o cabo tem prioridade: com o USB ativo, o Wi-Fi só responde ao "hello"
+    if (active == Via::Usb && millis() - lastRx < 10000 && t != FR_HELLO) return;
+    active = Via::Wifi; lastRx = millis(); if (onFrame) onFrame(Via::Wifi, t, d, n);
+  };
+}
+
+void Link::startWifi(const String& ssid, const String& pass) {
+  if (!ssid.length()) { wifiWanted = false; WiFi.disconnect(true); WiFi.mode(WIFI_OFF); return; }
+  wifiWanted = true; WiFi.mode(WIFI_STA); WiFi.setSleep(false); WiFi.setAutoReconnect(true);
+  WiFi.begin(ssid.c_str(), pass.c_str()); wifiTry = millis();
+}
+
+void Link::loop() {
+  int n = Serial.available();
+  while (n-- > 0) pUsb.feed((uint8_t)Serial.read());
+
+  if (!wifiWanted) return;
+  const uint32_t now = millis();
+  if (WiFi.status() != WL_CONNECTED) { if (udpOn) { udp.stop(); udpOn = false; } return; }
+  if (!udpOn) udpOn = udp.begin(47800);
+  // anúncio do PC: {"cd":1,"port":47801,"name":"..."}
+  int sz = udpOn ? udp.parsePacket() : 0;
+  if (sz > 0) {
+    char b[160]; int r = udp.read(b, sizeof b - 1); if (r > 0) b[r] = 0; else b[0] = 0;
+    JsonDocument d; if (!deserializeJson(d, b) && (d["cd"] | 0) == 1) { pcIp = udp.remoteIP(); pcPort = d["port"] | 47801; }
+  }
+  if (!tcp.connected()) {
+    if (active == Via::Wifi) active = Via::None;
+    pWifi.reset();
+    if (pcPort && now - tcpTry > 3000) { tcpTry = now; if (tcp.connect(pcIp, pcPort, 1500)) tcp.setNoDelay(true); }
+    return;
+  }
+  int m = tcp.available();
+  while (m-- > 0) pWifi.feed((uint8_t)tcp.read());
+}
+
+void Link::writeTo(Via v, const uint8_t* p, size_t n) {
+  if (v == Via::Usb) Serial.write(p, n);
+  else if (v == Via::Wifi && tcp.connected()) tcp.write(p, n);
+}
+
+bool Link::send(uint8_t type, const uint8_t* data, uint32_t len) {
+  if (active == Via::None) return false;
+  uint8_t h[6] = { FR_SYNC, type, (uint8_t)len, (uint8_t)(len >> 8), (uint8_t)(len >> 16), (uint8_t)(len >> 24) };
+  uint16_t c = crc16(h + 1, 5); if (len) c = crc16(data, len, c);
+  const uint8_t t[2] = { (uint8_t)c, (uint8_t)(c >> 8) };
+  writeTo(active, h, 6); if (len) writeTo(active, data, len); writeTo(active, t, 2);
+  return true;
+}

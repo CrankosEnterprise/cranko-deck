@@ -21,6 +21,8 @@ const { Spotify } = require('./src/spotify');
 const { Discord } = require('./src/discord');
 const { AudioCapture } = require('./src/audio');
 const { PcMute } = require('./src/pcmute');
+const { EspService } = require('./src/esp/service');
+const { wireEspIpc } = require('./src/esp/ipc');
 
 const ALLOWED_HOSTS = new Set(['developer.android.com', 'support.google.com']);
 
@@ -35,7 +37,7 @@ function boot() {
   let win = null; let tray = null; let quitting = false; let cleaned = false;
   const actionLog = []; const pushLog = (e) => { actionLog.unshift(e); if (actionLog.length > 60) actionLog.pop(); };
   const pins = { has: () => secrets.has('app', 'pin'), check: (p) => { const v = secrets.get('app', 'pin'); const [salt, hash] = v.split(':'); if (!salt || !hash) return false; const h = require('crypto').scryptSync(String(p), salt, 32).toString('hex'); return require('crypto').timingSafeEqual(Buffer.from(h), Buffer.from(hash)); }, set: (p) => { if (!p) return secrets.set('app', 'pin', ''); const salt = require('crypto').randomBytes(8).toString('hex'); return secrets.set('app', 'pin', salt + ':' + require('crypto').scryptSync(String(p), salt, 32).toString('hex')); } };
-  let store; let deck; let adb; let actions; let orch; let weather; let social; let hw; let secrets; let quotes; let media; let spotify; let discord; let audio; let pcmute;
+  let store; let deck; let adb; let actions; let orch; let weather; let social; let hw; let secrets; let quotes; let media; let spotify; let discord; let audio; let pcmute; let espSvc;
   const userData = () => app.getPath('userData');
   const asset = (n) => path.join(__dirname, 'assets', n);
 
@@ -48,6 +50,22 @@ function boot() {
       pages: c.pages.map((pg) => (pg.type !== 'buttons' ? pg : Object.assign({}, pg, { buttons: pg.buttons.map((b) => (b ? Object.assign({}, b, { action: b.action.type === 'page' ? { type: 'page', page: b.action.page } : { type: b.action.type === 'none' ? 'none' : 'run' }, action2: undefined, long: !!(b.action2 && b.action2.type !== 'none') }) : b)) }))),
       social: c.social.accounts.map((a) => ({ id: a.id, platform: a.platform, label: a.label, color: a.color, icon: a.icon, goal: a.goal }))
     };
+  }
+  // um toque num botão (celular, placa ESP32 ou simulador): confere o PIN e executa a ação
+  async function runPress(pages, pageId, index, opts) {
+    opts = opts || {};
+    const page = pages.find((p) => p.id === pageId);
+    const b = page && page.buttons && page.buttons[index];
+    if (!b) return { ok: false, error: 'Botão não encontrado' };
+    if (b.protect) {
+      if (!pins.has()) return { ok: false, error: 'Defina o PIN em Ajustes › Segurança' };
+      if (!opts.pin) return { ok: false, needPin: true, error: 'PIN necessário' };
+      if (!pins.check(opts.pin)) return { ok: false, needPin: true, wrong: true, error: 'PIN incorreto' };
+    }
+    const act = opts.long && b.action2 && b.action2.type !== 'none' ? b.action2 : b.action;
+    const r = await actions.run(act);
+    pushLog({ t: Date.now(), page: (opts.from ? opts.from + ' · ' : '') + page.name, label: b.label || '(sem nome)', long: !!opts.long, ok: !!r.ok, error: r.ok ? '' : r.error });
+    return r;
   }
   function getData() { return { now: Date.now(), weather: weather.get(), social: social.snapshot(), hw: hw.latest, quotes: quotes.get(), media: media ? media.get() : null, discord: discord ? discord.get() : null }; }
   const fetchFn = (url, opts) => {
@@ -100,6 +118,11 @@ function boot() {
     else r = await orch.powerOn();
     rebuildTray(); return r;
   }
+  function espTrayLabel() {
+    if (!espSvc || !store.get().esp32.enabled) return 'Placa ESP32: desligada';
+    const st = espSvc.link.state;
+    return 'Placa ESP32: ' + (st.status === 'connected' ? 'conectada (' + (st.via === 'wifi' ? 'Wi-Fi' : 'cabo USB') + ')' : st.status === 'nofw' ? 'sem o firmware' : 'procurando');
+  }
   function buildTray() {
     tray = new Tray(nativeImage.createFromPath(asset('tray.png')));
     tray.setToolTip('Cranko Deck');
@@ -109,6 +132,7 @@ function boot() {
         { label: 'Abrir Cranko Deck', click: showWindow },
         { label: 'Reenviar painel ao celular', click: () => orch.sendToPhone(), enabled: !pw.off },
         { label: pw.closing ? 'Cancelar desligamento do painel' : pw.off ? 'Ligar painel no celular' : 'Desligar painel do celular', click: () => togglePower() },
+        { label: espTrayLabel(), enabled: false },
         { type: 'separator' },
         { label: 'Usar o celular como caixa de som', type: 'checkbox', checked: !!s.speakerOn, click: (i) => setSpeaker(i.checked) },
         { label: 'Iniciar com o Windows', type: 'checkbox', checked: s.autoStart, click: (i) => { store.setSettings({ autoStart: i.checked }); applyAutoStart(i.checked); rebuild(); } },
@@ -292,7 +316,8 @@ function boot() {
     const off = store.get().settings.deckOff; const n = deck.clientCount;
     const followYt = store.get().pages.some((p) => p.type === 'video' && p.opts && p.opts.follow !== false);
     media.wantVideoId = followYt;
-    media.update(!off && media.active(n, hasPage('nowplaying') || followYt));
+    const espNeed = espSvc ? espSvc.sync() : {};
+    media.update((!off && media.active(n, hasPage('nowplaying') || followYt)) || !!espNeed.media);
     audio.update();
     const spk = !off && !!store.get().settings.speakerOn && deck.pcmCount > 0;      // só vale quando o celular já está recebendo o som
     audio.setPcm(spk);
@@ -300,7 +325,7 @@ function boot() {
     if (spk && process.platform === 'win32') pcmute.checkDevice().then((ch) => { if (ch) { audio.restart(); pcmute.apply(false).then(() => pcmute.apply(store.get().settings.speakerMutePc !== false)); } }).catch(() => { /* */ });   // trocou de fone/HDMI/Bluetooth: a captura segue a nova saída
     else pcmute.forgetDevice();
     const wantDiscord = !off && n > 0 && (hasPage('discord') || discordPressUsed());
-    discord.setActive(wantDiscord || Date.now() < discordTouched);
+    discord.setActive(wantDiscord || !!espNeed.discord || Date.now() < discordTouched);
     if (discord.enabled() === false && discord.state.status !== 'off') discord.setActive(false);
   }
   let discordTouched = 0;
@@ -355,7 +380,7 @@ function boot() {
     if (store.get().settings.pcMutedByApp) pcmute.restore();                    // o programa fechou de repente com o PC mudo: devolve o som
     setupAudioSession();
     deck = new DeckServer({ getPublicConfig: publicConfig, getData, getLan: () => ({ enabled: store.get().settings.lanEnabled, key: store.get().settings.lanKey }), port: s0.port });
-    hw.consumers = () => deck.clientCount;
+    hw.consumers = () => deck.clientCount + (espSvc && espSvc.needs().hw ? 1 : 0);
     hw.on('sample', (smp) => { if (deck.clientCount) deck.broadcast('hw', smp); });
     weather.on('update', (d) => deck.broadcast('weather', d));
     quotes.on('update', (d) => deck.broadcast('quotes', d));
@@ -379,21 +404,15 @@ function boot() {
         if (Math.abs(s.screenW / (s.screenH || 1) - h.w / h.h) > 0.01) store.setSettings({ screenW: h.w, screenH: h.h });
       }
     });
-    deck.setPressHandler(async (pageId, index, opts) => {
-      opts = opts || {};
-      const page = store.get().pages.find((p) => p.id === pageId);
-      const b = page && page.buttons[index];
-      if (!b) return { ok: false, error: 'Botão não encontrado' };
-      if (b.protect) {
-        if (!pins.has()) return { ok: false, error: 'Defina o PIN em Ajustes › Segurança' };
-        if (!opts.pin) return { ok: false, needPin: true, error: 'PIN necessário' };
-        if (!pins.check(opts.pin)) return { ok: false, needPin: true, wrong: true, error: 'PIN incorreto' };
-      }
-      const act = opts.long && b.action2 && b.action2.type !== 'none' ? b.action2 : b.action;
-      const r = await actions.run(act);
-      pushLog({ t: Date.now(), page: page.name, label: b.label || '(sem nome)', long: !!opts.long, ok: !!r.ok, error: r.ok ? '' : r.error });
-      return r;
+    deck.setPressHandler((pageId, index, opts) => runPress(store.get().pages, pageId, index, opts));
+    espSvc = new EspService({
+      dir: path.join(userData(), 'esp32'), toolsDir: path.join(userData(), 'tools'), appDir: __dirname, resourcesPath: process.resourcesPath,
+      store, hw, weather, media, discord, actions, secrets, nativeImage, runPress,
+      obsCfg: () => ({ host: store.get().settings.obsHost, port: store.get().settings.obsPort, password: secrets.get('obs', 'password') }),
+      obsRequest: require('./src/obs').obsRequest
     });
+    espSvc.link.on('connected', () => { syncServices(); rebuildTray(); });
+    espSvc.link.on('disconnected', () => { syncServices(); rebuildTray(); });
     try { await deck.start(); } catch (e) { dialog.showErrorBox('Cranko Deck', 'Não consegui abrir a porta local: ' + e.message); app.quit(); return; }
 
     adb = new Adb({ candidates: adbCandidates() });
@@ -401,6 +420,8 @@ function boot() {
     orch = new Orchestrator({ adb, deck, store });
     orch.attach();
     wireIpc();
+    wireEspIpc({ ipcMain, dialog, BrowserWindow, store, secrets, esp: espSvc, onChange: () => { syncServices(); rebuildTray(); } });
+    espSvc.start();
     buildTray();
     createWindow(!(hiddenStart() && s0.startHidden));
     // bloquear/suspender o PC desliga o painel; desbloquear/voltar liga (se foi o automático que desligou)
@@ -424,7 +445,7 @@ function boot() {
     e.preventDefault();
     cleaned = true;
     (async () => {
-      try { adb.stop(); weather.stop(); quotes.stop(); social.stop(); hw.stop(); media.stop(); audio.stop(); discord.stop(); spotify.setActive(false); await Promise.race([pcmute.release(), new Promise((r) => setTimeout(r, 4000))]); await orch.shutdown(); } catch (_) { /* */ }
+      try { espSvc.stop(); adb.stop(); weather.stop(); quotes.stop(); social.stop(); hw.stop(); media.stop(); audio.stop(); discord.stop(); spotify.setActive(false); await Promise.race([pcmute.release(), new Promise((r) => setTimeout(r, 4000))]); await orch.shutdown(); } catch (_) { /* */ }
       try { actions.stop(); store.saveNow(); await deck.stop(); } catch (_) { /* */ }
       app.quit();
     })();

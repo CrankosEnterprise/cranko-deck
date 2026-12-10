@@ -1,0 +1,373 @@
+/* Cranko Deck ESP32 - monta cada página da placa como lista de desenho + áreas de toque.
+   Roda no processo principal (para enviar à placa) e na interface (simulador). Saída:
+     { pages:[{id,name,type,hidden,items,hits}], saver:{items}, offline:{items}, icons:[pedidos], accent, theme }
+   Ícones são pedidos ({k:'g'|'e'|'m'|'w', v, c, s}) e viram bitmaps no pacote enviado à placa. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./spec'));
+  else root.XESP = Object.assign(root.XESP || {}, factory(root.XESP.SPEC));
+})(typeof self !== 'undefined' ? self : this, function (SPEC) {
+  'use strict';
+  const W = SPEC.W; const H = SPEC.H;
+  const LH = [13, 15, 18, 20, 25, 35, 49, 68];   // altura de linha aproximada de cada fonte (caixa do texto)
+  const WX_KINDS = ['clear', 'clear-n', 'partly', 'partly-n', 'cloudy', 'fog', 'drizzle', 'rain', 'snow', 'storm'];
+
+  // ---------- cores ----------
+  function parse(c) { const n = parseInt(String(c || '#000000').slice(1), 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+  function toHex(r, g, b) { const f = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0'); return ('#' + f(r) + f(g) + f(b)).toUpperCase(); }
+  function shade(c, k) { const [r, g, b] = parse(c); return k >= 0 ? toHex(r + (255 - r) * k, g + (255 - g) * k, b + (255 - b) * k) : toHex(r * (1 + k), g * (1 + k), b * (1 + k)); }
+  function lum(c) { const [r, g, b] = parse(c); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; }
+  function hexOk(c) { return typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c); }
+
+  // ---------- registro de ícones ----------
+  function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16); }
+  function Icons() { this.byKey = new Map(); this.list = []; }
+  Icons.prototype.id = function (req) {
+    const key = req.k + '|' + (req.k === 'm' ? fnv(req.v) + ':' + req.v.length : req.v) + '|' + (req.c || '') + '|' + req.s;
+    let id = this.byKey.get(key);
+    if (!id) { id = this.list.length + 1; this.byKey.set(key, id); this.list.push(Object.assign({ id, key }, req)); }
+    return id;
+  };
+
+  // ---------- tema efetivo ----------
+  function themeOf(esp) {
+    const base = SPEC.THEMES[esp.theme] || SPEC.THEMES.dark; const st = esp.style || {};
+    const t = Object.assign({}, base);
+    if (hexOk(st.accent)) t.accent = st.accent;
+    if (hexOk(st.bg)) { t.bg = st.bg; t.bg2 = st.bg2 && hexOk(st.bg2) ? st.bg2 : st.bg; }
+    if (hexOk(st.text)) t.text = st.text;
+    if (st.tile && st.tile !== 'auto') t.tile = st.tile;
+    if (Number.isFinite(st.radius) && st.radius >= 0) t.radius = st.radius;
+    return t;
+  }
+
+  // ---------- áreas ----------
+  function frameArea(esp, dots) {
+    const top = esp.status && esp.status.on !== false ? SPEC.STATUS_H : 0;
+    const bot = dots ? SPEC.DOTS_H + 6 : 0;
+    return { x: SPEC.PAD, y: top + SPEC.PAD, w: W - 2 * SPEC.PAD, h: H - top - SPEC.PAD - Math.max(SPEC.PAD, bot) };
+  }
+  function cells(a, cols, rows, gap) {
+    const out = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const x0 = Math.floor(c * (a.w + gap) / cols); const x1 = Math.floor((c + 1) * (a.w + gap) / cols) - gap;
+      const y0 = Math.floor(r * (a.h + gap) / rows); const y1 = Math.floor((r + 1) * (a.h + gap) / rows) - gap;
+      out.push({ x: a.x + x0, y: a.y + y0, w: x1 - x0, h: y1 - y0 });
+    }
+    return out;
+  }
+
+  // ---------- peças comuns ----------
+  function background(t, page) {
+    const c = hexOk(page && page.bg) ? page.bg : t.bg; const c2 = hexOk(page && page.bg) ? page.bg : t.bg2;
+    return { k: 'r', x: 0, y: 0, w: W, h: H, c, c2 };
+  }
+  function statusBar(esp, t, page) {
+    const s = esp.status || {}; if (s.on === false) return [];
+    const it = [{ k: 'r', x: 0, y: 0, w: W, h: SPEC.STATUS_H, c: t.status }];
+    const part = (what) => ({ time: '{time.hm}', page: page.name, cpu: 'CPU {hw.cpu.t}', ram: 'RAM {hw.ram.t}', link: '{link.kind}', weather: '{wx.temp.t} {wx.place}', date: '{time.date}', none: '' })[what] || '';
+    it.push({ k: 't', x: 6, y: 0, w: 96, h: SPEC.STATUS_H, f: 1, c: t.text, al: 0, v: part(s.left || 'time') });
+    it.push({ k: 't', x: 100, y: 0, w: 120, h: SPEC.STATUS_H, f: 1, c: t.muted, al: 1, v: part(s.center || 'page'), nif: 'alert' });
+    it.push({ k: 't', x: 100, y: 0, w: 120, h: SPEC.STATUS_H, f: 1, c: t.warn, al: 1, v: '{alert}', if: 'alert' });
+    const right = s.right || 'cpu';
+    it.push({ k: 't', x: W - 6 - 96, y: 0, w: 96 - (right === 'link' ? 0 : 34), h: SPEC.STATUS_H, f: 1, c: t.text, al: 2, v: right === 'link' ? '' : part(right) });
+    it.push({ k: 't', x: W - 6 - 30, y: 0, w: 30, h: SPEC.STATUS_H, f: 0, c: t.accent, al: 2, v: '{link.kind}' });
+    return it;
+  }
+  function dotsBar(t, idx, n) {
+    if (n < 2 || idx < 0) return [];
+    const d = 5; const gap = 5; const tw = n * d + (n - 1) * gap; const x0 = (W - tw) >> 1; const y = H - SPEC.DOTS_H - 2;
+    const it = [];
+    for (let i = 0; i < n; i++) it.push({ k: 'r', x: x0 + i * (d + gap), y, w: d, h: d, r: 3, c: i === idx ? t.accent : t.muted, a: i === idx ? 255 : 110 });
+    return it;
+  }
+  function textColorOn(c) { return lum(c) > 0.72 ? '#14161B' : '#FFFFFF'; }
+
+  // botão / atalho
+  function tile(ctx, b, box, i, page, opts) {
+    const { t, icons, esp } = ctx; const st = esp.style || {};
+    const items = []; const r = t.radius;
+    const col = hexOk(b.color) ? b.color : t.accent;
+    const tileStyle = (b.style && b.style.tile && b.style.tile !== 'auto') ? b.style.tile : t.tile;
+    const fillOf = (cc) => {
+      if (tileStyle === 'outline') return { c: t.surface, bw: Math.max(1, t.border || 2), bc: cc };
+      if (tileStyle === 'gradient') return { c: shade(cc, 0.16), c2: shade(cc, -0.22) };
+      return { c: cc };
+    };
+    const base = Object.assign({ k: 'r', x: box.x, y: box.y, w: box.w, h: box.h, r }, fillOf(col));
+    const stateKey = b.stateFrom ? 'st.' + b.id : (b.toggle ? 'tg.' + b.id : '');
+    if (stateKey) { const c2 = hexOk(b.color2) ? b.color2 : t.ok; const f2 = fillOf(c2); base.s = stateKey; base.alt = { c: f2.c, c2: f2.c2 || f2.c, bc: f2.bc }; if (!f2.c2) base.alt.c2 = f2.c; }
+    items.push(base);
+    const showLabel = (opts.labels !== false) && st.labels !== false && b.showLabel !== false && !!b.label;
+    const lf = SPEC.LABEL_FONT[(b.style && b.style.labelSize) || st.labelSize || opts.labelSize || 'md'] ?? 1;
+    const lh = showLabel ? LH[lf] : 0;
+    const scale = SPEC.ICON_SCALE[(b.style && b.style.iconSize) || st.iconSize || opts.iconSize || 'md'] || 58;
+    const ih = box.h - lh - (showLabel ? 4 : 0);
+    let s = Math.floor(Math.min(box.w, ih) * scale / 100); if (s < 10) s = 10; if (s > 96) s = 96;
+    const glyphColor = tileStyle === 'outline' ? col : (hexOk(b.style && b.style.iconColor) ? b.style.iconColor : textColorOn(col));
+    const ic = b.icon || { type: 'glyph', value: 'grid' };
+    const req = ic.type === 'image' ? { k: 'm', v: ic.value, s } : ic.type === 'emoji' ? { k: 'e', v: ic.value, s } : { k: 'g', v: ic.value || 'grid', c: glyphColor, s };
+    const ix = box.x + ((box.w - s) >> 1); const iy = box.y + (showLabel ? 3 + ((ih - s) >> 1) : ((box.h - s) >> 1));
+    const icItem = { k: 'i', x: ix, y: iy, id: icons.id(req) };
+    if (b.icon2 && stateKey) icItem.s = stateKey, icItem.alt = { id: icons.id({ k: 'g', v: b.icon2, c: glyphColor, s }) };
+    items.push(icItem);
+    if (showLabel) {
+      const lc = tileStyle === 'outline' ? t.text : (hexOk(b.style && b.style.textColor) ? b.style.textColor : textColorOn(col));
+      const li = { k: 't', x: box.x + 3, y: box.y + box.h - lh - 2, w: box.w - 6, h: lh, f: lf, c: lc, al: 1, v: b.label };
+      if (stateKey && b.label2) { li.s = stateKey; li.alt = { v: b.label2 }; }
+      items.push(li);
+    }
+    let hit;
+    const a = b.action || { type: 'none' };
+    if (a.type === 'page') hit = { t: 'page', p: a.page };
+    else hit = { t: 'press', i };
+    Object.assign(hit, { x: box.x, y: box.y, w: box.w, h: box.h, r });
+    if (b.confirm && a.type !== 'page') hit.cf = b.label || 'Executar ação';
+    if (b.toggle && !b.stateFrom) hit.tg = 'tg.' + b.id;
+    if (b.action2 && b.action2.type && b.action2.type !== 'none') hit.lg = 1;
+    if (a.type === 'none' && !hit.lg) hit = null;
+    return { items, hit };
+  }
+
+  // ---------- páginas ----------
+  function pageButtons(ctx, page, area) {
+    const o = page.opts || {}; const g = ctx.esp.grid || { cols: 4, rows: 3 };
+    const apps = page.type === 'apps';
+    const cols = o.cols || (apps ? 4 : g.cols); const rows = o.rows || (apps ? 2 : g.rows);
+    const boxes = cells(area, cols, rows, SPEC.GAP); const items = []; const hits = [];
+    const list = page.buttons || [];
+    boxes.forEach((box, i) => {
+      const b = list[i]; if (!b) return;
+      const r = tile(ctx, b, box, i, page, apps ? { iconSize: 'lg', labelSize: 'sm' } : {});
+      items.push(...r.items); if (r.hit) hits.push(r.hit);
+    });
+    return { items, hits };
+  }
+
+  function pageClock(ctx, page, a) {
+    const { t } = ctx; const o = page.opts || {}; const col = hexOk(o.color) ? o.color : t.text;
+    const tmpl = o.template || 'big'; const items = [];
+    const hm = o.h24 === false ? '{time.hm12}' : '{time.hm}';
+    const cy = a.y + (a.h >> 1);
+    if (tmpl === 'minimal') {
+      items.push({ k: 't', x: a.x + 8, y: a.y + a.h - 60, w: a.w - 16, h: 56, f: 6, c: col, al: 0, v: o.seconds ? (o.h24 === false ? '{time.hms12}' : '{time.hms}') : hm });
+      items.push({ k: 't', x: a.x + 10, y: a.y + a.h - 82, w: a.w - 20, h: 20, f: 2, c: t.muted, al: 0, v: '{time.date}' });
+      if (o.h24 === false) items.push({ k: 't', x: a.x + 8, y: a.y + a.h - 60, w: a.w - 16, h: 56, f: 3, c: t.muted, al: 2, v: '{time.ampm}' });
+    } else if (tmpl === 'weather') {
+      items.push({ k: 't', x: a.x, y: a.y + 4, w: a.w, h: 56, f: 6, c: col, al: 1, v: hm });
+      items.push({ k: 't', x: a.x, y: a.y + 60, w: a.w, h: 20, f: 2, c: t.muted, al: 1, v: '{time.date}' });
+      const W_ = { if: 'wx.temp.t' };
+      items.push(Object.assign({ k: 'r', x: a.x + 10, y: a.y + a.h - 66, w: a.w - 20, h: 58, r: 14, c: t.surface }, W_));
+      items.push(Object.assign(wxIcon(ctx, a.x + 22, a.y + a.h - 61, 48, 'wx.kind'), W_));
+      items.push(Object.assign({ k: 't', x: a.x + 78, y: a.y + a.h - 64, w: 90, h: 54, f: 5, c: t.text, al: 0, v: '{wx.temp.t}' }, W_));
+      items.push(Object.assign({ k: 't', x: a.x + 160, y: a.y + a.h - 62, w: a.w - 180, h: 24, f: 1, c: t.text, al: 2, v: '{wx.desc}' }, W_));
+      items.push(Object.assign({ k: 't', x: a.x + 160, y: a.y + a.h - 38, w: a.w - 180, h: 24, f: 0, c: t.muted, al: 2, v: '{wx.mm.t}' }, W_));
+    } else {
+      const big = o.seconds ? 6 : 7;
+      items.push({ k: 't', x: a.x, y: cy - 52, w: a.w, h: 72, f: big, c: col, al: 1, v: o.seconds ? (o.h24 === false ? '{time.hms12}' : '{time.hms}') : hm });
+      if (o.h24 === false) items.push({ k: 't', x: a.x, y: cy + 16, w: a.w, h: 20, f: 3, c: t.accent, al: 1, v: '{time.ampm}' });
+      if (o.date !== false) {
+        items.push({ k: 't', x: a.x, y: cy + 22 + (o.h24 === false ? 16 : 0), w: a.w, h: 22, f: 3, c: t.text, al: 1, v: '{time.dow}' });
+        items.push({ k: 't', x: a.x, y: cy + 44 + (o.h24 === false ? 16 : 0), w: a.w, h: 18, f: 2, c: t.muted, al: 1, v: '{time.dm}' });
+      }
+    }
+    return { items, hits: [] };
+  }
+
+  function wxIcon(ctx, x, y, s, key) {
+    const map = {}; for (const k of WX_KINDS) map[k] = ctx.icons.id({ k: 'w', v: k, s });
+    return { k: 'i', x, y, v: key, map };
+  }
+  function pageWeather(ctx, page, a) {
+    const { t } = ctx; const o = page.opts || {}; const items = [];
+    items.push(wxIcon(ctx, a.x + 10, a.y + 4, 56, 'wx.kind'));
+    items.push({ k: 't', x: a.x + 76, y: a.y + 2, w: 120, h: 50, f: 6, c: t.text, al: 0, v: '{wx.temp.t}' });
+    items.push({ k: 't', x: a.x + 190, y: a.y + 4, w: a.w - 190, h: 18, f: 2, c: t.text, al: 2, v: '{wx.place}' });
+    items.push({ k: 't', x: a.x + 160, y: a.y + 22, w: a.w - 160, h: 16, f: 1, c: t.muted, al: 2, v: '{wx.desc}' });
+    items.push({ k: 't', x: a.x + 160, y: a.y + 38, w: a.w - 160, h: 16, f: 1, c: t.muted, al: 2, v: '{wx.mm.t}' });
+    items.push({ k: 't', x: a.x + 76, y: a.y + 50, w: a.w - 76, h: 16, f: 0, c: t.muted, al: 0, v: '{wx.extra.t}' });
+    const by = a.y + 74; const bh = a.h - 74; const n = o.mode === 'daily' ? 4 : 5;
+    const boxes = cells({ x: a.x, y: by, w: a.w, h: bh }, n, 1, 5);
+    boxes.forEach((b, i) => {
+      const p = o.mode === 'daily' ? 'wx.d' + i : 'wx.h' + i;
+      items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 10, c: t.surface });
+      items.push({ k: 't', x: b.x, y: b.y + 3, w: b.w, h: 16, f: 1, c: t.muted, al: 1, v: '{' + p + '.lbl}' });
+      const s = Math.min(32, b.h - 44);
+      items.push(wxIcon(ctx, b.x + ((b.w - s) >> 1), b.y + 20 + Math.max(0, (b.h - 42 - s) >> 1), s, p + '.kind'));
+      items.push({ k: 't', x: b.x, y: b.y + b.h - 20, w: b.w, h: 18, f: o.mode === 'daily' ? 1 : 2, c: t.text, al: 1, v: '{' + p + '.t}' });
+    });
+    return { items, hits: [] };
+  }
+
+  const HW_LABEL = { cpu: 'CPU', gpu: 'GPU', ram: 'RAM', vram: 'VRAM', cpuTemp: 'Temp. CPU', gpuTemp: 'Temp. GPU', disk: 'Disco', netDown: 'Download', netUp: 'Upload' };
+  const HW_COLOR = { cpu: '#0A84FF', gpu: '#30D158', ram: '#BF5AF2', vram: '#64D2FF', cpuTemp: '#FF9F0A', gpuTemp: '#FF375F', disk: '#FFD60A', netDown: '#22D3EE', netUp: '#5E5CE6' };
+  function pageHardware(ctx, page, a) {
+    const { t } = ctx; const o = page.opts || {}; const items = [];
+    const ms = (Array.isArray(o.metrics) && o.metrics.length ? o.metrics : ['cpu', 'gpu', 'ram', 'cpuTemp']).filter((m) => HW_LABEL[m]);
+    const tmpl = o.template || 'bars';
+    const colOf = (m) => (o.mono ? t.accent : HW_COLOR[m]);
+    if (tmpl === 'graphs') {
+      const list = ms.slice(0, 4); const g = list.length <= 2 ? [list.length, 1] : [2, 2];
+      cells(a, g[0], g[1], 6).forEach((b, i) => {
+        const m = list[i]; if (!m) return;
+        items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 10, c: t.surface });
+        items.push({ k: 'g', x: b.x + 4, y: b.y + 30, w: b.w - 8, h: b.h - 34, c: colOf(m), v: 'hw.' + m + '.h', fa: 60 });
+        items.push({ k: 't', x: b.x + 8, y: b.y + 4, w: b.w - 16, h: 14, f: 0, c: t.muted, al: 0, v: HW_LABEL[m] });
+        items.push({ k: 't', x: b.x + 8, y: b.y + 4, w: b.w - 16, h: 26, f: 4, c: t.text, al: 2, v: '{hw.' + m + '.t}' });
+      });
+    } else if (tmpl === 'big') {
+      const list = ms.slice(0, 3);
+      cells(a, list.length, 1, 6).forEach((b, i) => {
+        const m = list[i];
+        items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 12, c: t.surface });
+        items.push({ k: 't', x: b.x, y: b.y + 14, w: b.w, h: 18, f: 2, c: t.muted, al: 1, v: HW_LABEL[m] });
+        items.push({ k: 't', x: b.x + 2, y: b.y + (b.h >> 1) - 22, w: b.w - 4, h: 44, f: list.length > 2 ? 5 : 6, c: colOf(m), al: 1, v: '{hw.' + m + '.n}' });
+        items.push({ k: 't', x: b.x, y: b.y + (b.h >> 1) + 22, w: b.w, h: 18, f: 2, c: t.muted, al: 1, v: '{hw.' + m + '.u}' });
+        items.push({ k: 'b', x: b.x + 12, y: b.y + b.h - 18, w: b.w - 24, h: 6, r: 3, c: colOf(m), bg: t.bg, v: 'hw.' + m + '.p' });
+      });
+    } else {
+      const list = ms.slice(0, 6); const rh = Math.floor(a.h / list.length);
+      list.forEach((m, i) => {
+        const y = a.y + i * rh;
+        items.push({ k: 't', x: a.x + 4, y, w: 110, h: rh - 8, f: 1, c: t.muted, al: 0, v: HW_LABEL[m] });
+        items.push({ k: 't', x: a.x + 110, y, w: a.w - 114, h: rh - 8, f: rh > 34 ? 4 : 3, c: t.text, al: 2, v: '{hw.' + m + '.t}' });
+        items.push({ k: 'b', x: a.x + 4, y: y + rh - 9, w: a.w - 8, h: 6, r: 3, c: colOf(m), bg: t.surface, v: 'hw.' + m + '.p' });
+      });
+    }
+    return { items, hits: [] };
+  }
+
+  function roundBtn(ctx, box, glyph, glyph2, stateKey, cmd, color) {
+    const { t, icons } = ctx; const s = Math.min(box.w, box.h) - 14;
+    const items = [{ k: 'r', x: box.x, y: box.y, w: box.w, h: box.h, r: 12, c: color || t.surface }];
+    const ic = { k: 'i', x: box.x + ((box.w - s) >> 1), y: box.y + ((box.h - s) >> 1), id: icons.id({ k: 'g', v: glyph, c: t.text, s }) };
+    if (glyph2) { ic.s = stateKey; ic.alt = { id: icons.id({ k: 'g', v: glyph2, c: t.text, s }) }; }
+    items.push(ic);
+    return { items, hit: Object.assign({ t: 'cmd', n: cmd }, box, { r: 12 }) };
+  }
+  function pageMedia(ctx, page, a) {
+    const { t, icons } = ctx; const items = []; const hits = []; const C = SPEC.COVER;
+    items.push({ k: 'r', x: a.x, y: a.y, w: C, h: C, r: 10, c: t.surface });
+    items.push({ k: 'i', x: a.x + ((C - 40) >> 1), y: a.y + ((C - 40) >> 1), id: icons.id({ k: 'g', v: 'music', c: t.muted, s: 40 }) });
+    items.push({ k: 'img', x: a.x, y: a.y, w: C, h: C, r: 10, v: 'media.cover' });
+    const tx = a.x + C + 10; const tw = a.w - C - 10;
+    items.push({ k: 't', x: tx, y: a.y, w: tw, h: 42, f: 3, ml: 2, c: t.text, al: 0, v: '{media.title}' });
+    items.push({ k: 't', x: tx, y: a.y + 44, w: tw, h: 18, f: 2, c: t.muted, al: 0, v: '{media.artist}' });
+    items.push({ k: 't', x: tx, y: a.y + 64, w: tw, h: 16, f: 0, c: t.accent, al: 0, v: '{media.app}' });
+    const py = a.y + C + 8;
+    items.push({ k: 'b', x: a.x, y: py, w: a.w, h: 4, r: 2, c: t.accent, bg: t.surface, v: 'media.prog' });
+    items.push({ k: 't', x: a.x, y: py + 6, w: 60, h: 14, f: 0, c: t.muted, al: 0, v: '{media.pos.t}' });
+    items.push({ k: 't', x: a.x + a.w - 60, y: py + 6, w: 60, h: 14, f: 0, c: t.muted, al: 2, v: '{media.dur.t}' });
+    const by = py + 22; const bh = a.y + a.h - by; const bw = 72; const gx = a.x + ((a.w - 3 * bw - 2 * 14) >> 1);
+    [['prev', null, 'media:prev'], ['play', 'pause', 'media:playpause'], ['next', null, 'media:next']].forEach(([g, g2, cmd], i) => {
+      const r = roundBtn(ctx, { x: gx + i * (bw + 14), y: by, w: bw, h: bh }, g, g2, 'media.playing', cmd, i === 1 ? t.accent : null);
+      items.push(...r.items); hits.push(r.hit);
+    });
+    return { items, hits };
+  }
+
+  function pageDiscord(ctx, page, a) {
+    const { t, icons } = ctx; const items = []; const hits = []; const acc = '#5865F2';
+    items.push({ k: 'i', x: a.x + 4, y: a.y + 2, id: icons.id({ k: 'g', v: 'chat', c: acc, s: 26 }) });
+    items.push({ k: 't', x: a.x + 38, y: a.y, w: 150, h: 30, f: 4, c: t.text, al: 0, v: 'Discord' });
+    items.push({ k: 't', x: a.x + 150, y: a.y, w: a.w - 154, h: 16, f: 1, c: t.muted, al: 2, v: '{dc.status.t}' });
+    items.push({ k: 't', x: a.x + 150, y: a.y + 15, w: a.w - 154, h: 16, f: 1, c: t.accent, al: 2, v: '{dc.channel}' });
+    const boxes = cells({ x: a.x, y: a.y + 38, w: a.w, h: a.h - 38 }, 2, 1, 10);
+    [['mic', 'micoff', 'dc.mute', 'discord:mute', 'Microfone', 'Mudo'], ['headphones', 'mute', 'dc.deaf', 'discord:deafen', 'Áudio', 'Surdo']].forEach(([g, g2, key, cmd, l1, l2], i) => {
+      const b = boxes[i]; const s = Math.min(56, b.h - 44);
+      items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 16, c: t.surface, s: key, alt: { c: t.bad } });
+      items.push({ k: 'i', x: b.x + ((b.w - s) >> 1), y: b.y + 12, id: icons.id({ k: 'g', v: g, c: t.text, s }), s: key, alt: { id: icons.id({ k: 'g', v: g2, c: '#FFFFFF', s }) } });
+      items.push({ k: 't', x: b.x, y: b.y + b.h - 28, w: b.w, h: 22, f: 3, c: t.text, al: 1, v: l1, s: key, alt: { v: l2, c: '#FFFFFF' } });
+      hits.push({ t: 'cmd', n: cmd, x: b.x, y: b.y, w: b.w, h: b.h, r: 16 });
+    });
+    return { items, hits };
+  }
+
+  function pageMixer(ctx, page, a) {
+    const { t, icons } = ctx; const o = page.opts || {}; const n = Math.max(2, Math.min(6, o.count || 5));
+    const items = []; const hits = [];
+    cells(a, n, 1, 6).forEach((b, i) => {
+      const p = 'mx.' + i;
+      const tw = Math.min(30, b.w - 16); const tx = b.x + ((b.w - tw) >> 1); const ty = b.y + 18; const th = b.h - 18 - 40;
+      items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 10, c: t.surface, if: p + '.on' });
+      items.push({ k: 't', x: b.x, y: b.y + 1, w: b.w, h: 16, f: 1, c: t.text, al: 1, v: '{' + p + '.vol.t}', if: p + '.on' });
+      items.push({ k: 'b', x: tx, y: ty, w: tw, h: th, r: tw >> 1, c: t.accent, bg: t.bg, v: p + '.p', vert: 1, if: p + '.on', s: p + '.mute', alt: { c: t.muted } });
+      const s = 18;
+      items.push({ k: 'i', x: b.x + ((b.w - s) >> 1), y: b.y + b.h - 38, id: icons.id({ k: 'g', v: 'volup', c: t.text, s }), if: p + '.on', s: p + '.mute', alt: { id: icons.id({ k: 'g', v: 'mute', c: t.bad, s }) } });
+      items.push({ k: 't', x: b.x + 2, y: b.y + b.h - 18, w: b.w - 4, h: 16, f: 0, c: t.muted, al: 1, v: '{' + p + '.name}', if: p + '.on' });
+      hits.push({ t: 'sl', n: 'mixer:set', i, x: b.x, y: ty, w: b.w, h: th, vert: 1, v: p + '.p', if: p + '.on' });
+      hits.push({ t: 'cmd', n: 'mixer:mute', a: i, x: b.x, y: b.y + b.h - 40, w: b.w, h: 40, r: 10, if: p + '.on' });
+    });
+    items.push({ k: 't', x: a.x, y: a.y, w: a.w, h: a.h, f: 2, c: t.muted, al: 1, v: 'Nenhum app tocando som', nif: 'mx.0.on' });
+    return { items, hits };
+  }
+
+  function pagePing(ctx, page, a) {
+    const { t } = ctx; const items = []; const n = Math.max(1, Math.min(4, (ctx.esp.net && ctx.esp.net.targets || []).length || 3));
+    items.push({ k: 'r', x: a.x, y: a.y, w: a.w, h: 22, r: 8, c: t.bad, if: 'net.alert' });
+    items.push({ k: 't', x: a.x, y: a.y, w: a.w, h: 22, f: 2, c: '#FFFFFF', al: 1, v: '{net.alert}', if: 'net.alert' });
+    const top = a.y; const rh = Math.floor(a.h / n);
+    for (let i = 0; i < n; i++) {
+      const y = top + i * rh; const p = 'net.' + i;
+      items.push({ k: 'r', x: a.x, y: y + 2, w: a.w, h: rh - 4, r: 10, c: t.surface, nif: i === 0 ? 'net.alert' : '' });
+      items.push({ k: 'r', x: a.x + 8, y: y + 10, w: 9, h: 9, r: 5, c: t.ok, s: p + '.down', alt: { c: t.bad } });
+      items.push({ k: 't', x: a.x + 24, y: y + 4, w: 150, h: 20, f: 2, c: t.text, al: 0, v: '{' + p + '.name}' });
+      items.push({ k: 't', x: a.x + a.w - 110, y: y + 4, w: 102, h: 24, f: 4, c: t.text, al: 2, v: '{' + p + '.ms.t}', s: p + '.down', alt: { c: t.bad } });
+      if (rh > 46) items.push({ k: 'g', x: a.x + 8, y: y + 28, w: a.w - 16, h: rh - 34, c: t.accent, v: p + '.h', fa: 50 });
+    }
+    return { items, hits: [] };
+  }
+
+  // ---------- tela de descanso e modo sem PC ----------
+  function saverPage(ctx) {
+    const { t, esp } = ctx; const sv = esp.saver || {}; const items = [{ k: 'r', x: 0, y: 0, w: W, h: H, c: '#000000' }];
+    if (sv.mode === 'dim') items.push({ k: 't', x: W - 130, y: H - 30, w: 120, h: 24, f: 3, c: '#3A3D46', al: 2, v: '{time.hm}' });
+    else if (sv.mode !== 'off') {
+      items.push({ k: 't', x: 0, y: (H >> 1) - 46, w: W, h: 72, f: 7, c: t.accent, al: 1, v: '{time.hm}', dx: 'ss.dx', dy: 'ss.dy' });
+      items.push({ k: 't', x: 0, y: (H >> 1) + 26, w: W, h: 20, f: 2, c: '#8B90A0', al: 1, v: '{time.date}', dx: 'ss.dx', dy: 'ss.dy' });
+    }
+    return { items, hits: [] };
+  }
+  function offlinePage(ctx) {
+    const { t } = ctx; const items = [background(t)];
+    items.push({ k: 't', x: 0, y: 14, w: W, h: 72, f: 7, c: t.text, al: 1, v: '{time.hm}' });
+    items.push({ k: 't', x: 0, y: 86, w: W, h: 20, f: 2, c: t.muted, al: 1, v: '{time.date}' });
+    if (!(ctx.esp.offline && ctx.esp.offline.on === false)) {
+      items.push({ k: 'r', x: 20, y: 118, w: W - 40, h: 76, r: 14, c: t.surface, if: 'wx.temp.t' });
+      items.push(Object.assign(wxIcon(ctx, 36, 132, 48, 'wx.kind'), { if: 'wx.temp.t' }));
+      items.push({ k: 't', x: 98, y: 120, w: 110, h: 70, f: 6, c: t.text, al: 0, v: '{wx.temp.t}', if: 'wx.temp.t' });
+      items.push({ k: 't', x: 190, y: 132, w: W - 220, h: 22, f: 1, c: t.text, al: 2, v: '{wx.desc}', if: 'wx.temp.t' });
+      items.push({ k: 't', x: 190, y: 156, w: W - 220, h: 20, f: 0, c: t.muted, al: 2, v: '{wx.mm.t}', if: 'wx.temp.t' });
+    }
+    items.push({ k: 't', x: 0, y: H - 30, w: W, h: 20, f: 0, c: t.muted, al: 1, v: '{off.msg}' });
+    return { items, hits: [] };
+  }
+
+  const BUILDERS = { buttons: pageButtons, apps: pageButtons, clock: pageClock, weather: pageWeather, hardware: pageHardware, media: pageMedia, discord: pageDiscord, mixer: pageMixer, ping: pagePing };
+
+  function build(esp) {
+    const icons = new Icons(); const t = themeOf(esp); const ctx = { esp, t, icons };
+    const all = (esp.pages || []).slice(0, SPEC.PAGE_MAX);
+    const visible = all.filter((p) => !p.hidden);
+    const dotsOn = (esp.style || {}).dots !== false && visible.length > 1;
+    const pages = all.map((p) => {
+      const idx = visible.indexOf(p);
+      const area = frameArea(esp, dotsOn && idx >= 0);
+      const fn = BUILDERS[p.type] || pageButtons;
+      const r = fn(ctx, p, area);
+      const items = [background(t, p)].concat(r.items, statusBar(esp, t, p), dotsOn ? dotsBar(t, idx, visible.length) : []);
+      return { id: p.id, name: p.name, type: p.type, hidden: !!p.hidden, items, hits: r.hits };
+    });
+    return { pages, saver: saverPage(ctx), offline: offlinePage(ctx), icons: icons.list, accent: t.accent, theme: t };
+  }
+
+  // posição de cada espaço de botão de uma página (para o editor clicar e selecionar)
+  function slotBoxes(esp, page) {
+    if (!page || (page.type !== 'buttons' && page.type !== 'apps')) return [];
+    const visible = (esp.pages || []).filter((p) => !p.hidden);
+    const dotsOn = (esp.style || {}).dots !== false && visible.length > 1 && !page.hidden;
+    const o = page.opts || {}; const g = esp.grid || { cols: 4, rows: 3 }; const apps = page.type === 'apps';
+    return cells(frameArea(esp, dotsOn), o.cols || (apps ? 4 : g.cols), o.rows || (apps ? 2 : g.rows), SPEC.GAP);
+  }
+
+  return { build, themeOf, cells, slotBoxes, WX_KINDS, LH, shade, lum, HW_LABEL };
+});

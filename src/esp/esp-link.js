@@ -1,0 +1,209 @@
+'use strict';
+// Conexão com a placa ESP32: acha a porta, faz o "hello", envia pacote/config/valores e recebe toques.
+const EventEmitter = require('events');
+const fs = require('fs');
+const path = require('path');
+const { T, encode, Decoder, json } = require('./protocol');
+const { listPorts, SerialTransport, WifiServer } = require('./transports');
+const SPEC = require('../../shared/esp/spec');
+const { fnv1a } = require('../../shared/esp/pack');
+
+const CHUNK = 4096;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+class EspLink extends EventEmitter {
+  constructor({ dir, getEsp, getLanKey, getWeatherPos }) {
+    super();
+    this.dir = dir; this.getEsp = getEsp; this.getLanKey = getLanKey; this.getWeatherPos = getWeatherPos || (() => ({}));
+    this.t = null; this.dec = null; this.timer = null; this.wifi = new WifiServer();
+    this.state = { status: 'off', via: '', port: '', fw: 0, error: '', progress: null, board: null, lastSeen: 0, noFwPorts: [] };
+    this.sentVals = {}; this.chain = Promise.resolve(); this.acks = []; this.busy = false; this.paused = false; this.logs = [];
+    this.wifi.on('connection', (t) => this._attach(t));
+    this.wifi.on('error', (e) => { this.state.error = 'Wi-Fi: ' + (e.code === 'EADDRINUSE' ? 'porta em uso' : e.message); });
+    this.noFwUntil = new Map();
+  }
+
+  // ---------- conteúdo salvo (o que foi "aplicado") ----------
+  bundlePaths() { return { cfg: path.join(this.dir, 'board.json'), pack: path.join(this.dir, 'pack.bin') }; }
+  loadBundle() {
+    const p = this.bundlePaths();
+    try { const board = JSON.parse(fs.readFileSync(p.cfg, 'utf8')); const pack = fs.readFileSync(p.pack); return { board, pack }; } catch (_) { return null; }
+  }
+  saveBundle(board, pack) {
+    fs.mkdirSync(this.dir, { recursive: true }); const p = this.bundlePaths();
+    fs.writeFileSync(p.pack + '.tmp', pack); fs.renameSync(p.pack + '.tmp', p.pack);
+    fs.writeFileSync(p.cfg + '.tmp', JSON.stringify(board)); fs.renameSync(p.cfg + '.tmp', p.cfg);
+  }
+  applied() { const b = this.loadBundle(); return b ? { sig: b.board.sig || '', cfgHash: b.board.header.hash, packHash: b.board.packHash, packSize: b.pack.length, at: b.board.at || 0 } : null; }
+
+  // monta o que vai para a placa a partir do layout gerado na interface
+  makeBoard(layout, esp, packHash, sig) {
+    const pos = this.getWeatherPos() || {};
+    const header = {
+      n: layout.pages.length, pages: layout.pages.map((p) => ({ id: p.id, name: p.name, hidden: p.hidden ? 1 : 0 })),
+      accent: layout.accent, transition: esp.transition, board: esp.board, saver: esp.saver,
+      offline: { on: esp.offline.on ? 1 : 0, lat: pos.lat == null ? null : pos.lat, lon: pos.lon == null ? null : pos.lon }, pack: packHash
+    };
+    const pages = layout.pages.map((p, i) => ({ i, id: p.id, items: p.items, hits: p.hits }));
+    pages.push({ i: 100, id: '__saver', items: layout.saver.items, hits: [] }, { i: 101, id: '__offline', items: layout.offline.items, hits: [] });
+    header.hash = fnv1a(Buffer.from(JSON.stringify([header, pages])));
+    return { header, pages, packHash, sig, at: Date.now() };
+  }
+
+  // ---------- ciclo de conexão ----------
+  start() { if (!this.timer) { this.timer = setInterval(() => this.maintain().catch(() => { /* */ }), 2500); this.maintain().catch(() => { /* */ }); } }
+  stop() { clearInterval(this.timer); this.timer = null; this.wifi.stop(); this._detach('off'); }
+  async maintain() {
+    const esp = this.getEsp();
+    if (!esp.enabled) { this.wifi.stop(); if (this.t) this._detach('off'); this.state.status = 'off'; return; }
+    if (esp.wifi.on && esp.transport !== 'serial') this.wifi.start(esp.wifi.tcpPort, 'Cranko Deck'); else this.wifi.stop();
+    if (this.t || this.busy || this.paused || esp.transport === 'wifi') { if (!this.t && this.state.status !== 'connected') this.state.status = esp.wifi.on ? 'waiting' : 'searching'; return; }
+    const ports = await listPorts();
+    this.state.ports = ports;
+    const now = Date.now();
+    let cand = esp.port ? ports.filter((p) => p.path === esp.port) : ports.filter((p) => p.esp);
+    cand = cand.filter((p) => !(this.noFwUntil.get(p.path) > now));
+    if (!cand.length) { this.state.status = esp.wifi.on ? 'waiting' : 'searching'; this.state.via = ''; return; }
+    const t = new SerialTransport(cand[0].path, SPEC.BAUD);
+    this.busy = true; this.state.status = 'connecting'; this.state.port = cand[0].path;
+    try { await t.open(); } catch (e) { this.busy = false; this.state.status = 'searching'; this.state.error = 'Não abri ' + cand[0].path + ': ' + (e.message || e); this.noFwUntil.set(cand[0].path, now + 8000); return; }
+    this.busy = false;
+    this._attach(t);
+  }
+  _attach(t) {
+    if (this.t && this.t.kind === 'usb' && t.kind === 'wifi') { t.close(); return; }   // cabo tem prioridade
+    if (this.t) this._detach('switch');
+    this.t = t; this.dec = new Decoder(); this.sentVals = {}; this.state.via = t.kind; this.state.port = t.path; this.state.status = 'connecting'; this.state.error = '';
+    this.dec.on('frame', (f) => this._frame(f));
+    this.dec.on('noise', (b) => { const s = b.toString('latin1').replace(/[^\x20-\x7E\r\n]/g, '').trim(); if (s) this._log('placa: ' + s.slice(0, 200)); });
+    t.on('data', (d) => { this.state.lastSeen = Date.now(); this.dec.feed(d); });
+    t.on('close', () => { if (this.t === t) this._detach('closed'); });
+    t.on('error', () => { if (this.t === t) this._detach('error'); });
+    this._send(T.HELLO, { pc: 1, v: SPEC.FW_VERSION });
+    const tm = setTimeout(() => {
+      if (this.t === t && this.state.status === 'connecting') {
+        this._log('sem resposta em ' + t.path + ' (firmware do Cranko Deck instalado?)');
+        if (t.kind === 'usb') { this.state.noFwPorts = Array.from(new Set(this.state.noFwPorts.concat(t.path))); this.noFwUntil.set(t.path, Date.now() + 12000); }
+        this._detach('nofw');
+      }
+    }, 3500);
+    this.watch = setInterval(() => { if (this.t === t && this.state.status === 'connected' && Date.now() - this.state.lastSeen > 8000 && !this.syncing) { this._log('placa parou de responder'); this._detach('timeout'); } }, 2000);
+    t.once('close', () => clearTimeout(tm));
+  }
+  _detach(why) {
+    clearInterval(this.watch);
+    const t = this.t; this.t = null; this.dec = null; if (t) t.close();
+    const was = this.state.status === 'connected';
+    this.state.status = why === 'nofw' ? 'nofw' : (why === 'off' ? 'off' : 'searching'); this.state.via = '';
+    const w = this.acks; this.acks = []; w.forEach((a) => a.done({ ok: false, e: 'desconectou' }));
+    if (was) this.emit('disconnected');
+  }
+  _log(s) { this.logs.unshift({ t: Date.now(), s }); if (this.logs.length > 60) this.logs.pop(); }
+  _raw(type, payload) { const t = this.t; if (!t) return Promise.resolve(false); return t.write(encode(type, payload)); }
+  _send(type, payload) { this.chain = this.chain.then(() => this._raw(type, payload)).catch(() => false); return this.chain; }
+  _waitAck(type, ms) {
+    return new Promise((resolve) => {
+      const a = { type, done: (r) => { clearTimeout(a.tm); const k = this.acks.indexOf(a); if (k >= 0) this.acks.splice(k, 1); resolve(r); } };
+      a.tm = setTimeout(() => a.done({ ok: false, e: 'a placa não confirmou' }), ms);
+      this.acks.push(a);
+    });
+  }
+
+  // ---------- quadros recebidos ----------
+  _frame(f) {
+    const p = () => json(f.payload) || {};
+    switch (f.type) {
+      case T.HELLO: {
+        const h = p(); const esp = this.getEsp();
+        if (this.t && this.t.kind === 'wifi' && h.key !== this.getLanKey()) { this._log('placa no Wi-Fi com chave errada: reenvie o Wi-Fi pelo cabo'); this._detach('auth'); return; }
+        this.state.board = { fw: h.fw | 0, pack: h.pack >>> 0, cfg: h.cfg >>> 0, w: h.w, h: h.h, ip: h.ip || '', rssi: h.rssi, heap: h.heap, mac: h.mac || '' };
+        this.state.fw = h.fw | 0; this.state.status = 'connected'; this.state.lastSeen = Date.now();
+        if (this.t && this.t.kind === 'usb') this.noFwUntil.delete(this.t.path);
+        this._log('placa conectada (' + (this.t ? this.t.kind : '') + ', firmware v' + h.fw + ')');
+        this.sendTime(); this.sync().catch(() => { /* */ });
+        this.emit('connected', this.state.board, esp);
+        break;
+      }
+      case T.PRESS: this.emit('press', p()); break;
+      case T.CMD: this.emit('cmd', p()); break;
+      case T.GESTURE: this.emit('gesture', p()); break;
+      case T.PAGEVIEW: this.emit('pageview', p().id); break;
+      case T.PING: this._send(T.PONG, null); break;
+      case T.LOG: this._log('placa: ' + f.payload.toString('utf8').slice(0, 300)); break;
+      case T.ACK: { const a = p(); const w = this.acks.find((x) => x.type === a.t); if (w) w.done(a); break; }
+      default:
+    }
+  }
+
+  // ---------- envio ----------
+  sendTime() {
+    const now = new Date();
+    this._send(T.TIME, { epoch: Math.floor(now.getTime() / 1000), tz: -now.getTimezoneOffset() });
+  }
+  async sync(force) {
+    if (this.state.status !== 'connected' || this.syncing) return { ok: false, error: 'Placa não conectada' };
+    const b = this.loadBundle(); if (!b) { this.toast('Abra o Cranko Deck e clique em Aplicar', true); return { ok: false, error: 'Nada aplicado ainda' }; }
+    this.syncing = true;
+    try {
+      const bd = this.state.board || {};
+      if (force || bd.pack !== b.board.packHash) { const r = await this.sendPack(b.pack, b.board.packHash); if (!r.ok) return r; bd.pack = b.board.packHash; }
+      if (force || bd.cfg !== b.board.header.hash) { const r = await this.sendConfig(b.board); if (!r.ok) return r; bd.cfg = b.board.header.hash; }
+      this.sentVals = {}; this.emit('need-vals');
+      return { ok: true };
+    } finally { this.syncing = false; this.state.progress = null; }
+  }
+  async sendPack(pack, hash) {
+    if (pack.length > SPEC.PACK_MAX) return { ok: false, error: 'Pacote grande demais (' + Math.round(pack.length / 1024) + ' KB)' };
+    this.state.progress = { what: 'Gravando ícones e fontes', done: 0, total: pack.length };
+    this._send(T.PACK_BEGIN, { size: pack.length, hash });
+    let r = await this._waitAck(T.PACK_BEGIN, 40000); if (!r.ok) return { ok: false, error: 'Pacote: ' + (r.e || 'falhou') };
+    for (let off = 0; off < pack.length; off += CHUNK) {
+      const part = pack.subarray(off, Math.min(pack.length, off + CHUNK)); const buf = Buffer.alloc(4 + part.length); buf.writeUInt32LE(off, 0); part.copy(buf, 4);
+      this._send(T.PACK_DATA, buf);
+      r = await this._waitAck(T.PACK_DATA, 6000); if (!r.ok) return { ok: false, error: 'Pacote: ' + (r.e || 'falhou') + ' em ' + off };
+      this.state.progress.done = off + part.length; this.state.lastSeen = Date.now();
+    }
+    this._send(T.PACK_END, { hash });
+    r = await this._waitAck(T.PACK_END, 15000);
+    return r.ok ? { ok: true } : { ok: false, error: 'Pacote: ' + (r.e || 'conferência falhou') };
+  }
+  async sendConfig(board) {
+    this.state.progress = { what: 'Enviando páginas', done: 0, total: board.pages.length };
+    this._send(T.CFG_BEGIN, board.header);
+    let r = await this._waitAck(T.CFG_BEGIN, 8000); if (!r.ok) return { ok: false, error: 'Config: ' + (r.e || 'falhou') };
+    for (const pg of board.pages) {
+      this._send(T.PAGE, pg); r = await this._waitAck(T.PAGE, 8000); if (!r.ok) return { ok: false, error: 'Página ' + pg.id + ': ' + (r.e || 'falhou') };
+      this.state.progress.done++;
+    }
+    this._send(T.CFG_END, { hash: board.header.hash }); r = await this._waitAck(T.CFG_END, 8000);
+    return r.ok ? { ok: true } : { ok: false, error: 'Config: ' + (r.e || 'falhou') };
+  }
+  // manda só o que mudou
+  sendVals(vals) {
+    if (this.state.status !== 'connected' || this.syncing) return;
+    const diff = {}; let n = 0;
+    for (const k of Object.keys(vals)) {
+      const v = vals[k]; const s = Array.isArray(v) ? JSON.stringify(v) : v;
+      if (this.sentVals[k] !== s) { this.sentVals[k] = s; diff[k] = v; n++; }
+    }
+    if (n) this._send(T.VALS, diff);
+  }
+  // capa do álbum: [u8 tamanho da chave][chave][u16 w][u16 h][RGB565 LE]
+  sendCover(key, w, h, rgb565) {
+    if (this.state.status !== 'connected' || this.syncing) return;
+    const k = Buffer.from(String(key).slice(0, 24), 'latin1'); const head = Buffer.alloc(1 + k.length + 4);
+    head[0] = k.length; k.copy(head, 1); head.writeUInt16LE(w, 1 + k.length); head.writeUInt16LE(h, 3 + k.length);
+    this._send(T.COVER, Buffer.concat([head, rgb565]));
+  }
+  goto(id) { if (this.state.status === 'connected') this._send(T.GOTO, { id }); }
+  toast(text, err) { if (this.state.status === 'connected') this._send(T.TOAST, { text: String(text).slice(0, 80), err: err ? 1 : 0 }); }
+  setWifi(ssid, pass, port) { if (this.state.status !== 'connected' || !this.t || this.t.kind !== 'usb') return { ok: false, error: 'Conecte a placa pelo cabo USB para enviar o Wi-Fi' }; this._send(T.WIFI, { ssid, pass, port, key: this.getLanKey() }); return { ok: true }; }
+  reboot() { if (this.t) { this._send(T.REBOOT, null); } }
+  calibrate() { if (this.state.status === 'connected') this._send(T.CALIBRATE, null); }
+  // libera a porta para o gravador de firmware
+  async release() { this.paused = true; this._detach('off'); await sleep(300); }
+  resume() { this.paused = false; this.noFwUntil.clear(); this.state.noFwPorts = []; }
+  snapshot() { return Object.assign({}, this.state, { applied: this.applied(), logs: this.logs.slice(0, 20) }); }
+}
+
+module.exports = { EspLink };
