@@ -99,10 +99,21 @@ class Spotify extends EventEmitter {
         if (url && url !== this.coverUrl) { this.coverUrl = url; this.coverData = await this._cover(url); }
         if (!url) { this.coverUrl = ''; this.coverData = ''; }
         this.status.device = (j.device && j.device.name) || ''; this.status.error = '';
-        this.now = { source: 'spotify', kind: 'spotify', app: 'Spotify', title: String(it.name || '').slice(0, 200), artist: art.slice(0, 120), album: String((it.album && it.album.name) || '').slice(0, 120), status: j.is_playing ? 'playing' : 'paused', pos: (Number(j.progress_ms) || 0) / 1000, dur: (Number(it.duration_ms) || 0) / 1000, coverKey: 'spotify|' + (it.id || it.name), cover: this.coverData, volume: j.device && j.device.volume_percent };
+        this.now = { source: 'spotify', kind: 'spotify', app: 'Spotify', title: String(it.name || '').slice(0, 200), artist: art.slice(0, 120), album: String((it.album && it.album.name) || '').slice(0, 120), status: j.is_playing ? 'playing' : 'paused', pos: (Number(j.progress_ms) || 0) / 1000, dur: (Number(it.duration_ms) || 0) / 1000, at: Date.now(), coverKey: 'spotify|' + (it.id || it.name), cover: this.coverData, volume: j.device && j.device.volume_percent };
         this.emit('update', this.now);
       } else if (r.status === 401) { this.status.error = this.status.error || 'Não autorizado. Conecte de novo.'; this.now = null; this.emit('update', null); }
     } catch (e) { this.status.error = 'Sem conexão com o Spotify'; } finally { this.busy = false; }
+  }
+  // busca de faixas (capa de reserva para o que toca fora do Spotify): [{ title, artist, url }]
+  async searchTracks(title, artist) {
+    if (!this.ready() || (this.backoff && Date.now() < this.backoff)) return [];
+    const q = 'track:' + String(title).slice(0, 100) + ' artist:' + String(artist).slice(0, 60);
+    const r = await this._api('GET', '/search?type=track&limit=10&q=' + encodeURIComponent(q));
+    const items = (r.status === 200 && r.json && r.json.tracks && r.json.tracks.items) || [];
+    return items.map((it) => {
+      const img = (it.album && it.album.images) || []; const best = img.slice().sort((a, b) => Math.abs((a.width || 0) - 300) - Math.abs((b.width || 0) - 300))[0];
+      return { title: it.name, artist: (it.artists || []).map((a) => a.name).join(', '), url: best ? best.url : '' };
+    }).filter((x) => x.url);
   }
   async _cover(url) {
     try {

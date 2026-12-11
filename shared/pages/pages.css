@@ -276,7 +276,8 @@
 .np-main { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 7); padding: calc(var(--u) * 6) calc(var(--u) * 8); }
 .np-cover { flex: 0 0 auto; width: min(calc(var(--u) * 70), 38cqw); aspect-ratio: 1; border-radius: calc(var(--u) * 3.2); overflow: hidden; background: #1c1c1f; box-shadow: 0 calc(var(--u) * 3) calc(var(--u) * 9) rgba(0,0,0,.55); display: grid; place-items: center; position: relative; transform: scale(.96); transition: transform .5s cubic-bezier(.2,.8,.2,1); }
 .np.playing .np-cover { transform: scale(1); }
-.np-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; } .np-ph { font-size: calc(var(--u) * 18); opacity: .3; }
+.np-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.np-cover img.np-appic { inset: 22%; width: 56%; height: 56%; object-fit: contain; filter: drop-shadow(0 calc(var(--u) * 1) calc(var(--u) * 3) rgba(0,0,0,.5)); } .np-ph { font-size: calc(var(--u) * 18); opacity: .3; }
 .np-info { flex: 1 1 0; min-width: 0; max-width: calc(var(--u) * 90); display: flex; flex-direction: column; gap: calc(var(--u) * 1.6); }
 .np-src { font-size: calc(var(--u) * 3); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .np-title { font-size: calc(var(--u) * 6.6); font-weight: 700; line-height: 1.12; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

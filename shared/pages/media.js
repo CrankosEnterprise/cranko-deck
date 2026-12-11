@@ -22,13 +22,13 @@
       const o = page.opts || {};
       root.classList.add('np', 'np-t-' + (o.template || 'cover'));
       root.innerHTML = '<div class="np-bg"></div><div class="np-empty"><div class="np-ei">♪</div><b>Nada tocando agora</b><span>Dê play em um vídeo do YouTube no navegador, no Spotify ou em outro player do PC.</span><em class="np-err"></em></div>' +
-        '<div class="np-main"><div class="np-cover"><img alt=""><span class="np-ph">♪</span></div><div class="np-info"><span class="np-src"></span><div class="np-title"></div><div class="np-artist"></div>' +
+        '<div class="np-main"><div class="np-cover"><img alt=""><img class="np-appic" alt="" style="display:none"><span class="np-ph">♪</span></div><div class="np-info"><span class="np-src"></span><div class="np-title"></div><div class="np-artist"></div>' +
         '<div class="np-prog"><span class="np-t0">0:00</span><div class="np-bar"><i></i></div><span class="np-t1">0:00</span></div>' +
         '<div class="np-ctl"><button data-c="prev" aria-label="Anterior">' + ICON.prev + '</button><button data-c="playpause" class="np-pp" aria-label="Tocar ou pausar"></button><button data-c="next" aria-label="Próxima">' + ICON.next + '</button></div><div class="np-msg"></div></div></div>';
       const q = (s) => root.querySelector(s);
-      const bg = q('.np-bg'); const img = q('.np-cover img'); const ph = q('.np-ph'); const src = q('.np-src'); const title = q('.np-title'); const artist = q('.np-artist');
+      const bg = q('.np-bg'); const img = q('.np-cover img'); const appic = q('.np-appic'); const ph = q('.np-ph'); const src = q('.np-src'); const title = q('.np-title'); const artist = q('.np-artist');
       const bar = q('.np-bar i'); const t0 = q('.np-t0'); const t1 = q('.np-t1'); const pp = q('.np-pp'); const msg = q('.np-msg'); const err = q('.np-err');
-      let st = null; let got = 0; let cover = ''; let ckey = ''; let msgT = 0;
+      let st = null; let got = 0; let cover = ''; let ckey = ''; let icon = ''; let iapp = ''; let msgT = 0;
       pp.innerHTML = ICON.play;
 
       function paint() {
@@ -41,8 +41,10 @@
         src.textContent = k[0]; src.style.color = k[1];
         title.textContent = st.title; artist.textContent = [st.artist, st.album].filter(Boolean).join(' · ');
         if (st.cover) { cover = st.cover; ckey = st.coverKey; } else if (st.coverKey !== ckey) { cover = ''; ckey = st.coverKey; }
+        if (st.appIcon) { icon = st.appIcon; iapp = st.app; } else if (st.app !== iapp) { icon = ''; iapp = st.app; }
         if (cover) { img.src = cover; img.style.display = ''; ph.style.display = 'none'; bg.style.backgroundImage = o.blur !== false ? 'url("' + cover + '")' : ''; }
-        else { img.removeAttribute('src'); img.style.display = 'none'; ph.style.display = ''; bg.style.backgroundImage = ''; }
+        else { img.removeAttribute('src'); img.style.display = 'none'; ph.style.display = icon ? 'none' : ''; bg.style.backgroundImage = ''; }
+        if (!cover && icon) { appic.src = icon; appic.style.display = ''; } else { appic.removeAttribute('src'); appic.style.display = 'none'; }
         pp.innerHTML = st.status === 'playing' ? ICON.pause : ICON.play;
         root.classList.toggle('playing', st.status === 'playing');
         t1.textContent = st.dur ? mmss(st.dur) : '';

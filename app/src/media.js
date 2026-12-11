@@ -47,6 +47,40 @@ function Get-Cover($p) {
   } catch { if ($bytes.Length -lt 250000) { return [Convert]::ToBase64String($bytes) } else { return $null } }
 }
 
+# caminho do programa que está tocando (para o ícone): .exe do processo ou o logo do app da Loja
+$apps = @{}
+function Get-AppLogo($pkg) {
+  $man = Join-Path $pkg.InstallLocation 'AppxManifest.xml'
+  if (-not (Test-Path $man)) { return '' }
+  $txt = [IO.File]::ReadAllText($man)
+  $rel = ''
+  foreach ($re in @('Square150x150Logo="([^"]+)"', 'Square44x44Logo="([^"]+)"', '<Logo>([^<]+)</Logo>')) { $m = [regex]::Match($txt, $re); if ($m.Success) { $rel = $m.Groups[1].Value; break } }
+  if (-not $rel) { return '' }
+  $full = Join-Path $pkg.InstallLocation $rel
+  if (Test-Path $full) { return $full }
+  $dir = Split-Path $full -Parent; $base = [IO.Path]::GetFileNameWithoutExtension($full)
+  $f = Get-ChildItem -Path $dir -Filter ($base + '*.png') -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'contrast' } | Sort-Object Length -Descending | Select-Object -First 1
+  if ($f) { return $f.FullName } else { return '' }
+}
+function Resolve-App($id) {
+  if ($apps.ContainsKey($id)) { return $apps[$id] }
+  $r = ''
+  try {
+    if ($id -match '!') {
+      $fam = $id.Split('!')[0]
+      $pkg = Get-AppxPackage | Where-Object { $_.PackageFamilyName -eq $fam } | Select-Object -First 1
+      if ($pkg) { $r = Get-AppLogo $pkg }
+    } else {
+      $names = @([IO.Path]::GetFileNameWithoutExtension($id))
+      if ($id -match '^[0-9A-Fa-f]{16}$') { $names = @('firefox') }
+      $pr = Get-Process -Name $names -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object -First 1
+      if ($pr) { $r = [string]$pr.Path }
+    }
+  } catch { $r = '' }
+  $apps[$id] = $r
+  return $r
+}
+
 $sent = @{}
 $tries = @{}
 $i = 0
@@ -62,7 +96,7 @@ while ($true) {
       $p = Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
       if (-not $p) { continue }
       $pb = $s.GetPlaybackInfo(); $tl = $s.GetTimelineProperties()
-      $e = @{ app = $id; title = [string]$p.Title; artist = [string]$p.Artist; album = [string]$p.AlbumTitle; status = [string]$pb.PlaybackStatus; pos = [math]::Round($tl.Position.TotalSeconds, 1); dur = [math]::Round(($tl.EndTime - $tl.StartTime).TotalSeconds, 1); cur = ($id -eq $curId) }
+      $e = @{ app = $id; title = [string]$p.Title; artist = [string]$p.Artist; album = [string]$p.AlbumTitle; status = [string]$pb.PlaybackStatus; pos = [math]::Round($tl.Position.TotalSeconds, 1); dur = [math]::Round(($tl.EndTime - $tl.StartTime).TotalSeconds, 1); cur = ($id -eq $curId); upd = $tl.LastUpdatedTime.ToUnixTimeMilliseconds(); exe = (Resolve-App $id) }
       $key = $id + '|' + $e.title + '|' + $e.artist
       if ($p.Thumbnail -and $sent[$id] -ne $key) {
         $b64 = $null
@@ -107,7 +141,12 @@ function fromLine(line, covers) {
     const key = clean(s.app, 80) + '|' + clean(s.title, 200) + '|' + clean(s.artist, 120);
     if (s.cover && typeof s.cover === 'string' && s.cover.length < 400000) covers.set(key, 'data:image/jpeg;base64,' + s.cover);
     if (covers.size > 24) covers.delete(covers.keys().next().value);
-    return { source: 'windows', kind, app: clean(s.app, 80), title: clean(s.title, 200), artist: clean(s.artist, 120), album: clean(s.album, 120), status: normStatus(s.status), pos: Math.max(0, Number(s.pos) || 0), dur: Math.max(0, Number(s.dur) || 0), cur: !!s.cur, coverKey: key };
+    const status = normStatus(s.status); const dur = Math.max(0, Number(s.dur) || 0); const now = Date.now();
+    // o Windows dá a posição no instante "upd"; navegadores só atualizam isso ao pausar/tocar/pular, então a posição de agora é pos + (agora - upd)
+    let pos = Math.max(0, Number(s.pos) || 0); const upd = Number(s.upd) || 0;
+    if (status === 'playing' && upd > 946684800000 && upd <= now + 5000) pos += Math.max(0, now - upd) / 1000;
+    if (dur) pos = Math.min(pos, dur);
+    return { source: 'windows', kind, app: clean(s.app, 80), exe: clean(s.exe, 400), title: clean(s.title, 200), artist: clean(s.artist, 120), album: clean(s.album, 120), status, pos, dur, at: now, cur: !!s.cur, coverKey: key };
   });
   return { list };
 }
@@ -135,9 +174,31 @@ function parseYoutubeSearch(html, title) {
   return null;
 }
 
+// Reserva para música sem capa: busca a faixa (Spotify, iTunes, Deezer) e só aceita se título e artista conferirem
+const baseTitle = (t) => normT(String(t || '').replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*\b(remaster(ed)?|version|vers[aã]o|ao vivo|live|edit|mix|mono|stereo)\b.*$/i, ''));
+const artistsOf = (a) => String(a || '').split(/\s*(?:,|&|\/|;|\bfeat\.?|\bft\.?|\bx\b|\be\b|\band\b)\s*/i).map(normT).filter(Boolean);
+function sameSong(wantTitle, wantArtist, gotTitle, gotArtist) {
+  const a = baseTitle(wantTitle); const b = baseTitle(gotTitle); if (!a || !b) return false;
+  const tOk = a === b || (Math.min(a.length, b.length) >= 4 && (a.includes(b) || b.includes(a)));
+  if (!tOk) return false;
+  const wa = artistsOf(wantArtist); const ga = artistsOf(gotArtist); if (!wa.length || !ga.length) return false;
+  return wa.some((x) => ga.some((y) => x === y || (Math.min(x.length, y.length) >= 3 && (x.includes(y) || y.includes(x)))));
+}
+async function jsonOf(r) { if (!r || !r.ok) return null; try { return JSON.parse(await r.text()); } catch (_) { return null; } }
+async function itunesCandidates(fetchFn, title, artist) {
+  const j = await jsonOf(await fetchFn('https://itunes.apple.com/search?media=music&entity=song&limit=10&term=' + encodeURIComponent(artist + ' ' + title)));
+  return ((j && j.results) || []).filter((x) => x.artworkUrl100).map((x) => ({ title: x.trackName, artist: x.artistName, url: String(x.artworkUrl100).replace(/\/\d+x\d+bb\./, '/300x300bb.') }));
+}
+async function deezerCandidates(fetchFn, title, artist) {
+  const j = await jsonOf(await fetchFn('https://api.deezer.com/search?limit=10&q=' + encodeURIComponent(artist + ' ' + title)));
+  return ((j && j.data) || []).filter((x) => x.album && x.album.cover_medium).map((x) => ({ title: x.title, artist: x.artist && x.artist.name, url: x.album.cover_medium }));
+}
+
 class MediaService extends EventEmitter {
-  constructor({ dir, spawnFn, getSettings, platform, spotify, sendCmd, fetchFn, ytDelayMs }) {
+  constructor({ dir, spawnFn, getSettings, platform, spotify, sendCmd, fetchFn, ytDelayMs, iconFn, readFile }) {
     super();
+    this.iconFn = iconFn || null; this.readFile = readFile || fs.promises.readFile; this.icons = new Map();
+    this.mcBusy = new Set(); this.mcFail = new Map();
     this.ytDelay = ytDelayMs == null ? 2500 : ytDelayMs;
     this.fetchFn = fetchFn || null; this.ytBusy = new Set(); this.ytFail = new Map(); this.ytIds = new Map(); this.ytSeen = new Map(); this.ytFinding = new Map(); this.wantVideoId = false;
     this.dir = dir || require('os').tmpdir(); this.spawnFn = spawnFn || spawn; this.getSettings = getSettings || (() => ({}));
@@ -207,15 +268,17 @@ class MediaService extends EventEmitter {
     const c = this.choose();
     const prev = this.state;
     let next;
-    if (!c) next = { status: 'none', source: 'none', kind: 'none', title: '', artist: '', album: '', pos: 0, dur: 0, at: Date.now(), coverKey: '', cover: '', error: this.winError };
-    else next = { status: c.status, source: c.source, kind: c.kind, app: c.app || '', title: c.title, artist: c.artist, album: c.album || '', pos: c.pos, dur: c.dur, at: Date.now(), coverKey: c.coverKey, cover: c.source === 'spotify' ? (c.cover || '') : (this.covers.get(c.coverKey) || ''), videoId: c.kind === 'youtube' ? (this.ytIds.get(c.coverKey) || '') : '', error: this.winError };
-    const sig = [next.status, next.source, next.kind, next.title, next.artist, Math.round(next.pos / 5), next.cover ? 1 : 0, next.videoId || '', next.error].join('|');
+    if (!c) next = { status: 'none', source: 'none', kind: 'none', title: '', artist: '', album: '', pos: 0, dur: 0, at: Date.now(), coverKey: '', cover: '', appIcon: '', error: this.winError };
+    else next = { status: c.status, source: c.source, kind: c.kind, app: c.app || '', title: c.title, artist: c.artist, album: c.album || '', pos: c.pos, dur: c.dur, at: c.at || Date.now(), coverKey: c.coverKey, cover: (c.source === 'spotify' && c.cover) || this.covers.get(c.coverKey) || '', appIcon: this._appIcon(c), videoId: c.kind === 'youtube' ? (this.ytIds.get(c.coverKey) || '') : '', error: this.winError };
+    const sig = [next.status, next.source, next.kind, next.title, next.artist, Math.round(next.pos / 5), next.cover ? next.cover.length : 0, next.appIcon ? 1 : 0, next.videoId || '', next.error].join('|');
     this.state = next;
     if (next.kind === 'youtube' && next.title && this.wantVideoId && !next.videoId) this._ytFind(next);
     if (next.kind === 'youtube' && !next.cover && next.title) this._ytCover(next);
+    else if (next.status !== 'none' && !next.cover && next.title && next.artist) this._musicCover(next);
     if (sig !== this.last) {
       this.last = sig;
-      const light = Object.assign({}, next); if (prev.coverKey === next.coverKey && prev.cover && next.cover) light.cover = '';   // capa só quando muda (ou quando acabou de chegar)
+      const light = Object.assign({}, next); if (prev.coverKey === next.coverKey && prev.cover && next.cover === prev.cover) light.cover = '';   // capa só quando muda (ou quando acabou de chegar)
+      if (prev.app === next.app && prev.appIcon && next.appIcon === prev.appIcon) light.appIcon = '';
       this.emit('update', light);
     }
   }
@@ -234,6 +297,58 @@ class MediaService extends EventEmitter {
       else this.ytFail.set(key, Date.now() + 60000);
     } catch (_) { this.ytFail.set(key, Date.now() + 60000); }
     finally { this.ytBusy.delete(key); if (this.state.coverKey === key) this.recompute(); }
+  }
+  // ícone do programa que está tocando (usado quando não há capa); carrega uma vez por programa
+  _appIcon(c) {
+    const app = c.app || ''; if (!app) return '';
+    if (this.icons.has(app)) return this.icons.get(app).data;   // já carregado, carregando ou sem ícone: não tenta de novo
+    if (!c.exe) return '';
+    const it = { data: '' }; this.icons.set(app, it);
+    if (this.icons.size > 32) this.icons.delete(this.icons.keys().next().value);
+    (async () => {
+      try {
+        if (/\.png$/i.test(c.exe)) { const buf = await this.readFile(c.exe); if (buf.length > 100 && buf.length < 1024 * 1024) it.data = 'data:image/png;base64,' + buf.toString('base64'); }
+        else if (this.iconFn) it.data = (await this.iconFn(c.exe)) || '';
+      } catch (_) { it.data = ''; }
+      finally { if (this.state.app === app && it.data) this.recompute(); }
+    })();
+    return '';
+  }
+  // capa de reserva para música (player do PC, navegador fora do YouTube, Spotify sem capa)
+  async _musicCover(st) {
+    const key = st.coverKey;
+    if (!this.fetchFn || this.mcBusy.has(key) || (this.mcFail.get(key) || 0) > Date.now()) return;
+    if (!this.mcSince) this.mcSince = new Map();
+    const first = this.mcSince.get(key) || Date.now(); this.mcSince.set(key, first);
+    if (this.mcSince.size > 48) this.mcSince.delete(this.mcSince.keys().next().value);
+    if (Date.now() - first < this.ytDelay) { setTimeout(() => { if (this.state.coverKey === key && !this.state.cover) this.recompute(); }, this.ytDelay + 100); return; }   // dá tempo da capa do Windows chegar
+    this.mcBusy.add(key);
+    let data = '';
+    try {
+      const sources = [];
+      if (this.spotify && this.spotify.ready && this.spotify.ready() && this.spotify.searchTracks) sources.push(() => this.spotify.searchTracks(st.title, st.artist));
+      sources.push(() => itunesCandidates(this.fetchFn, st.title, st.artist), () => deezerCandidates(this.fetchFn, st.title, st.artist));
+      for (const src of sources) {
+        let list = []; try { list = (await src()) || []; } catch (_) { list = []; }
+        const hit = list.find((x) => x && x.url && sameSong(st.title, st.artist, x.title, x.artist));
+        if (!hit) continue;
+        try {
+          const r = await this.fetchFn(hit.url);
+          if (r && r.ok) {
+            const buf = Buffer.from(await r.arrayBuffer());
+            const type = ((r.headers && r.headers.get && r.headers.get('content-type')) || 'image/jpeg').split(';')[0];
+            if (buf.length > 500 && buf.length < 400000 && /^image\//.test(type)) data = 'data:' + type + ';base64,' + buf.toString('base64');
+          }
+        } catch (_) { data = ''; }
+        if (data) break;
+      }
+    } catch (_) { data = ''; }
+    finally {
+      this.mcBusy.delete(key);
+      if (data && !this.covers.has(key)) { this.covers.set(key, data); if (this.covers.size > 24) this.covers.delete(this.covers.keys().next().value); }
+      else if (!data) this.mcFail.set(key, Date.now() + 5 * 60000);
+      if (this.state.coverKey === key) this.recompute();
+    }
   }
   // acha o id do vídeo que está tocando no navegador (pelo título) e guarda; serve para a miniatura e para a página de vídeo do celular
   _ytFind(st) {
@@ -267,4 +382,4 @@ class MediaService extends EventEmitter {
   }
 }
 
-module.exports = { parseYoutubeSearch, MediaService, WORKER_PS1, classify, pickSession, fromLine, normStatus };
+module.exports = { sameSong, baseTitle, parseYoutubeSearch, MediaService, WORKER_PS1, classify, pickSession, fromLine, normStatus };

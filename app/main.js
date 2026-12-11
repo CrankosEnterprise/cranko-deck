@@ -372,7 +372,8 @@ function boot() {
     social = new SocialService({ fetchFn, getAccounts: () => store.get().social.accounts, getSecret: (id, n) => secrets.get(id, n), getIntervalMin: () => store.get().settings.socialIntervalMin, historyFile: path.join(userData(), 'social-history.json') });
     hw = new HwMonitor({ dir: path.join(userData(), 'tools'), getSettings: () => store.get().settings });
     spotify = new Spotify({ fetchFn, getSettings: () => store.get().settings, secrets, openExternal: (u) => shell.openExternal(u) });
-    media = new MediaService({ fetchFn, dir: path.join(userData(), 'tools'), getSettings: () => store.get().settings, spotify, sendCmd: (c) => actions.run({ type: 'media', key: c }) });
+    const mediaIcon = async (exe) => (await extractIconPng(exe, path.join(userData(), 'tools'), 96)) || (await app.getFileIcon(exe, { size: 'large' }).then((im) => im.toDataURL()).catch(() => ''));
+    media = new MediaService({ fetchFn, iconFn: mediaIcon, dir: path.join(userData(), 'tools'), getSettings: () => store.get().settings, spotify, sendCmd: (c) => actions.run({ type: 'media', key: c }) });
     spotify.on('update', (s) => media.setSpotify(s));
     discord = new Discord({ getSettings: () => store.get().settings, secrets, fetchFn });
     audio = new AudioCapture({ makeWindow: makeAudioWindow, want: () => !store.get().settings.deckOff && deck.clientCount > 0 && (hasPage('audio') || hasPage('speaker') || store.get().settings.speakerOn) });

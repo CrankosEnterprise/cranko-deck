@@ -7,7 +7,7 @@ const { Foreground } = require('./foreground');
 const { SpeedTest } = require('./speedtest');
 const { Flasher } = require('./flasher');
 const { listPorts } = require('./transports');
-const { ValueBook } = require('../../../shared/esp/values');
+const { ValueBook, coverId } = require('../../../shared/esp/values');
 const SPEC = require('../../../shared/esp/spec');
 
 class EspService {
@@ -96,16 +96,42 @@ class EspService {
     const no = this.netOpts(); if (!no || !no.auto || !this.boardOn() || this.speed.running()) return;
     if (Date.now() - (this.speed.state.at || this.speedBase) >= no.auto * 60000) this.speedTest().catch(() => { /* */ });
   }
+  // imagem do "Tocando agora" em RGB565: a capa ou, sem capa, o ícone do programa sobre um fundo na cor dele
   coverPixels() {
-    const m = this.o.media.get(); const key = m && m.cover && m.coverKey ? 'c' + String(m.coverKey).slice(-12) : '';
+    const m = this.o.media.get(); const key = coverId(m);
     if (!key) return null;
     if (this.cover.key === key) return this.cover;
     try {
-      const C = SPEC.COVER; let img = this.o.nativeImage.createFromDataURL(m.cover); const sz = img.getSize();
-      const side = Math.min(sz.width, sz.height); if (!side) return null;
-      img = img.crop({ x: Math.floor((sz.width - side) / 2), y: Math.floor((sz.height - side) / 2), width: side, height: side }).resize({ width: C, height: C, quality: 'best' });
-      const bgra = img.toBitmap(); const out = Buffer.alloc(C * C * 2);
-      for (let i = 0; i < C * C; i++) { const b = bgra[i * 4]; const g = bgra[i * 4 + 1]; const r = bgra[i * 4 + 2]; out.writeUInt16LE(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3), i * 2); }
+      const C = SPEC.COVER; const out = Buffer.alloc(C * C * 2);
+      const put = (i, r, g, b) => out.writeUInt16LE(((Math.min(255, r) >> 3) << 11) | ((Math.min(255, g) >> 2) << 5) | (Math.min(255, b) >> 3), i * 2);
+      if (key[0] === 'c') {
+        let img = this.o.nativeImage.createFromDataURL(m.cover); const sz = img.getSize();
+        const side = Math.min(sz.width, sz.height); if (!side) return null;
+        img = img.crop({ x: Math.floor((sz.width - side) / 2), y: Math.floor((sz.height - side) / 2), width: side, height: side }).resize({ width: C, height: C, quality: 'best' });
+        const bgra = img.toBitmap();
+        for (let i = 0; i < C * C; i++) put(i, bgra[i * 4 + 2], bgra[i * 4 + 1], bgra[i * 4]);
+      } else {
+        const I = 52; let img = this.o.nativeImage.createFromDataURL(m.appIcon); const sz = img.getSize();
+        if (!sz.width || !sz.height) return null;
+        img = img.resize({ width: I, height: I, quality: 'best' }); const px = img.toBitmap();
+        // cor média do ícone (só pixels opacos) para o fundo
+        let sr = 0, sg = 0, sb = 0, n = 0;
+        for (let i = 0; i < I * I; i++) { const a = px[i * 4 + 3]; if (a < 200) continue; sr += px[i * 4 + 2]; sg += px[i * 4 + 1]; sb += px[i * 4]; n++; }
+        const avg = n ? [sr / n, sg / n, sb / n] : [90, 90, 110];
+        const o0 = (C - I) >> 1;
+        for (let y = 0; y < C; y++) {
+          const k = 0.55 - 0.3 * (y / C);   // degradê: mais claro em cima
+          for (let x = 0; x < C; x++) {
+            let r = avg[0] * k + 18, g = avg[1] * k + 18, b = avg[2] * k + 22;
+            const ix = x - o0, iy = y - o0;
+            if (ix >= 0 && iy >= 0 && ix < I && iy < I) {
+              const q = (iy * I + ix) * 4; const a = px[q + 3] / 255;   // bitmap pré-multiplicado
+              r = px[q + 2] + r * (1 - a); g = px[q + 1] + g * (1 - a); b = px[q] + b * (1 - a);
+            }
+            put(y * C + x, r | 0, g | 0, b | 0);
+          }
+        }
+      }
       this.cover = { key, w: C, h: C, data: out, sentKey: '' };
       return this.cover;
     } catch (_) { return null; }

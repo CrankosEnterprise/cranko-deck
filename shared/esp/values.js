@@ -119,6 +119,15 @@
     return out;
   };
 
+  // chave curta da imagem do "Tocando agora" (capa ou, sem capa, o ícone do programa); muda quando a imagem muda
+  function hashStr(s) { let h = 0x811c9dc5; s = String(s); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16); }
+  function coverId(m) {
+    if (!m || m.status === 'none' || !m.title) return '';
+    if (m.cover && m.coverKey) return 'c' + hashStr(m.coverKey + '|' + m.cover.length + '|' + m.cover.slice(-32));
+    if (m.appIcon && m.app) return 'a' + hashStr(m.app + '|' + m.appIcon.length);
+    return '';
+  }
+
   ValueBook.prototype.media = function (m) {
     const out = {};
     if (!m || m.status === 'none' || !m.title) {
@@ -130,7 +139,7 @@
     out['media.title'] = m.title; out['media.artist'] = m.artist || ''; out['media.app'] = m.source === 'spotify' ? 'Spotify' : (m.app || '').replace(/\.exe$/i, '').split('!').pop().split('.').pop();
     out['media.playing'] = playing ? 1 : 0; out['media.prog'] = m.dur ? pm(pos, m.dur) : 0;
     out['media.pos.t'] = m.dur ? mmss(pos) : ''; out['media.dur.t'] = m.dur ? mmss(m.dur) : '';
-    out['media.cover'] = m.coverKey && m.cover ? 'c' + String(m.coverKey).slice(-12) : '';
+    out['media.cover'] = coverId(m);
     return out;
   };
 
@@ -179,5 +188,5 @@
     return out;
   };
 
-  return { timeVals, timeValsOf, offSince, ValueBook, wxKind, mmss, rate, speedN, size, driveKind, pm, WX_TEXT, DAYS, DAYS_LONG, MONTHS, MON3 };
+  return { coverId, timeVals, timeValsOf, offSince, ValueBook, wxKind, mmss, rate, speedN, size, driveKind, pm, WX_TEXT, DAYS, DAYS_LONG, MONTHS, MON3 };
 });
