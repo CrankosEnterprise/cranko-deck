@@ -75,11 +75,31 @@ A aba **Placa ESP32** transforma uma ESP32-2432S028R (320×240, toque resistivo)
 
 ## 🏗️ Arquitetura do Projeto
 
-O projeto é organizado de forma modular, separando o processo principal Electron, os serviços de backend, a interface desktop, o cliente web do celular e os módulos compartilhados:
+O projeto é organizado de forma modular, separando o processo principal Electron, os serviços de backend, a interface desktop, o cliente web do celular, o firmware da placa e os módulos compartilhados.
+
+### Mapa rápido
+
+| Onde mexer | Pasta | Linguagem |
+|---|---|---|
+| App do PC: ADB, servidor, integrações, placa | `main.js`, `preload*.js`, `src/` | JavaScript (Node/Electron) |
+| Telas do app do PC | `renderer/` | HTML, CSS, JavaScript |
+| Painel que abre no celular | `deck-client/` | HTML, CSS, JavaScript |
+| Código usado pelo PC, pelo celular e pelo simulador da placa | `shared/` | JavaScript |
+| Firmware da placa ESP32 | `firmware/` | C++ (Arduino + PlatformIO) |
+| Scripts de build, geração e testes | `tools/` | JavaScript |
+| Ícones, fontes e binários de terceiros | `assets/`, `vendor/` | — |
+
+**Pastas geradas (fora do git, podem ser apagadas):** `node_modules/` (`npm install`), `dist/` (`npm run build`), `firmware/.pio/` e `firmware-dist/` (compilação do firmware). O VS Code (`.vscode/settings.json`) e o Visual Studio em "Abrir Pasta" (`.vs/VSWorkspaceSettings.json`) já vêm configurados para escondê-las.
+
+**Firmware e app andam juntos:** `firmware/include/spec.h` é gerado a partir de `shared/esp/spec.js` (`npm run spec:gen`), e o instalador leva o firmware compilado. Mudou o protocolo ou as medidas da tela, mude em `shared/esp/` e gere o header de novo.
+
+### Árvore completa
+
 
 ```text
 cranko-deck/
 ├── assets/                     # Ícones da aplicação e da bandeja do sistema
+│   ├── fonts/                  # Fontes usadas no painel e na placa
 │   ├── icon-512.png
 │   ├── icon.ico
 │   ├── icon.svg
@@ -91,6 +111,12 @@ cranko-deck/
 │   └── manifest.webmanifest    # Manifesto Web App (PWA) para tela cheia
 ├── docs/
 │   └── images/                 # Diretório reservado para capturas de tela reais
+├── firmware/                   # Firmware C++ da placa ESP32 CYD (PlatformIO)
+│   ├── include/spec.h          # Constantes de tela e protocolo (gerado: npm run spec:gen)
+│   ├── src/                    # main.cpp, link (serial), store (LittleFS) e core/ (modelo, desenho, ícones)
+│   ├── test/native/            # Testes que rodam no PC, sem a placa
+│   ├── partitions.csv          # Partições da flash
+│   └── platformio.ini          # Configuração de compilação
 ├── renderer/                   # Interface gráfica desktop (Electron Renderer)
 │   ├── app.js                  # Lógica principal da interface desktop e tela Sobre
 │   ├── audio-pcm-worklet.js    # AudioWorklet para captura PCM do áudio do PC
@@ -102,6 +128,7 @@ cranko-deck/
 │   ├── pcm-track.js            # Manipulação de trilha PCM
 │   └── style.css               # Estilos da interface desktop
 ├── shared/                     # Módulos compartilhados entre desktop e cliente Android
+│   ├── esp/                    # Protocolo, layout, rasterização e simulador da placa ESP32
 │   ├── pages/                  # Renderizadores das páginas especiais (clock, weather,
 │   │                           # hardware, media, social, audio, speaker, video, widgets, fx)
 │   ├── audio-bands.js          # Cálculo de bandas do espectro de áudio
@@ -113,6 +140,7 @@ cranko-deck/
 │   ├── wx.js                   # Mapeamento de códigos climáticos
 │   └── youtube-url.js          # Utilitário para links de vídeo do YouTube
 ├── src/                        # Serviços e integrações do processo principal (Node.js)
+│   ├── esp/                    # Serviço da placa ESP32: conexão serial, gravação do firmware, mixer, rede
 │   ├── actions.js              # Executor de ações (teclas, apps, URLs, macros, webhooks, OBS)
 │   ├── adb.js                  # Gerenciador ADB (detecção, túnel reverse e download)
 │   ├── audio.js                # Controle da janela oculta de captura de áudio
@@ -130,6 +158,7 @@ cranko-deck/
 │   ├── spotify.js              # Integração oficial Spotify OAuth 2.0 PKCE
 │   ├── store.js                # Persistência de configurações e páginas
 │   └── weather.js              # Serviço de previsão do tempo (Open-Meteo)
+├── tools/                      # Build do firmware, geração do spec.h e testes do protocolo
 ├── vendor/
 │   └── platform-tools/         # Binários ADB embutidos para empacotamento no Windows
 ├── main.js                     # Ponto de entrada do processo principal Electron

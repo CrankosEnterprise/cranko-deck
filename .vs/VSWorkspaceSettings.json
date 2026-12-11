@@ -1,0 +1,9 @@
+{
+  "ExcludedItems": [
+    "node_modules",
+    "dist",
+    "firmware\\.pio",
+    "firmware-dist",
+    "vendor\\esptool"
+  ]
+}

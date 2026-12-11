@@ -27,8 +27,13 @@ social-history.json
 .DS_Store
 Thumbs.db
 desktop.ini
-.vscode/
 .idea/
+
+# Editores: só a configuração que esconde as pastas geradas vai para o git
+.vscode/*
+!.vscode/settings.json
+.vs/*
+!.vs/VSWorkspaceSettings.json
 
 # Firmware da placa ESP32 (gerados)
 firmware/.pio/

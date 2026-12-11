@@ -1,0 +1,12 @@
+{
+  "files.exclude": {
+    "node_modules": true,
+    "dist": true,
+    "firmware/.pio": true,
+    "firmware-dist": true,
+    "vendor/esptool": true
+  },
+  "search.exclude": {
+    "package-lock.json": true
+  }
+}
