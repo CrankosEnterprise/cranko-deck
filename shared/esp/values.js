@@ -71,14 +71,16 @@
     pct('cpu', s.cpu && s.cpu.load); pct('ram', s.ram && s.ram.pct); pct('gpu', s.gpu && s.gpu.load);
     deg('cpuTemp', s.cpu && s.cpu.temp); deg('gpuTemp', s.gpu && s.gpu.temp);
     if (s.gpu && s.gpu.memTotal) { const v = s.gpu.memUsed / s.gpu.memTotal * 100; put('vram', R(v) + '%', pm(v, 100), String(R(v)), '%'); } else pct('vram', null);
-    // armazenamento: chaves por letra da unidade (dk.C.*), a página escolhe quais mostrar
+    // armazenamento: atividade de cada unidade (dk.C.*), como no Gerenciador de Tarefas:
+    // tempo ativo em % (lendo ou gravando) e velocidade de leitura e de escrita. A página escolhe quais letras mostrar.
     (s.disks || []).forEach((d) => {
       const L = String(d.letter || d.name || '').charAt(0).toUpperCase(); if (!/[A-Z]/.test(L)) return; const p = 'dk.' + L;
-      const used = Math.max(0, d.total - d.free);
-      out[p + '.on'] = 1; out[p + '.name'] = L + ':' + (d.label ? ' ' + d.label : ''); out[p + '.p'] = pm(d.pct, 100);
-      out[p + '.n'] = String(R(d.pct)); out[p + '.pct'] = R(d.pct) + '%'; out[p + '.full'] = d.pct >= 90 ? 1 : 0;
-      out[p + '.t'] = size(used, d.total) + ' de ' + size(d.total); out[p + '.ts'] = size(used, d.total).slice(0, -3) + '/' + size(d.total); out[p + '.free'] = size(d.free) + ' livres';
-      out[p + '.sub'] = driveKind(d);
+      const has = d.active != null; const act = has ? d.active : 0;
+      out[p + '.on'] = 1; out[p + '.name'] = L + ':' + (d.label ? ' ' + d.label : ''); out[p + '.sub'] = driveKind(d);
+      out[p + '.p'] = pm(act, 100); out[p + '.h'] = this.push('dk.' + L, pm(act, 100));
+      out[p + '.pct'] = has ? R(act) + '%' : '—'; out[p + '.full'] = act >= 90 ? 1 : 0;
+      out[p + '.rd'] = has ? rate(d.read) : '—'; out[p + '.wr'] = has ? rate(d.write) : '—';
+      out[p + '.rw'] = has ? 'L ' + rate(d.read) + '  ·  E ' + rate(d.write) : 'medindo…';
     });
     for (const [m, v] of [['netDown', s.net && s.net.down], ['netUp', s.net && s.net.up]]) {
       const b = Number(v) || 0; this.netMax[m] = Math.max(this.netMax[m] * 0.995, b, 65536);

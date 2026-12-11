@@ -34,6 +34,7 @@ while ($true) {
     } catch {}
     $o.vols = @(Get-CimInstance Win32_LogicalDisk | ForEach-Object { $l = "$($_.DeviceID)".Substring(0, 1); $x = $pm[$l]; $v = @{ l = $l; label = "$($_.VolumeName)"; fs = "$($_.FileSystem)"; type = [int]$_.DriveType }; if ($x) { $v.model = $x.model; $v.media = $x.media; $v.bus = $x.bus; $v.disk = $x.disk }; $v })
   }
+  $o.dio = @(Get-CimInstance Win32_PerfRawData_PerfDisk_PhysicalDisk | Where-Object { $_.Name -ne '_Total' } | ForEach-Object { @{ n = "$($_.Name)"; rd = "$($_.DiskReadBytesPersec)"; wr = "$($_.DiskWriteBytesPersec)"; idle = "$($_.PercentIdleTime)"; ts = "$($_.Timestamp_Sys100NS)" } })
   [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress -Depth 4)); [Console]::Out.Flush()
   $i++
   Start-Sleep -Milliseconds 1000
@@ -96,7 +97,7 @@ class HwMonitor extends EventEmitter {
     this.timer = null; this.until = 0; this.consumers = () => 0;
     this.prevCpu = null; this.worker = null; this.workerBuf = ''; this.w = {}; this.lastNet = null; this.net = { down: 0, up: 0 };
     this.nv = null; this.nvPath = null; this.nvBusy = false; this.nvFail = 0; this.nvTick = 0; this.lhmTemp = null; this.lhmTick = 0; this.lhmFail = 0;
-    this.disks = []; this.diskTick = 0; this.latest = null; this.lastActive = 0;
+    this.disks = []; this.vols = null; this.dioPrev = {}; this.dio = {}; this.diskTick = 0; this.latest = null; this.lastActive = 0;
   }
   touch() { this.until = Date.now() + 6000; }
   active() { return this.consumers() > 0 || Date.now() < this.until; }
@@ -129,6 +130,7 @@ class HwMonitor extends EventEmitter {
     const now = Date.now();
     if (o.rx != null && this.lastNet) { const dt = (now - this.lastNet.t) / 1000; if (dt > 0) this.net = { down: Math.max(0, (o.rx - this.lastNet.rx) / dt), up: Math.max(0, (o.tx - this.lastNet.tx) / dt) }; }
     if (o.rx != null) this.lastNet = { rx: o.rx, tx: o.tx, t: now };
+    if (o.dio) { this._diskIo(Array.isArray(o.dio) ? o.dio : [o.dio]); delete o.dio; }
     if (o.vols) { const m = {}; (Array.isArray(o.vols) ? o.vols : [o.vols]).forEach((v) => { if (v && v.l) m[String(v.l).toUpperCase()] = v; }); this.vols = m; delete o.vols; this._disks(); }
     Object.assign(this.w, o);
   }
@@ -179,6 +181,20 @@ class HwMonitor extends EventEmitter {
     this.disks = out;
   }
   diskList() { if (!this.disks.length) this._disks(); return this.disks; }
+  // atividade de cada disco físico (contadores brutos do Windows, iguais em qualquer idioma): instância "1 C: D:"
+  // tempo ativo = 100 - % ocioso (como o Gerenciador de Tarefas); leitura/escrita em bytes/s. Vale para cada letra do disco.
+  _diskIo(list) {
+    const out = {};
+    for (const x of list) {
+      if (!x || !x.n) continue;
+      const cur = { rd: Number(x.rd), wr: Number(x.wr), idle: Number(x.idle), ts: Number(x.ts) }; const p = this.dioPrev[x.n]; this.dioPrev[x.n] = cur;
+      if (!p || !(cur.ts > p.ts)) continue;
+      const dt = cur.ts - p.ts; const sec = dt / 1e7;
+      const io = { read: Math.max(0, (cur.rd - p.rd) / sec), write: Math.max(0, (cur.wr - p.wr) / sec), active: Math.max(0, Math.min(100, 100 * (1 - (cur.idle - p.idle) / dt))) };
+      const m = String(x.n).match(/[A-Z](?=:)/gi) || []; for (const L of m) out[L.toUpperCase()] = io;
+    }
+    this.dio = out;
+  }
 
   tick() {
     const active = this.active();
@@ -197,7 +213,7 @@ class HwMonitor extends EventEmitter {
       t: Date.now(),
       cpu: { name: this.w.name || (cpus[0] && cpus[0].model.trim()) || 'CPU', load: c.load, cores: c.cores, clock: this.w.clock || (cpus[0] && cpus[0].speed) || null, maxClock: this.w.maxclock || null, temp },
       ram: { total, used: total - free, pct: Math.round((1 - free / total) * 100) },
-      gpu, disks: this.disks, net: { down: Math.round(this.net.down), up: Math.round(this.net.up) }, uptime: Math.round(os.uptime())
+      gpu, disks: this.disks.map((d) => Object.assign({}, d, this.dio[d.letter] || { read: null, write: null, active: null })), net: { down: Math.round(this.net.down), up: Math.round(this.net.up) }, uptime: Math.round(os.uptime())
     };
     this.emit('sample', this.latest);
   }

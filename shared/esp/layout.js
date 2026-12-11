@@ -236,34 +236,47 @@
     return { items, hits: [] };
   }
 
-  // Armazenamento: uso de cada unidade do PC (dk.<letra>.*), em lista ou cartões
+  // Armazenamento: atividade de cada unidade do PC (dk.<letra>.*): tempo ativo %, leitura e escrita por segundo
   const DK_COLOR = ['#FFD60A', '#0A84FF', '#30D158', '#BF5AF2', '#FF9F0A', '#64D2FF'];
   function pageStorage(ctx, page, a) {
-    const { t } = ctx; const o = page.opts || {}; const items = [];
-    const drives = (Array.isArray(o.drives) && o.drives.length ? o.drives : ['C']).slice(0, o.template === 'big' ? 4 : 6);
+    const { t } = ctx; const o = page.opts || {}; const items = []; const tmpl = o.template || 'bars';
+    const drives = (Array.isArray(o.drives) && o.drives.length ? o.drives : ['C']).slice(0, tmpl === 'bars' ? 6 : 4);
     const colOf = (i) => (o.mono ? t.accent : DK_COLOR[i % DK_COLOR.length]);
-    const full = (p) => ({ s: p + '.full', alt: { c: t.bad } });
-    if (o.template === 'big') {
-      const n = drives.length; const g = n === 4 ? [2, 2] : [n, 1]; const small = g[1] > 1 || n > 2;
+    const hot = (p) => ({ s: p + '.full', alt: { c: t.bad } });
+    const name = (p, L, box, f, c, al) => [
+      Object.assign({ k: 't', f, c, al, v: '{' + p + '.name}', if: p + '.on' }, box),
+      Object.assign({ k: 't', f, c: t.muted, al, v: L + ': desconectada', nif: p + '.on' }, box)];
+    // leitura à esquerda, escrita à direita
+    const rw = (p, x, y, w, f, long) => [
+      { k: 't', x, y, w: w >> 1, h: 15, f, c: t.muted, al: 0, v: (long ? 'Leitura ' : 'L ') + '{' + p + '.rd}', if: p + '.on' },
+      { k: 't', x: x + (w >> 1), y, w: w - (w >> 1), h: 15, f, c: t.muted, al: 2, v: (long ? 'Escrita ' : 'E ') + '{' + p + '.wr}', if: p + '.on' }];
+    const grid = (n) => (n <= 2 ? [n, 1] : n === 3 && tmpl === 'big' ? [3, 1] : [2, 2]);
+    if (tmpl === 'graphs' || tmpl === 'big') {
+      const g = grid(drives.length); const small = g[1] > 1 || g[0] > 2;
       cells(a, g[0], g[1], 6).forEach((b, i) => {
-        const L = drives[i]; const p = 'dk.' + L; const c = colOf(i);
-        items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 12, c: t.surface });
-        items.push({ k: 't', x: b.x + 6, y: b.y + 6, w: b.w - 12, h: 18, f: small ? 1 : 2, c: t.text, al: 1, v: '{' + p + '.name}', if: p + '.on' });
-        items.push({ k: 't', x: b.x + 6, y: b.y + 6, w: b.w - 12, h: 18, f: small ? 1 : 2, c: t.text, al: 1, v: L + ':', nif: p + '.on' });
-        if (g[1] > 1) {
-          items.push(Object.assign({ k: 't', x: b.x + 2, y: b.y + 24, w: b.w - 4, h: 35, f: 5, c, al: 1, v: '{' + p + '.pct}', if: p + '.on' }, full(p)));
-          items.push({ k: 't', x: b.x + 2, y: b.y + 24, w: b.w - 4, h: 35, f: 2, c: t.muted, al: 1, v: 'desconectada', nif: p + '.on' });
-          items.push(Object.assign({ k: 'b', x: b.x + 10, y: b.y + 63, w: b.w - 20, h: 6, r: 3, c, bg: t.bg, v: p + '.p' }, full(p)));
-          items.push({ k: 't', x: b.x + 4, y: b.y + 73, w: b.w - 8, h: 14, f: 0, c: t.muted, al: 1, v: '{' + p + '.ts}' });
+        const L = drives[i]; if (!L) return; const p = 'dk.' + L; const c = colOf(i);
+        items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: tmpl === 'big' ? 12 : 10, c: t.surface });
+        if (tmpl === 'graphs') {
+          items.push({ k: 'g', x: b.x + 4, y: b.y + 30, w: b.w - 8, h: b.h - 50, c, v: p + '.h', fa: 60 });
+          items.push(...name(p, L, { x: b.x + 8, y: b.y + 6, w: b.w - 70, h: 16 }, small ? 0 : 1, t.muted, 0));
+          items.push(Object.assign({ k: 't', x: b.x + b.w - 64, y: b.y + 4, w: 56, h: 26, f: 4, c: t.text, al: 2, v: '{' + p + '.pct}' }, hot(p)));
+          items.push(...rw(p, b.x + 8, b.y + b.h - 18, b.w - 16, 0, !small));
           return;
         }
-        items.push({ k: 't', x: b.x + 6, y: b.y + 28, w: b.w - 12, h: 28, f: 0, ml: 2, c: t.muted, al: 1, v: '{' + p + '.sub}' });
-        const my = b.y + (b.h >> 1) - 22;
-        items.push(Object.assign({ k: 't', x: b.x + 2, y: my, w: b.w - 4, h: 49, f: small ? 5 : 6, c, al: 1, v: '{' + p + '.pct}', if: p + '.on' }, full(p)));
-        items.push({ k: 't', x: b.x + 2, y: my, w: b.w - 4, h: 49, f: 2, c: t.muted, al: 1, v: 'desconectada', nif: p + '.on' });
-        items.push(Object.assign({ k: 'b', x: b.x + 12, y: b.y + b.h - 44, w: b.w - 24, h: 6, r: 3, c, bg: t.bg, v: p + '.p' }, full(p)));
-        items.push({ k: 't', x: b.x + 4, y: b.y + b.h - 34, w: b.w - 8, h: 15, f: 1, c: t.text, al: 1, v: '{' + p + '.ts}' });
-        items.push({ k: 't', x: b.x + 4, y: b.y + b.h - 18, w: b.w - 8, h: 14, f: 0, c: t.muted, al: 1, v: '{' + p + '.free}' });
+        if (g[1] > 1) {
+          items.push(...name(p, L, { x: b.x + 6, y: b.y + 6, w: b.w - 12, h: 16 }, 1, t.text, 1));
+          items.push(Object.assign({ k: 't', x: b.x + 2, y: b.y + 22, w: b.w - 4, h: 35, f: 5, c, al: 1, v: '{' + p + '.pct}' }, hot(p)));
+          items.push(Object.assign({ k: 'b', x: b.x + 10, y: b.y + 61, w: b.w - 20, h: 6, r: 3, c, bg: t.bg, v: p + '.p' }, hot(p)));
+          items.push(...rw(p, b.x + 8, b.y + 74, b.w - 16, 0, false));
+          return;
+        }
+        items.push(...name(p, L, { x: b.x + 6, y: b.y + 8, w: b.w - 12, h: 18 }, small ? 1 : 2, t.text, 1));
+        items.push({ k: 't', x: b.x + 6, y: b.y + 30, w: b.w - 12, h: 28, f: 0, ml: 2, c: t.muted, al: 1, v: '{' + p + '.sub}', if: p + '.on' });
+        items.push(Object.assign({ k: 't', x: b.x + 2, y: b.y + (b.h >> 1) - 22, w: b.w - 4, h: 49, f: small ? 5 : 6, c, al: 1, v: '{' + p + '.pct}' }, hot(p)));
+        items.push({ k: 't', x: b.x, y: b.y + (b.h >> 1) + 22, w: b.w, h: 16, f: 0, c: t.muted, al: 1, v: 'tempo ativo', if: p + '.on' });
+        items.push(Object.assign({ k: 'b', x: b.x + 12, y: b.y + b.h - 44, w: b.w - 24, h: 6, r: 3, c, bg: t.bg, v: p + '.p' }, hot(p)));
+        items.push({ k: 't', x: b.x + 4, y: b.y + b.h - 34, w: b.w - 8, h: 15, f: small ? 0 : 1, c: t.text, al: 1, v: (small ? 'L ' : 'Leitura ') + '{' + p + '.rd}', if: p + '.on' });
+        items.push({ k: 't', x: b.x + 4, y: b.y + b.h - 18, w: b.w - 8, h: 15, f: small ? 0 : 1, c: t.text, al: 1, v: (small ? 'E ' : 'Escrita ') + '{' + p + '.wr}', if: p + '.on' });
       });
       return { items, hits: [] };
     }
@@ -272,19 +285,16 @@
       const p = 'dk.' + L; const c = colOf(i); const y = a.y + i * rh;
       if (rh >= 46) {
         const y0 = y + Math.max(0, (rh - 48) >> 1);
-        items.push({ k: 't', x: a.x + 2, y: y0, w: a.w - 64, h: 20, f: 2, c: t.text, al: 0, v: '{' + p + '.name}', if: p + '.on' });
-        items.push({ k: 't', x: a.x + 2, y: y0, w: a.w - 64, h: 20, f: 2, c: t.text, al: 0, v: L + ':', nif: p + '.on' });
-        items.push(Object.assign({ k: 't', x: a.x + a.w - 62, y: y0, w: 60, h: 20, f: 3, c, al: 2, v: '{' + p + '.pct}' }, full(p)));
-        items.push(Object.assign({ k: 'b', x: a.x + 2, y: y0 + 22, w: a.w - 4, h: 8, r: 4, c, bg: t.surface, v: p + '.p' }, full(p)));
-        items.push({ k: 't', x: a.x + 2, y: y0 + 33, w: a.w - 124, h: 14, f: 0, c: t.muted, al: 0, v: '{' + p + '.sub}', if: p + '.on' });
-        items.push({ k: 't', x: a.x + 2, y: y0 + 33, w: a.w - 124, h: 14, f: 0, c: t.muted, al: 0, v: 'Unidade desconectada', nif: p + '.on' });
-        items.push({ k: 't', x: a.x + a.w - 122, y: y0 + 33, w: 120, h: 14, f: 0, c: t.muted, al: 2, v: '{' + p + '.t}' });
+        items.push(...name(p, L, { x: a.x + 2, y: y0, w: a.w - 64, h: 20 }, 2, t.text, 0));
+        items.push(Object.assign({ k: 't', x: a.x + a.w - 62, y: y0, w: 60, h: 20, f: 3, c, al: 2, v: '{' + p + '.pct}' }, hot(p)));
+        items.push(Object.assign({ k: 'b', x: a.x + 2, y: y0 + 22, w: a.w - 4, h: 8, r: 4, c, bg: t.surface, v: p + '.p' }, hot(p)));
+        items.push({ k: 't', x: a.x + 2, y: y0 + 33, w: a.w - 178, h: 14, f: 0, c: t.muted, al: 0, v: '{' + p + '.sub}', if: p + '.on' });
+        items.push({ k: 't', x: a.x + a.w - 176, y: y0 + 33, w: 174, h: 14, f: 0, c: t.muted, al: 2, v: '{' + p + '.rw}', if: p + '.on' });
       } else {
-        items.push({ k: 't', x: a.x + 2, y, w: 130, h: rh - 9, f: 1, c: t.text, al: 0, v: '{' + p + '.name}', if: p + '.on' });
-        items.push({ k: 't', x: a.x + 2, y, w: 130, h: rh - 9, f: 1, c: t.muted, al: 0, v: L + ': desconectada', nif: p + '.on' });
-        items.push({ k: 't', x: a.x + 134, y, w: a.w - 180, h: rh - 9, f: 0, c: t.muted, al: 2, v: '{' + p + '.t}' });
-        items.push(Object.assign({ k: 't', x: a.x + a.w - 44, y, w: 42, h: rh - 9, f: 1, c, al: 2, v: '{' + p + '.pct}' }, full(p)));
-        items.push(Object.assign({ k: 'b', x: a.x + 2, y: y + rh - 9, w: a.w - 4, h: 6, r: 3, c, bg: t.surface, v: p + '.p' }, full(p)));
+        items.push(...name(p, L, { x: a.x + 2, y, w: 110, h: rh - 9 }, 1, t.text, 0));
+        items.push({ k: 't', x: a.x + 114, y, w: a.w - 162, h: rh - 9, f: 0, c: t.muted, al: 2, v: '{' + p + '.rw}', if: p + '.on' });
+        items.push(Object.assign({ k: 't', x: a.x + a.w - 46, y, w: 44, h: rh - 9, f: 1, c, al: 2, v: '{' + p + '.pct}' }, hot(p)));
+        items.push(Object.assign({ k: 'b', x: a.x + 2, y: y + rh - 9, w: a.w - 4, h: 6, r: 3, c, bg: t.surface, v: p + '.p' }, hot(p)));
       }
     });
     return { items, hits: [] };

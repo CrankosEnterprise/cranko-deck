@@ -10,7 +10,7 @@
     clock: ['Relógio', 'Hora grande, data e clima', 'clock', '#22D3EE'],
     weather: ['Clima', 'Agora, próximas horas ou dias', 'cloud', '#5AC8FA'],
     hardware: ['Monitor de hardware', 'CPU, GPU, RAM, temperaturas e rede', 'cpu', '#30D158'],
-    storage: ['Armazenamento', 'Discos do PC e o espaço usado em cada um', 'drive', '#FFD60A'],
+    storage: ['Armazenamento', 'Atividade de cada disco: % de uso, leitura e escrita', 'drive', '#FFD60A'],
     media: ['Tocando agora', 'Capa, música e controles', 'music', '#1DB954'],
     discord: ['Discord', 'Mudo e surdo com um toque', 'chat', '#5865F2'],
     mixer: ['Mixer de volume', 'Volume de cada app com barras', 'sliders', '#FF9F0A'],
@@ -277,13 +277,13 @@
         break;
       }
       case 'storage': {
-        const max = o.template === 'big' ? 4 : 6;
+        const max = (o.template || 'bars') === 'bars' ? 6 : 4;
         const list = h('div', { class: 'esp-list' }, h('div', { class: 'mini', text: 'Procurando os discos do PC…' }));
         body.append(h('div', { class: 'esp-sec', text: 'Armazenamento' }),
-          F('Modelo', seg([['bars', 'Lista'], ['big', 'Cartões']], o.template || 'bars', (v) => { set('template', v); if (v === 'big' && o.drives && o.drives.length > 4) o.drives = o.drives.slice(0, 4); drawInspector(); })),
+          F('Modelo', seg([['bars', 'Barras'], ['graphs', 'Gráficos'], ['big', 'Números']], o.template || 'bars', (v) => { set('template', v); if (v !== 'bars' && o.drives && o.drives.length > 4) o.drives = o.drives.slice(0, 4); drawInspector(); })),
           F('Unidades (até ' + max + ', na ordem em que aparecem)', list),
           row('Uma cor só (destaque)', null, U.sw(!!o.mono, (v) => set('mono', v))),
-          h('div', { class: 'mini', text: 'Mostra o espaço usado de cada unidade (fica vermelho acima de 90%). Pendrives e HDs externos aparecem quando estão ligados; se uma unidade escolhida for desconectada, a placa avisa.' }));
+          h('div', { class: 'mini', text: 'Igual ao Gerenciador de Tarefas: a % é o tempo em que o disco está ocupado lendo ou gravando (fica vermelho acima de 90%), e embaixo vem a velocidade de leitura (L) e de escrita (E). Unidades no mesmo disco físico mostram a mesma atividade. Pendrives e HDs externos aparecem quando estão ligados.' }));
         inv('esp:disks').then((ds) => {
           ds = ds || []; const d = o.drives || (o.drives = []);
           if (!d.length && ds.length) { ds.slice(0, max).forEach((x) => d.push(x.letter)); save(); }
@@ -292,7 +292,7 @@
           if (!all.length) { list.append(h('div', { class: 'mini', text: 'Nenhum disco encontrado.' })); return; }
           all.forEach((L) => {
             const x = ds.find((k) => k.letter === L); const on = d.includes(L);
-            const info = x ? X.driveKind(x) + ' · ' + X.size(x.total - x.free, x.total) + ' de ' + X.size(x.total) + ' (' + x.pct + '%)' : 'desconectada';
+            const info = x ? X.driveKind(x) + ' · ' + X.size(x.total) : 'desconectada';
             list.append(h('div', { class: 'it' },
               h('button', { class: 'btn sm' + (on ? ' primary' : ''), style: { minWidth: '150px', textAlign: 'left' }, text: (on ? (d.indexOf(L) + 1) + '. ' : '') + L + ':' + (x && x.label ? ' ' + x.label : ''), onclick: () => {
                 const k = d.indexOf(L); if (k >= 0) { if (d.length > 1) d.splice(k, 1); } else if (d.length < max) d.push(L); else return toast('Cabem até ' + max + ' unidades neste modelo', true);
@@ -300,7 +300,7 @@
               } }),
               h('span', { class: 'mini', style: { flex: '1' }, text: info })));
           });
-        }).catch(() => { list.textContent = 'Não deu para listar os discos.'; });
+        }).catch((e) => { list.textContent = 'Não deu para listar os discos: ' + ((e && e.message) || e); });
         break;
       }
       case 'mixer':
