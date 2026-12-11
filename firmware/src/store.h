@@ -3,6 +3,19 @@
 #pragma once
 #include <Arduino.h>
 #include <esp_partition.h>
+#include <esp_idf_version.h>
+
+// mmap da partição: a API mudou no ESP-IDF 5 (Arduino core 3.x). A plataforma fixada hoje usa o IDF 4.4.
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
+  typedef esp_partition_mmap_handle_t cd_mmap_handle_t;
+  #define CD_MMAP_DATA ESP_PARTITION_MMAP_DATA
+  #define cd_munmap esp_partition_munmap
+#else
+  #include <esp_spi_flash.h>
+  typedef spi_flash_mmap_handle_t cd_mmap_handle_t;
+  #define CD_MMAP_DATA SPI_FLASH_MMAP_DATA
+  #define cd_munmap spi_flash_munmap
+#endif
 #include "core/assets.h"
 #include "core/device.h"
 
@@ -26,6 +39,6 @@ class Store {
 
  private:
   const esp_partition_t* part = nullptr;
-  esp_partition_mmap_handle_t mh = 0; const void* mp = nullptr;
+  cd_mmap_handle_t mh = 0; const void* mp = nullptr;
   uint32_t packSize = 0, packGot = 0;
 };

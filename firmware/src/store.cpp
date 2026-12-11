@@ -82,10 +82,10 @@ bool Store::packEnd(uint32_t hash, String& err) {
 bool Store::mapPack(Assets& A) {
   unmapPack(A);
   if (!part) return false;
-  if (esp_partition_mmap(part, 0, part->size, ESP_PARTITION_MMAP_DATA, &mp, &mh) != ESP_OK) { mp = nullptr; return false; }
+  if (esp_partition_mmap(part, 0, part->size, CD_MMAP_DATA, &mp, &mh) != ESP_OK) { mp = nullptr; return false; }
   return A.load((const uint8_t*)mp, part->size);
 }
 void Store::unmapPack(Assets& A) {
   A.ok = false; A.icons.clear(); for (auto& f : A.fonts) f = Font();
-  if (mp) { esp_partition_munmap(mh); mp = nullptr; }
+  if (mp) { cd_munmap(mh); mp = nullptr; }
 }

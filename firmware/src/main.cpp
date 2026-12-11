@@ -232,8 +232,8 @@ static void render(uint32_t now) {
   lcd.startWrite();
   for (int y0 = 0; y0 < SPEC_H; y0 += STRIP) {
     const int h = min(STRIP, SPEC_H - y0);
-    Frame F(SPEC_W, h, stripA); F.clear(0);
-    dev.renderStrip(F, y0, stripB, now);
+    Frame fr(SPEC_W, h, stripA); fr.clear(0);   // não pode se chamar F: é macro do Arduino
+    dev.renderStrip(fr, y0, stripB, now);
     lcd.pushImage(0, y0, SPEC_W, h, (const lgfx::rgb565_t*)stripA);
   }
   lcd.endWrite();
