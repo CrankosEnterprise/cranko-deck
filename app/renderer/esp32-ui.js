@@ -291,7 +291,7 @@
           F('Unidade', seg([['bits', 'Mb/s (megabits)'], ['bytes', 'MB/s (megabytes)']], o.unit || 'bits', (v) => { set('unit', v); drawInspector(); })),
           F('Testar sozinho', seg([[0, 'Só ao tocar'], [30, '30 min'], [60, '1 h'], [180, '3 h']], o.auto || 0, (v) => { set('auto', v); drawInspector(); })),
           run,
-          h('div', { class: 'mini', text: 'Igual ao fast.com/Speedtest: baixa e envia dados de teste por uns 10 s cada (servidores da Cloudflare) e mostra o máximo que sua internet entrega. Na placa, toque em "Testar velocidade"; tocar de novo cancela. Cada teste gasta algumas centenas de MB da internet, por isso o automático vem desligado e só roda com a placa conectada.' }));
+          h('div', { class: 'mini', text: 'Igual ao fast.com/Speedtest: baixa e envia dados de teste por uns 10 s cada (servidores da Cloudflare) e mostra o máximo que sua internet entrega. Na placa, toque em "Testar velocidade"; tocar de novo cancela. Cada teste gasta algumas centenas de MB da internet, por isso o automático vem desligado e só roda com a placa conectada. A Cloudflare limita muitos testes seguidos: se aparecer "Servidor limitou", espere até o horário indicado.' }));
         break;
       }
       case 'media': body.append(h('div', { class: 'esp-note', text: 'Mostra o que toca no Windows (YouTube, Spotify, players). A capa vai pela conexão em tempo real.' })); break;
