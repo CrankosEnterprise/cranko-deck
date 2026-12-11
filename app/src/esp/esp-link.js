@@ -5,8 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const { T, encode, Decoder, json } = require('./protocol');
 const { listPorts, SerialTransport, WifiServer } = require('./transports');
-const SPEC = require('../../shared/esp/spec');
-const { fnv1a } = require('../../shared/esp/pack');
+const SPEC = require('../../../shared/esp/spec');
+const { fnv1a } = require('../../../shared/esp/pack');
 
 const CHUNK = 4096;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

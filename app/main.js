@@ -4,7 +4,8 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeImage, clipboard, net, safeStorage, powerMonitor, session, desktopCapturer } = require('electron');
-const pkg = require('./package.json');
+const pkg = require('../package.json');
+const ROOT = path.join(__dirname, '..');   // raiz do projeto (assets/, vendor/, firmware-dist/)
 const { Store } = require('./src/store');
 const { DeckServer } = require('./src/deck-server');
 const { Adb, downloadPlatformTools } = require('./src/adb');
@@ -39,7 +40,7 @@ function boot() {
   const pins = { has: () => secrets.has('app', 'pin'), check: (p) => { const v = secrets.get('app', 'pin'); const [salt, hash] = v.split(':'); if (!salt || !hash) return false; const h = require('crypto').scryptSync(String(p), salt, 32).toString('hex'); return require('crypto').timingSafeEqual(Buffer.from(h), Buffer.from(hash)); }, set: (p) => { if (!p) return secrets.set('app', 'pin', ''); const salt = require('crypto').randomBytes(8).toString('hex'); return secrets.set('app', 'pin', salt + ':' + require('crypto').scryptSync(String(p), salt, 32).toString('hex')); } };
   let store; let deck; let adb; let actions; let orch; let weather; let social; let hw; let secrets; let quotes; let media; let spotify; let discord; let audio; let pcmute; let espSvc;
   const userData = () => app.getPath('userData');
-  const asset = (n) => path.join(__dirname, 'assets', n);
+  const asset = (n) => path.join(ROOT, 'assets', n);
 
   const hiddenStart = () => process.argv.includes('--hidden') || (() => { try { return app.getLoginItemSettings().wasOpenedAtLogin; } catch (_) { return false; } })();
 
@@ -148,7 +149,7 @@ function boot() {
   function adbCandidates() {
     return [
       path.join(process.resourcesPath || '', 'platform-tools', 'adb.exe'),
-      path.join(__dirname, 'vendor', 'platform-tools', 'adb.exe'),
+      path.join(ROOT, 'vendor', 'platform-tools', 'adb.exe'),
       path.join(userData(), 'tools', 'platform-tools', 'adb.exe')
     ];
   }
@@ -406,7 +407,7 @@ function boot() {
     });
     deck.setPressHandler((pageId, index, opts) => runPress(store.get().pages, pageId, index, opts));
     espSvc = new EspService({
-      dir: path.join(userData(), 'esp32'), toolsDir: path.join(userData(), 'tools'), appDir: __dirname, resourcesPath: process.resourcesPath,
+      dir: path.join(userData(), 'esp32'), toolsDir: path.join(userData(), 'tools'), appDir: ROOT, resourcesPath: process.resourcesPath,
       store, hw, weather, media, discord, actions, secrets, nativeImage, runPress,
       obsCfg: () => ({ host: store.get().settings.obsHost, port: store.get().settings.obsPort, password: secrets.get('obs', 'password') }),
       obsRequest: require('./src/obs').obsRequest

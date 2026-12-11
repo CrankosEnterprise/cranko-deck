@@ -1,10 +1,10 @@
 'use strict';
 // Configuração do Cranko Deck (v2): leitura, validação, migração e gravação segura
-const YT = require('../shared/youtube-url');
+const YT = require('../../shared/youtube-url');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { PLATFORM_BY_ID } = require('../shared/platforms');
+const { PLATFORM_BY_ID } = require('../../shared/platforms');
 
 const MAX_IMG = 450 * 1024;
 const ACTION_TYPES = ['none', 'app', 'url', 'hotkey', 'text', 'media', 'system', 'command', 'page', 'webhook', 'obs', 'macro'];

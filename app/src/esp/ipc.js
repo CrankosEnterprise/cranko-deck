@@ -1,7 +1,7 @@
 'use strict';
 // Canais IPC da aba "ESP32" (interface do PC <-> processo principal)
 const { sanitizeEspButton, sanitizeEsp } = require('../store');
-const { fnv1a } = require('../../shared/esp/pack');
+const { fnv1a } = require('../../../shared/esp/pack');
 
 const uid = (p) => p + Math.random().toString(36).slice(2, 9);
 

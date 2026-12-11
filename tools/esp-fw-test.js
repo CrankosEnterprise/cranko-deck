@@ -9,7 +9,7 @@ const os = require('os');
 const path = require('path');
 const https = require('https');
 const { execFileSync, spawnSync } = require('child_process');
-const { sanitizeEsp } = require('../src/store');
+const { sanitizeEsp } = require('../app/src/store');
 
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(os.tmpdir(), 'cranko-esp-fw-test');

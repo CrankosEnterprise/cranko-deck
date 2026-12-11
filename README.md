@@ -81,9 +81,9 @@ O projeto é organizado de forma modular, separando o processo principal Electro
 
 | Onde mexer | Pasta | Linguagem |
 |---|---|---|
-| App do PC: ADB, servidor, integrações, placa | `main.js`, `preload*.js`, `src/` | JavaScript (Node/Electron) |
-| Telas do app do PC | `renderer/` | HTML, CSS, JavaScript |
-| Painel que abre no celular | `deck-client/` | HTML, CSS, JavaScript |
+| App do PC: ADB, servidor, integrações, placa | `app/` (`main.js`, `preload*.js`, `src/`) | JavaScript (Node/Electron) |
+| Telas do app do PC | `app/renderer/` | HTML, CSS, JavaScript |
+| Painel que abre no celular | `phone/` | HTML, CSS, JavaScript |
 | Código usado pelo PC, pelo celular e pelo simulador da placa | `shared/` | JavaScript |
 | Firmware da placa ESP32 | `firmware/` | C++ (Arduino + PlatformIO) |
 | Scripts de build, geração e testes | `tools/` | JavaScript |
@@ -98,17 +98,47 @@ O projeto é organizado de forma modular, separando o processo principal Electro
 
 ```text
 cranko-deck/
+├── app/                        # App do PC (Electron): tudo que roda no Windows
+│   ├── main.js                 # Ponto de entrada do processo principal Electron
+│   ├── preload.js              # Ponte segura IPC da janela principal
+│   ├── preload-audio.js        # Ponte segura IPC da janela oculta de áudio
+│   ├── renderer/               # Interface gráfica desktop (Electron Renderer)
+│   │   ├── app.js              # Lógica principal da interface desktop e tela Sobre
+│   │   ├── audio-pcm-worklet.js # AudioWorklet para captura PCM do áudio do PC
+│   │   ├── audio-worker.html   # Janela oculta de captura de áudio
+│   │   ├── audio-worker.js     # Processamento de espectro e stream PCM
+│   │   ├── esp32-ui.js         # Aba da placa ESP32 (editor, simulador e conexão)
+│   │   ├── esp32.css           # Estilos da aba da placa ESP32
+│   │   ├── extras-ui.js        # Componentes extras de configuração e integrações
+│   │   ├── index.html          # Estrutura HTML da janela principal
+│   │   ├── pages-ui.js         # Editor de páginas especiais e widgets
+│   │   ├── pcm-track.js        # Manipulação de trilha PCM
+│   │   └── style.css           # Estilos da interface desktop
+│   └── src/                    # Serviços e integrações do processo principal (Node.js)
+│       ├── esp/                # Serviço da placa ESP32: conexão serial, gravação do firmware, mixer, rede
+│       ├── actions.js          # Executor de ações (teclas, apps, URLs, macros, webhooks, OBS)
+│       ├── adb.js              # Gerenciador ADB (detecção, túnel reverse e download)
+│       ├── audio.js            # Controle da janela oculta de captura de áudio
+│       ├── deck-server.js      # Servidor HTTP/SSE/PCM local e autenticação de sessão
+│       ├── discord.js          # Cliente Discord RPC local (IPC pipe)
+│       ├── hwmon.js            # Monitoramento de hardware (CPU, RAM, GPU, rede, temp)
+│       ├── icon-extract.js     # Extração de ícones de executáveis no Windows
+│       ├── media.js            # Leitura de mídia do Windows (SMTC)
+│       ├── obs.js              # Cliente obs-websocket v5 sem dependências externas
+│       ├── orchestrator.js     # Orquestração entre ADB, servidor e abertura no celular
+│       ├── pcmute.js           # Controle de mudo do PC durante uso como caixa de som
+│       ├── quotes.js           # Serviço de cotações (AwesomeAPI)
+│       ├── secrets.js          # Cofre local de credenciais via Electron safeStorage (DPAPI)
+│       ├── social.js           # Serviço de contagem e histórico de redes sociais
+│       ├── spotify.js          # Integração oficial Spotify OAuth 2.0 PKCE
+│       ├── store.js            # Persistência de configurações e páginas
+│       └── weather.js          # Serviço de previsão do tempo (Open-Meteo)
 ├── assets/                     # Ícones da aplicação e da bandeja do sistema
 │   ├── fonts/                  # Fontes usadas no painel e na placa
 │   ├── icon-512.png
 │   ├── icon.ico
 │   ├── icon.svg
 │   └── tray.png
-├── deck-client/                # Cliente web exibido em tela cheia no celular Android
-│   ├── deck.css                # Estilos do painel no navegador móvel
-│   ├── deck.js                 # Lógica do cliente (SSE, ações, páginas e áudio)
-│   ├── index.html              # Página principal servida ao celular
-│   └── manifest.webmanifest    # Manifesto Web App (PWA) para tela cheia
 ├── docs/
 │   └── images/                 # Diretório reservado para capturas de tela reais
 ├── firmware/                   # Firmware C++ da placa ESP32 CYD (PlatformIO)
@@ -117,16 +147,11 @@ cranko-deck/
 │   ├── test/native/            # Testes que rodam no PC, sem a placa
 │   ├── partitions.csv          # Partições da flash
 │   └── platformio.ini          # Configuração de compilação
-├── renderer/                   # Interface gráfica desktop (Electron Renderer)
-│   ├── app.js                  # Lógica principal da interface desktop e tela Sobre
-│   ├── audio-pcm-worklet.js    # AudioWorklet para captura PCM do áudio do PC
-│   ├── audio-worker.html       # Janela oculta de captura de áudio
-│   ├── audio-worker.js         # Processamento de espectro e stream PCM
-│   ├── extras-ui.js            # Componentes extras de configuração e integrações
-│   ├── index.html              # Estrutura HTML da janela principal
-│   ├── pages-ui.js             # Editor de páginas especiais e widgets
-│   ├── pcm-track.js            # Manipulação de trilha PCM
-│   └── style.css               # Estilos da interface desktop
+├── phone/                      # Cliente web exibido em tela cheia no celular Android
+│   ├── deck.css                # Estilos do painel no navegador móvel
+│   ├── deck.js                 # Lógica do cliente (SSE, ações, páginas e áudio)
+│   ├── index.html              # Página principal servida ao celular
+│   └── manifest.webmanifest    # Manifesto Web App (PWA) para tela cheia
 ├── shared/                     # Módulos compartilhados entre desktop e cliente Android
 │   ├── esp/                    # Protocolo, layout, rasterização e simulador da placa ESP32
 │   ├── pages/                  # Renderizadores das páginas especiais (clock, weather,
@@ -139,31 +164,9 @@ cranko-deck/
 │   ├── tile.css                # Estilos compartilhados dos botões/tiles
 │   ├── wx.js                   # Mapeamento de códigos climáticos
 │   └── youtube-url.js          # Utilitário para links de vídeo do YouTube
-├── src/                        # Serviços e integrações do processo principal (Node.js)
-│   ├── esp/                    # Serviço da placa ESP32: conexão serial, gravação do firmware, mixer, rede
-│   ├── actions.js              # Executor de ações (teclas, apps, URLs, macros, webhooks, OBS)
-│   ├── adb.js                  # Gerenciador ADB (detecção, túnel reverse e download)
-│   ├── audio.js                # Controle da janela oculta de captura de áudio
-│   ├── deck-server.js          # Servidor HTTP/SSE/PCM local e autenticação de sessão
-│   ├── discord.js              # Cliente Discord RPC local (IPC pipe)
-│   ├── hwmon.js                # Monitoramento de hardware (CPU, RAM, GPU, rede, temp)
-│   ├── icon-extract.js         # Extração de ícones de executáveis no Windows
-│   ├── media.js                # Leitura de mídia do Windows (SMTC)
-│   ├── obs.js                  # Cliente obs-websocket v5 sem dependências externas
-│   ├── orchestrator.js         # Orquestração entre ADB, servidor e abertura no celular
-│   ├── pcmute.js               # Controle de mudo do PC durante uso como caixa de som
-│   ├── quotes.js               # Serviço de cotações (AwesomeAPI)
-│   ├── secrets.js              # Cofre local de credenciais via Electron safeStorage (DPAPI)
-│   ├── social.js               # Serviço de contagem e histórico de redes sociais
-│   ├── spotify.js              # Integração oficial Spotify OAuth 2.0 PKCE
-│   ├── store.js                # Persistência de configurações e páginas
-│   └── weather.js              # Serviço de previsão do tempo (Open-Meteo)
 ├── tools/                      # Build do firmware, geração do spec.h e testes do protocolo
 ├── vendor/
 │   └── platform-tools/         # Binários ADB embutidos para empacotamento no Windows
-├── main.js                     # Ponto de entrada do processo principal Electron
-├── preload.js                  # Ponte segura IPC da janela principal
-├── preload-audio.js            # Ponte segura IPC da janela oculta de áudio
 ├── package.json                # Metadados, scripts e configuração do electron-builder
 └── README.md                   # Documentação do projeto
 ```

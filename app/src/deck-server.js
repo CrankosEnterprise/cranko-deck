@@ -6,11 +6,11 @@ const path = require('path');
 const crypto = require('crypto');
 const EventEmitter = require('events');
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(__dirname, '..', '..');
 const STATIC = {
-  '/deck.js': ['deck-client/deck.js', 'text/javascript; charset=utf-8'],
-  '/deck.css': ['deck-client/deck.css', 'text/css; charset=utf-8'],
-  '/manifest.webmanifest': ['deck-client/manifest.webmanifest', 'application/manifest+json'],
+  '/deck.js': ['phone/deck.js', 'text/javascript; charset=utf-8'],
+  '/deck.css': ['phone/deck.css', 'text/css; charset=utf-8'],
+  '/manifest.webmanifest': ['phone/manifest.webmanifest', 'application/manifest+json'],
   '/icon.png': ['assets/icon-512.png', 'image/png']
 };
 const SHARED_RE = /^\/shared\/(pages\/)?[a-z0-9-]+\.(js|css)$/;
@@ -159,7 +159,7 @@ class DeckServer extends EventEmitter {
 
       if (req.method === 'GET' && p === '/xd-ping') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ app: 'cranko-deck', id: this.bootId })); }
       if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
-        const html = fs.readFileSync(path.join(this.root, 'deck-client/index.html'), 'utf8').replace(/__TOKEN__/g, this.token);
+        const html = fs.readFileSync(path.join(this.root, 'phone/index.html'), 'utf8').replace(/__TOKEN__/g, this.token);
         const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': CSP };
         if (!local) headers['Set-Cookie'] = 'xdk=' + this.getLan().key + '; Path=/; SameSite=Strict; HttpOnly; Max-Age=31536000';
         res.writeHead(200, headers);

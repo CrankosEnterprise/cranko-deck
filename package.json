@@ -3,7 +3,7 @@
   "productName": "Cranko Deck",
   "version": "1.0.0",
   "description": "Transforme seu celular Android em um Stream Deck pelo cabo USB ou Wi-Fi.",
-  "main": "main.js",
+  "main": "app/main.js",
   "author": "Cranko Deck",
   "private": true,
   "scripts": {
@@ -29,15 +29,11 @@
       "output": "dist"
     },
     "files": [
-      "main.js",
-      "preload.js",
-      "preload-audio.js",
       "package.json",
+      "app/**/*",
       "assets/**/*",
-      "deck-client/**/*",
-      "renderer/**/*",
-      "shared/**/*",
-      "src/**/*"
+      "phone/**/*",
+      "shared/**/*"
     ],
     "extraResources": [
       {

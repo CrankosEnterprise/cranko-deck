@@ -1,7 +1,7 @@
 'use strict';
 // Testes rápidos do protocolo da placa e do pacote de fontes/ícones: node tools/test-protocol.js
 const assert = require('assert');
-const { T, encode, Decoder, crc16 } = require('../src/esp/protocol');
+const { T, encode, Decoder, crc16 } = require('../app/src/esp/protocol');
 const { buildPack, parsePack } = require('../shared/esp/pack');
 
 // CRC16-CCITT (FALSE) de "123456789" = 0x29B1

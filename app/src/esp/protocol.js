@@ -2,7 +2,7 @@
 // Quadros entre o PC e a placa (cabo USB serial ou Wi-Fi TCP), iguais em firmware/src/link.cpp:
 //   [0xA5][tipo u8][tamanho u32 LE][dados][CRC16-CCITT u16 LE (sobre tipo+tamanho+dados)]
 const { EventEmitter } = require('events');
-const SPEC = require('../../shared/esp/spec');
+const SPEC = require('../../../shared/esp/spec');
 
 const T = SPEC.FRAME; const SYNC = T.SYNC; const MAX = SPEC.MAX_FRAME;
 

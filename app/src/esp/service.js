@@ -7,8 +7,8 @@ const { NetMon } = require('./netmon');
 const { Foreground } = require('./foreground');
 const { Flasher } = require('./flasher');
 const { listPorts } = require('./transports');
-const { ValueBook } = require('../../shared/esp/values');
-const SPEC = require('../../shared/esp/spec');
+const { ValueBook } = require('../../../shared/esp/values');
+const SPEC = require('../../../shared/esp/spec');
 
 class EspService {
   constructor(o) {
