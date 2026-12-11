@@ -125,7 +125,8 @@ function boot() {
     return 'Placa ESP32: ' + (st.status === 'connected' ? 'conectada (' + (st.via === 'wifi' ? 'Wi-Fi' : 'cabo USB') + ')' : st.status === 'nofw' ? 'sem o firmware' : 'procurando');
   }
   function buildTray() {
-    tray = new Tray(nativeImage.createFromPath(asset('tray.png')));
+    // no Windows o .ico (16/32/48 px) fica nítido em qualquer escala de tela; o PNG de 32 px fica borrado a 125%/150%
+    tray = new Tray(nativeImage.createFromPath(asset(process.platform === 'win32' ? 'icon.ico' : 'tray.png')));
     tray.setToolTip('Cranko Deck');
     const rebuild = () => {
       const s = store.get().settings; const pw = orch.powerState();

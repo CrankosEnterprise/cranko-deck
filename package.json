@@ -20,7 +20,8 @@
   "devDependencies": {
     "@fontsource/montserrat": "^5.3.1",
     "electron": "33.4.11",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^25.1.8",
+    "rcedit": "^5.0.2"
   },
   "build": {
     "appId": "com.crankodeck.app",
@@ -58,6 +59,7 @@
         ]
       }
     ],
+    "afterPack": "tools/after-pack.js",
     "win": {
       "icon": "assets/icon.ico",
       "signAndEditExecutable": false,
