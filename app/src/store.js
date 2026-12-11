@@ -233,7 +233,7 @@ function defaultPages(n) {
 }
 
 // ---- placa ESP32 (CYD 2.8") ----
-const ESP_PAGE_TYPES = ['buttons', 'apps', 'clock', 'weather', 'hardware', 'media', 'discord', 'mixer', 'ping'];
+const ESP_PAGE_TYPES = ['buttons', 'apps', 'clock', 'weather', 'hardware', 'media', 'discord', 'mixer', 'net'];
 const ESP_THEMES = ['dark', 'light', 'neon', 'retro', 'ocean', 'sunset'];
 const ESP_TILES = ['auto', 'solid', 'gradient', 'outline'];
 const ESP_SIZES = ['sm', 'md', 'lg'];
@@ -264,6 +264,7 @@ function sanitizeEspOpts(type, raw) {
     case 'clock': return { template: oneOf(r.template, ['big', 'minimal', 'weather'], 'big'), h24: bool(r.h24, true), seconds: bool(r.seconds, false), date: bool(r.date, true), color: hex(r.color, '') };
     case 'weather': return { mode: oneOf(r.mode, ['hourly', 'daily'], 'hourly') };
     case 'hardware': { const m = Array.isArray(r.metrics) ? r.metrics.filter((x) => ESP_HW.includes(x)).slice(0, 6) : []; return { template: oneOf(r.template, ['bars', 'graphs', 'big'], 'bars'), metrics: m.length ? m : ['cpu', 'gpu', 'ram', 'cpuTemp'], mono: !!r.mono }; }
+    case 'net': return { unit: oneOf(r.unit, ['bits', 'bytes'], 'bits'), auto: int(r.auto, 0, 1440, 0) };
     case 'mixer': return { count: int(r.count, 2, 6, 5), apps: Array.isArray(r.apps) ? r.apps.slice(0, 6).map((x) => str(x, 60).toLowerCase()).filter(Boolean) : [] };
     default: return {};
   }
@@ -272,8 +273,9 @@ function sanitizeEspPages(raw, grid) {
   const arr = Array.isArray(raw) ? raw.slice(0, 12) : []; const seen = new Set();
   return arr.map((p, i) => {
     let id = str(p && p.id, 30) || uid('e'); if (seen.has(id)) id = uid('e'); seen.add(id);
-    const type = oneOf(p && p.type, ESP_PAGE_TYPES, 'buttons');
-    const out = { id, name: str(p && p.name, 24) || ('Página ' + (i + 1)), type, hidden: !!(p && p.hidden), bg: hex(p && p.bg, ''), opts: sanitizeEspOpts(type, p && p.opts) };
+    const type = oneOf(p && p.type === 'ping' ? 'net' : p && p.type, ESP_PAGE_TYPES, 'buttons'); // a antiga página de Ping virou Rede
+    let name = str(p && p.name, 24) || ('Página ' + (i + 1)); if (p && p.type === 'ping' && /^ping/i.test(name)) name = 'Rede';
+    const out = { id, name, type, hidden: !!(p && p.hidden), bg: hex(p && p.bg, ''), opts: sanitizeEspOpts(type, p && p.opts) };
     if (type === 'buttons' || type === 'apps') { const n = espSlots(out, grid); out.buttons = []; for (let k = 0; k < n; k++) out.buttons.push(sanitizeEspButton(p && p.buttons && p.buttons[k])); }
     return out;
   });
@@ -299,10 +301,9 @@ function sanitizeEsp(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const o = (k) => (r[k] && typeof r[k] === 'object' ? r[k] : {});
   const g = o('grid'); const st = o('style'); const ss = o('status'); const bd = o('board'); const nt = bd.night && typeof bd.night === 'object' ? bd.night : {};
-  const sv = o('saver'); const ge = o('gestures'); const wf = o('wifi'); const net = o('net'); const off = o('offline');
+  const sv = o('saver'); const ge = o('gestures'); const wf = o('wifi'); const off = o('offline');
   const grid = { cols: int(g.cols, 1, 5, 4), rows: int(g.rows, 1, 4, 3) };
   const gestures = {}; for (const k of ESP_GESTURES) gestures[k] = sanitizeAction(ge[k]);
-  const targets = Array.isArray(net.targets) ? net.targets.slice(0, 4).map((t) => ({ name: str(t && t.name, 20) || 'Alvo', host: str(t && t.host, 120).trim() })).filter((t) => t.host) : null;
   return {
     enabled: bool(r.enabled, true), transport: oneOf(r.transport, ['auto', 'serial', 'wifi'], 'auto'), port: str(r.port, 20),
     wifi: { on: bool(wf.on, false), ssid: str(wf.ssid, 32), tcpPort: int(wf.tcpPort, 1024, 65000, 47801) },
@@ -316,7 +317,6 @@ function sanitizeEsp(raw) {
     gestures,
     profiles: Array.isArray(r.profiles) ? r.profiles.slice(0, 20).map((p) => ({ exe: str(p && p.exe, 80).toLowerCase().trim(), page: str(p && p.page, 30) })).filter((p) => p.exe && p.page) : [],
     profileBack: bool(r.profileBack, true),
-    net: { targets: targets || [{ name: 'Google', host: '8.8.8.8' }, { name: 'Cloudflare', host: '1.1.1.1' }, { name: 'Discord', host: 'discord.com' }], intervalSec: int(net.intervalSec, 2, 60, 5), alertMs: int(net.alertMs, 50, 3000, 300) },
     offline: { on: bool(off.on, true) },
     pages: Array.isArray(r.pages) && r.pages.length ? sanitizeEspPages(r.pages, grid) : sanitizeEspPages(defaultEspPages(grid), grid)
   };

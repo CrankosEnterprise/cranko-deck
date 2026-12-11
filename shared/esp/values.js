@@ -1,6 +1,6 @@
 /* Cranko Deck ESP32 - valores ao vivo usados pelas listas de desenho ({chave} nos textos, barras, gráficos).
    timeVals() existe igual no firmware (firmware/src/values.cpp): a placa calcula a hora sozinha.
-   ValueBook roda no PC: transforma hw/clima/mídia/Discord/mixer/ping em textos e números prontos (inteiros). */
+   ValueBook roda no PC: transforma hw/clima/mídia/Discord/mixer/rede em textos e números prontos (inteiros). */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.XESP = Object.assign(root.XESP || {}, factory());
@@ -116,16 +116,33 @@
     return out;
   };
 
-  // ping: [{name, ms|null, hist:[ms|null]}], alert texto
-  ValueBook.prototype.net = function (n) {
-    const out = { 'net.alert': (n && n.alert) || '' };
-    (n && n.targets || []).slice(0, 4).forEach((x, i) => {
-      const p = 'net.' + i; out[p + '.name'] = x.name; out[p + '.down'] = x.ms == null ? 1 : 0;
-      out[p + '.ms.t'] = x.ms == null ? 'sem resposta' : R(x.ms) + ' ms';
-      out[p + '.h'] = (x.hist || []).map((v) => (v == null ? 1000 : pm(Math.min(v, 200), 200)));
+  // teste de velocidade (página Rede): st = { phase idle|ping|down|up|done|error, down, up (bytes/s), ping (ms), at, prog 0-1000, error }
+  // base decimal nos dois modos (como Speedtest/fast.com): 1 MB/s = 8 Mb/s
+  function speedN(b, bits) {
+    b = Number(b) || 0;
+    if (bits) { const v = b * 8; if (v >= 1e9) return [dec(v / 1e9, 2), 'Gb/s']; if (v >= 1e6) return [dec(v / 1e6, v >= 1e8 ? 0 : 1), 'Mb/s']; return [String(R(v / 1e3)), 'Kb/s']; }
+    if (b >= 1e9) return [dec(b / 1e9, 2), 'GB/s']; if (b >= 1e6) return [dec(b / 1e6, b >= 1e8 ? 0 : 1), 'MB/s']; return [String(R(b / 1e3)), 'KB/s'];
+  }
+  const NT_PHASE = { ping: ['Medindo a latência…', 0, 50], down: ['Medindo o download…', 50, 520], up: ['Medindo o upload…', 520, 1000] };
+  ValueBook.prototype.netTest = function (st, bits) {
+    st = st || {}; const out = {}; const ph = NT_PHASE[st.phase];
+    ['down', 'up'].forEach((k) => {
+      const v = st[k]; const [n, u] = v == null ? ['-', bits ? 'Mb/s' : 'MB/s'] : speedN(v, bits);
+      out['nt.' + k + '.n'] = n; out['nt.' + k + '.u'] = u; out['nt.' + k + '.on'] = st.phase === k ? 1 : 0;
     });
+    out['nt.ping.t'] = st.ping == null ? 'Ping  -' : 'Ping  ' + R(st.ping) + ' ms';
+    out['nt.run'] = ph ? 1 : 0;
+    out['nt.prog'] = ph ? R(ph[1] + (ph[2] - ph[1]) * (Number(st.prog) || 0) / 1000) : 0;
+    let s = 'Toque para medir';
+    if (ph) s = ph[0];
+    else if (st.phase === 'error') s = st.error || 'Falhou';
+    else if (st.phase === 'done' && st.at) {
+      const d = new Date(st.at); const today = new Date().toDateString() === d.toDateString();
+      s = 'Medido ' + (today ? 'às ' : 'em ' + d.getDate() + '/' + (d.getMonth() + 1) + ' ') + p2(d.getHours()) + ':' + p2(d.getMinutes());
+    }
+    out['nt.state'] = s;
     return out;
   };
 
-  return { timeVals, timeValsOf, ValueBook, wxKind, mmss, rate, pm, WX_TEXT, DAYS, DAYS_LONG, MONTHS, MON3 };
+  return { timeVals, timeValsOf, ValueBook, wxKind, mmss, rate, speedN, pm, WX_TEXT, DAYS, DAYS_LONG, MONTHS, MON3 };
 });

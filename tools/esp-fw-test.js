@@ -18,7 +18,7 @@ const AJ_URL = 'https://github.com/bblanchon/ArduinoJson/releases/download/v7.2.
 function sampleEsp() {
   const types = [['clock', 'Relógio', { template: 'weather', seconds: true }], ['weather', 'Clima', { mode: 'hourly' }], ['weather', 'Dias', { mode: 'daily' }],
     ['hardware', 'HW', { template: 'bars' }], ['hardware', 'Gráficos', { template: 'graphs' }], ['hardware', 'Números', { template: 'big' }],
-    ['media', 'Música', {}], ['discord', 'Discord', {}], ['mixer', 'Mixer', {}], ['ping', 'Ping', {}]];
+    ['media', 'Música', {}], ['discord', 'Discord', {}], ['mixer', 'Mixer', {}], ['net', 'Rede', {}]];
   const base = sanitizeEsp({});
   const pages = [base.pages[0]].concat(types.map(([type, name, opts], i) => ({ id: 't' + i, name, type, opts, hidden: false, bg: '' })));
   // um botão com toque longo, confirmação e estado, para exercitar mais caminhos
@@ -39,7 +39,7 @@ function sampleVals(X) {
   Object.assign(V, { 'media.title': 'Uma música com um nome bem comprido para cortar', 'media.artist': 'Artista', 'media.app': 'Spotify', 'media.playing': 1, 'media.prog': 420, 'media.pos.t': '1:42', 'media.dur.t': '4:05', 'media.cover': '' });
   Object.assign(V, { 'dc.status.t': 'Conectado', 'dc.mute': 1, 'dc.deaf': 0, 'dc.channel': 'Geral' });
   for (let i = 0; i < 4; i++) Object.assign(V, { ['mx.' + i + '.on']: 1, ['mx.' + i + '.name']: ['Geral', 'Spotify', 'Discord', 'Chrome'][i], ['mx.' + i + '.p']: 250 * (i + 1) - 50, ['mx.' + i + '.vol.t']: 25 * (i + 1) - 5 + '%', ['mx.' + i + '.mute']: i === 2 ? 1 : 0 });
-  Object.assign(V, { 'net.alert': '', 'net.0.name': 'Google', 'net.0.down': 0, 'net.0.ms.t': '12 ms', 'net.0.h': hist(1), 'net.1.name': 'Cloudflare', 'net.1.down': 1, 'net.1.ms.t': 'sem resposta', 'net.1.h': hist(2) });
+  Object.assign(V, { 'nt.down.n': '303', 'nt.down.u': 'Mb/s', 'nt.down.on': 0, 'nt.up.n': '87,5', 'nt.up.u': 'Mb/s', 'nt.up.on': 1, 'nt.ping.t': 'Ping  13 ms', 'nt.run': 1, 'nt.prog': 640, 'nt.state': 'Medindo o upload…' });
   Object.assign(V, { 'link.kind': 'USB', 'ss.dx': 17, 'ss.dy': -9, 'off.msg': 'Sem conexão com o PC', alert: '' });
   return V;
 }

@@ -301,20 +301,27 @@
     return { items, hits };
   }
 
-  function pagePing(ctx, page, a) {
-    const { t } = ctx; const items = []; const n = Math.max(1, Math.min(4, (ctx.esp.net && ctx.esp.net.targets || []).length || 3));
-    items.push({ k: 'r', x: a.x, y: a.y, w: a.w, h: 22, r: 8, c: t.bad, if: 'net.alert' });
-    items.push({ k: 't', x: a.x, y: a.y, w: a.w, h: 22, f: 2, c: '#FFFFFF', al: 1, v: '{net.alert}', if: 'net.alert' });
-    const top = a.y; const rh = Math.floor(a.h / n);
-    for (let i = 0; i < n; i++) {
-      const y = top + i * rh; const p = 'net.' + i;
-      items.push({ k: 'r', x: a.x, y: y + 2, w: a.w, h: rh - 4, r: 10, c: t.surface, nif: i === 0 ? 'net.alert' : '' });
-      items.push({ k: 'r', x: a.x + 8, y: y + 10, w: 9, h: 9, r: 5, c: t.ok, s: p + '.down', alt: { c: t.bad } });
-      items.push({ k: 't', x: a.x + 24, y: y + 4, w: 150, h: 20, f: 2, c: t.text, al: 0, v: '{' + p + '.name}' });
-      items.push({ k: 't', x: a.x + a.w - 110, y: y + 4, w: 102, h: 24, f: 4, c: t.text, al: 2, v: '{' + p + '.ms.t}', s: p + '.down', alt: { c: t.bad } });
-      if (rh > 46) items.push({ k: 'g', x: a.x + 8, y: y + 28, w: a.w - 16, h: rh - 34, c: t.accent, v: p + '.h', fa: 50 });
-    }
-    return { items, hits: [] };
+  // Rede: teste de velocidade da internet (download, upload e ping), como fast.com / Speedtest
+  function pageNet(ctx, page, a) {
+    const { t } = ctx; const items = []; const hits = [];
+    const bh = 36; const ch = a.h - bh - 30;
+    const cols = [['down', '↓ Download', HW_COLOR.netDown], ['up', '↑ Upload', HW_COLOR.netUp]];
+    cells({ x: a.x, y: a.y, w: a.w, h: ch }, 2, 1, 6).forEach((b, i) => {
+      const [k, label, col] = cols[i]; const p = 'nt.' + k; const oy = b.y + Math.max(0, (b.h - 92) >> 1);
+      items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 12, c: t.surface });
+      items.push({ k: 't', x: b.x, y: oy, w: b.w, h: 18, f: 2, c: col, al: 1, v: label });
+      items.push({ k: 't', x: b.x + 2, y: oy + 22, w: b.w - 4, h: 44, f: 6, c: t.text, al: 1, v: '{' + p + '.n}', s: p + '.on', alt: { c: col } });
+      items.push({ k: 't', x: b.x, y: oy + 68, w: b.w, h: 20, f: 3, c: t.muted, al: 1, v: '{' + p + '.u}' });
+    });
+    const sy = a.y + ch + 4;
+    items.push({ k: 'b', x: a.x, y: sy, w: a.w, h: 4, r: 2, c: t.accent, bg: t.surface, v: 'nt.prog', if: 'nt.run' });
+    items.push({ k: 't', x: a.x + 2, y: sy + 6, w: 110, h: 18, f: 1, c: t.text, al: 0, v: '{nt.ping.t}' });
+    items.push({ k: 't', x: a.x + 110, y: sy + 6, w: a.w - 112, h: 18, f: 1, c: t.muted, al: 2, v: '{nt.state}' });
+    const by = a.y + a.h - bh;
+    items.push({ k: 'r', x: a.x, y: by, w: a.w, h: bh, r: 10, c: t.accent, s: 'nt.run', alt: { c: t.surface } });
+    items.push({ k: 't', x: a.x, y: by, w: a.w, h: bh, f: 3, c: '#FFFFFF', al: 1, v: 'Testar velocidade', s: 'nt.run', alt: { v: 'Parar teste', c: t.text } });
+    hits.push({ t: 'cmd', n: 'net:test', x: a.x, y: by, w: a.w, h: bh, r: 10 });
+    return { items, hits };
   }
 
   // ---------- tela de descanso e modo sem PC ----------
@@ -342,7 +349,7 @@
     return { items, hits: [] };
   }
 
-  const BUILDERS = { buttons: pageButtons, apps: pageButtons, clock: pageClock, weather: pageWeather, hardware: pageHardware, media: pageMedia, discord: pageDiscord, mixer: pageMixer, ping: pagePing };
+  const BUILDERS = { buttons: pageButtons, apps: pageButtons, clock: pageClock, weather: pageWeather, hardware: pageHardware, media: pageMedia, discord: pageDiscord, mixer: pageMixer, net: pageNet };
 
   function build(esp) {
     const icons = new Icons(); const t = themeOf(esp); const ctx = { esp, t, icons };

@@ -13,7 +13,7 @@
     media: ['Tocando agora', 'Capa, música e controles', 'music', '#1DB954'],
     discord: ['Discord', 'Mudo e surdo com um toque', 'chat', '#5865F2'],
     mixer: ['Mixer de volume', 'Volume de cada app com barras', 'sliders', '#FF9F0A'],
-    ping: ['Ping / rede', 'Latência e alerta de queda', 'wifi', '#BF5AF2']
+    net: ['Rede', 'Teste de velocidade: download, upload e ping', 'wifi', '#22D3EE']
   };
   const STATES = [['', 'Nenhum'], ['media.playing', 'Música tocando'], ['discord.mute', 'Discord: mudo'], ['discord.deaf', 'Discord: surdo'], ['obs.recording', 'OBS gravando'], ['obs.streaming', 'OBS ao vivo']];
   const STATUS_ITEMS = [['time', 'Hora'], ['date', 'Data'], ['page', 'Nome da página'], ['cpu', 'Uso da CPU'], ['ram', 'Uso da RAM'], ['weather', 'Clima'], ['link', 'Conexão'], ['none', 'Nada']];
@@ -281,7 +281,19 @@
           h('div', { class: 'mini', text: 'Os outros aparecem conforme tocam som. Arraste a barra para mudar o volume; toque no ícone para mutar.' }),
           E.st && E.st.mixerError ? h('div', { class: 'esp-note warn', text: 'O mixer não conseguiu falar com o áudio do Windows: ' + E.st.mixerError }) : null);
         break;
-      case 'ping': body.append(h('div', { class: 'esp-note', text: 'Os servidores testados ficam em "Gestos e perfis" › Ping.' })); break;
+      case 'net': {
+        const run = h('button', { class: 'btn sm primary', text: 'Testar agora', onclick: async () => {
+          run.disabled = true; run.textContent = 'Testando… (uns 20 s)';
+          const r = await inv('esp:cmd', { n: 'net:test' }); run.disabled = false; run.textContent = 'Testar agora';
+          if (r && r.ok && r.result) { const f = (v) => X.speedN(v, o.unit !== 'bytes').join(' '); toast('Download ' + f(r.result.down) + ' · Upload ' + f(r.result.up) + ' · Ping ' + r.result.ping + ' ms'); } else if (r && r.error) toast(r.error, true);
+        } });
+        body.append(h('div', { class: 'esp-sec', text: 'Teste de velocidade' }),
+          F('Unidade', seg([['bits', 'Mb/s (megabits)'], ['bytes', 'MB/s (megabytes)']], o.unit || 'bits', (v) => { set('unit', v); drawInspector(); })),
+          F('Testar sozinho', seg([[0, 'Só ao tocar'], [30, '30 min'], [60, '1 h'], [180, '3 h']], o.auto || 0, (v) => { set('auto', v); drawInspector(); })),
+          run,
+          h('div', { class: 'mini', text: 'Igual ao fast.com/Speedtest: baixa e envia dados de teste por uns 10 s cada (servidores da Cloudflare) e mostra o máximo que sua internet entrega. Na placa, toque em "Testar velocidade"; tocar de novo cancela. Cada teste gasta algumas centenas de MB da internet, por isso o automático vem desligado e só roda com a placa conectada.' }));
+        break;
+      }
       case 'media': body.append(h('div', { class: 'esp-note', text: 'Mostra o que toca no Windows (YouTube, Spotify, players). A capa vai pela conexão em tempo real.' })); break;
       case 'discord': body.append(h('div', { class: 'esp-note', text: 'Usa a mesma conexão do Discord configurada em Ajustes › Discord.' })); break;
       default:
@@ -396,7 +408,7 @@
       row('Modo offline', 'PC desligado: relógio (internet) e clima direto pelo Wi‑Fi da placa', U.sw(E.esp.offline.on, (v) => { E.esp.offline.on = v; save(); })));
   }
 
-  // gestos, perfis por app e ping
+  // gestos e perfis por app
   function moreTab(body) {
     const e = E.esp;
     body.append(h('div', { class: 'esp-sec', text: 'Gestos na tela' }), h('div', { class: 'mini', style: { marginTop: '-4px', marginBottom: '8px' }, text: 'Deslizar para o lado sempre troca de página.' }));
@@ -415,16 +427,6 @@
       h('button', { class: 'btn sm', text: '+ Escolher programa…', onclick: async () => { const r = await inv('pick:app'); if (!r) return; const exe = String(r.target || r.path).split(/[\\/]/).pop().toLowerCase(); e.profiles.push({ exe, page: cur().id }); save(); drawInspector(); } }),
       h('button', { class: 'btn sm', text: '+ Digitar', onclick: () => { e.profiles.push({ exe: '', page: cur().id }); drawInspector(); } })),
       row('Voltar ao sair do app', null, U.sw(e.profileBack, (v) => { e.profileBack = v; save(); })));
-    body.append(h('div', { class: 'esp-sec', text: 'Ping / rede' }));
-    const pl = h('div', { class: 'esp-list' });
-    e.net.targets.forEach((t, i) => {
-      const nm = h('input', { type: 'text', value: t.name, placeholder: 'Nome', style: { maxWidth: '90px' } }); nm.addEventListener('input', () => { t.name = nm.value; save(); });
-      const ho = h('input', { type: 'text', value: t.host, placeholder: '8.8.8.8 ou site.com' }); ho.addEventListener('change', () => { t.host = ho.value.trim(); save(); });
-      pl.append(h('div', { class: 'it' }, nm, ho, h('button', { class: 'btn sm danger', text: '✕', onclick: () => { e.net.targets.splice(i, 1); save(); drawInspector(); } })));
-    });
-    body.append(pl, e.net.targets.length < 4 ? h('button', { class: 'btn sm', text: '+ Servidor', onclick: () => { e.net.targets.push({ name: 'Servidor', host: '' }); drawInspector(); } }) : null,
-      row('Testar a cada (s)', null, num(e.net.intervalSec, 2, 60, (v) => { e.net.intervalSec = v; save(); })),
-      row('Alerta acima de (ms)', null, num(e.net.alertMs, 50, 3000, (v) => { e.net.alertMs = v; save(); }, 10)));
   }
 
   // conexão, firmware e Wi-Fi
