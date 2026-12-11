@@ -1,31 +1,38 @@
-/* Cranko Deck - aba "Placa ESP32": editor das páginas da CYD 2.8", simulador fiel (320x240) e envio para a placa */
+/* Cranko Deck - aba "Placa ESP32": editor das páginas da CYD 2.8", simulador fiel (320x240) e envio para a placa.
+   Layout "Estúdio": abas no topo (Páginas, Tema, Placa, Automação, Conexão); em Páginas, lista com miniaturas à esquerda,
+   a placa no centro e o editor da página/botão à direita. */
 (function () {
   'use strict';
   const U = window.XDUI; const h = U.h; const inv = U.inv; const toast = U.toast; const X = window.XESP; const SPEC = X.SPEC;
   const $ = (id) => document.getElementById(id);
+  const G = (n) => XD.glyphSvg(n);
 
   const TYPES = {
     buttons: ['Botões', 'Atalhos, programas, sites e comandos', 'grid', '#0A84FF'],
     apps: ['Apps', 'Seus programas com o ícone de verdade', 'rocket', '#30D158'],
     clock: ['Relógio', 'Hora grande, data e clima', 'clock', '#22D3EE'],
     weather: ['Clima', 'Agora, próximas horas ou dias', 'cloud', '#5AC8FA'],
-    hardware: ['Monitor de hardware', 'CPU, GPU, RAM, temperaturas e rede', 'cpu', '#30D158'],
+    hardware: ['Hardware', 'CPU, GPU, RAM, temperaturas e rede', 'cpu', '#30D158'],
     storage: ['Armazenamento', 'Atividade de cada disco: % de uso, leitura e escrita', 'drive', '#FFD60A'],
     media: ['Tocando agora', 'Capa, música e controles', 'music', '#1DB954'],
     discord: ['Discord', 'Mudo e surdo com um toque', 'chat', '#5865F2'],
     mixer: ['Mixer de volume', 'Volume de cada app com barras', 'sliders', '#FF9F0A'],
     net: ['Rede', 'Teste de velocidade: download, upload e ping', 'wifi', '#22D3EE']
   };
+  const VIEWS = [['pages', 'Páginas', 'grid'], ['look', 'Tema', 'eye'], ['board', 'Placa', 'cpu'], ['more', 'Automação', 'bolt'], ['conn', 'Conexão', 'link']];
   const STATES = [['', 'Nenhum'], ['media.playing', 'Música tocando'], ['discord.mute', 'Discord: mudo'], ['discord.deaf', 'Discord: surdo'], ['obs.recording', 'OBS gravando'], ['obs.streaming', 'OBS ao vivo']];
   const STATUS_ITEMS = [['time', 'Hora'], ['date', 'Data'], ['page', 'Nome da página'], ['cpu', 'Uso da CPU'], ['ram', 'Uso da RAM'], ['weather', 'Clima'], ['link', 'Conexão'], ['none', 'Nada']];
   const HW = [['cpu', 'CPU'], ['gpu', 'GPU'], ['ram', 'RAM'], ['vram', 'VRAM'], ['cpuTemp', 'Temp. CPU'], ['gpuTemp', 'Temp. GPU'], ['netDown', 'Download'], ['netUp', 'Upload']];
   const GESTURES = [['up', 'Deslizar para cima'], ['down', 'Deslizar para baixo'], ['double', 'Toque duplo (no fundo)']];
+  const ZOOMS = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 
-  const E = { esp: null, page: 0, sel: -1, tab: 'page', mode: 'edit', zoom: 'fit', dev: null, L: null, assets: null, st: null, ports: [], timers: [], iconTab: 'glyph', navSeq: 0, coverKey: '', packSize: 0, auto: localStorage.getItem('esp.autoApply') === '1', offline: false, applying: false };
+  const E = { esp: null, page: 0, sel: -1, view: 'pages', open: {}, mode: 'edit', zoom: 'fit', zcur: 1, dev: null, L: null, assets: null, st: null, ports: [], timers: [], iconTab: 'glyph', navSeq: 0, coverKey: '', packSize: 0, auto: localStorage.getItem('esp.autoApply') === '1', offline: false, applying: false, cyd: null, ro: null, thumbs: [] };
   const uid = (p) => p + Math.random().toString(36).slice(2, 9);
   const cur = () => E.esp.pages[E.page];
   const btn = () => { const p = cur(); return p && p.buttons && E.sel >= 0 ? p.buttons[E.sel] : null; };
   const sigOf = (o) => X.fnv1a(new TextEncoder().encode(JSON.stringify(o))).toString(16);
+  const badge = (glyph, color, cls) => h('span', { class: 'nav-badge' + (cls ? ' ' + cls : ''), style: { background: 'linear-gradient(180deg,' + color + 'f0,' + color + 'b0)' }, html: G(glyph) });
+  const typeBadge = (type, cls) => badge(TYPES[type][2], TYPES[type][3], cls);
 
   // ---------- salvar / reconstruir ----------
   let saveT = 0; let buildT = 0; let autoT = 0;
@@ -53,13 +60,18 @@
     const images = (E.assets && E.assets.images) || new Map();
     E.L = L; E.assets = { fonts: F.fonts, icons, images }; E.packSize = bytes;
     if (E.dev) { E.dev.setConfig(L, E.assets, E.esp); if (E.dev.page !== E.page && L.pages[E.page]) E.dev.page = E.page; E.dev.dirty = true; }
-    overlay(); sizeLabel();
+    overlay(); sizeLabel(); drawThumbs();
   }
-  function sizeLabel() { const el = $('esp-size'); if (el) { const kb = Math.round(E.packSize / 1024); el.textContent = 'Memória de ícones e fontes: ' + kb + ' KB de ' + (SPEC.PACK_MAX / 1024) + ' KB'; el.style.color = E.packSize > SPEC.PACK_MAX ? '#FF453A' : ''; } }
+  function sizeLabel() {
+    const el = $('esp-size'); if (!el) return; el.textContent = '';
+    const kb = Math.round(E.packSize / 1024); const max = SPEC.PACK_MAX / 1024; const over = E.packSize > SPEC.PACK_MAX;
+    el.title = 'Memória da placa para ícones e fontes';
+    el.append(h('span', { text: 'Memória' }), h('div', { class: 'bar' + (over ? ' over' : '') }, h('i', { style: { width: Math.min(100, Math.round(E.packSize * 100 / SPEC.PACK_MAX)) + '%' } })), h('span', { text: kb + ' / ' + max + ' KB', style: { color: over ? 'var(--red)' : '' } }));
+  }
 
   // ---------- aplicar na placa ----------
   async function apply(silent) {
-    if (E.applying) return; E.applying = true;
+    if (E.applying) return; E.applying = true; drawConn();
     try {
       await flush();
       const L = X.build(E.esp); const fonts = await X.assetgen.fonts(); const icons = [];
@@ -87,7 +99,7 @@
       },
       cmd: async (n, a) => { if (E.mode === 'edit') return; const r = await inv('esp:cmd', { n, a }); if (r && r.ok === false && r.error && E.dev) E.dev.showToast(r.error, true); },
       gesture: async (g) => { if (E.mode === 'edit') return; const r = await inv('esp:gesture', { g }); if (r && r.ok === false && r.error && E.dev) E.dev.showToast(r.error, true); },
-      pageView: (id) => { const i = E.esp.pages.findIndex((p) => p.id === id); if (i >= 0 && i !== E.page) { E.page = i; E.sel = -1; drawTop(); drawInspector(); overlay(); } },
+      pageView: (id) => { const i = E.esp.pages.findIndex((p) => p.id === id); if (i >= 0 && i !== E.page) { E.page = i; E.sel = -1; drawRail(); drawInspector(); overlay(); } },
       click: clickSound
     });
     E.dev.setOffline(E.offline);
@@ -97,7 +109,7 @@
   async function pollVals() {
     try {
       const r = await inv('esp:vals'); if (!E.dev || !r) return;
-      E.dev.setVals(r.vals);
+      E.dev.setVals(r.vals); if (!E.thumbVals) { E.thumbVals = true; drawThumbs(); }
       if (r.nav && r.nav.seq !== E.navSeq) { const first = E.navSeq === 0; E.navSeq = r.nav.seq; if (!first && E.mode === 'use') E.dev.gotoId(r.nav.id); }
       if (r.cover && r.cover !== E.coverKey && E.assets) {
         E.coverKey = r.cover; const c = await inv('esp:cover');
@@ -106,14 +118,29 @@
     } catch (_) { /* */ }
   }
   async function pollState() {
-    try { E.st = await inv('esp:state'); drawConn(); if (E.tab === 'conn') drawConnTab(true); } catch (_) { /* */ }
+    try { E.st = await inv('esp:state'); drawConn(); if (E.view === 'conn') drawSettings(true); } catch (_) { /* */ }
+  }
+
+  // miniaturas das páginas (mesmo desenho da placa, com os valores atuais)
+  let thumbF = null; let thumbImg = null;
+  function drawThumbs() {
+    if (E.view !== 'pages' || !E.L || !E.assets || !E.dev) return;
+    const v = E.dev.allVals();
+    if (!thumbF) { thumbF = new X.Frame(SPEC.W, SPEC.H); thumbImg = new ImageData(SPEC.W, SPEC.H); }
+    E.thumbs.forEach((cv, i) => {
+      const P = E.L.pages[i]; if (!cv || !P || !cv.isConnected) return;
+      const F = thumbF; F.ox = 0; F.oy = 0; F.noclip(); X.drawList(F, P.items, v, E.assets);
+      const px = F.px; const d = thumbImg.data;
+      for (let k = 0; k < px.length; k++) { const p = px[k]; d[k * 4] = X.r8(p); d[k * 4 + 1] = X.g8(p); d[k * 4 + 2] = X.b8(p); d[k * 4 + 3] = 255; }
+      cv.getContext('2d').putImageData(thumbImg, 0, 0);
+    });
   }
 
   // camada de seleção por cima da tela (modo edição)
   function scale() { const cv = $('esp-cv'); return cv ? cv.clientWidth / SPEC.W : 1; }
   function overlay() {
     const ov = $('esp-ov'); if (!ov) return; ov.textContent = '';
-    if (E.mode !== 'edit' || !E.dev || E.dev.saver || E.offline) return;
+    if (E.view !== 'pages' || E.mode !== 'edit' || !E.dev || E.dev.saver || E.offline) return;
     const p = cur(); if (!p || E.dev.page !== E.page) return;
     const k = scale(); const boxes = X.slotBoxes(E.esp, p);
     boxes.forEach((b, i) => {
@@ -130,7 +157,7 @@
   function newButton() { return { id: uid('b'), label: 'Novo', showLabel: true, color: E.L ? E.L.accent : '#0A84FF', icon: { type: 'glyph', value: 'star' }, action: { type: 'none' }, confirm: false, style: { tile: 'auto' } }; }
   function selectSlot(i) {
     const p = cur(); if (!p.buttons[i]) { p.buttons[i] = newButton(); save(); }
-    E.sel = i; E.tab = 'page'; E.iconTab = p.buttons[i].icon.type; drawInspector(); overlay();
+    E.sel = i; E.iconTab = p.buttons[i].icon.type; drawInspector(true); overlay();
   }
   async function onDrop(e, to) {
     const p = cur();
@@ -138,42 +165,73 @@
       const path = window.api.pathForFile(e.dataTransfer.files[0]); const info = path ? await inv('app:describe', path) : null;
       if (!info) return toast('Não consegui ler esse arquivo', true);
       let idx = to; if (p.buttons[idx]) idx = p.buttons.findIndex((b) => !b); if (idx < 0) return toast('A página está cheia', true);
-      p.buttons[idx] = appButton(info); E.sel = idx; save(); drawInspector(); overlay(); return;
+      p.buttons[idx] = appButton(info); E.sel = idx; save(); drawInspector(true); overlay(); return;
     }
     const from = Number(e.dataTransfer.getData('text/esp')); if (!Number.isInteger(from) || from === to) return;
-    const t = p.buttons[from]; p.buttons[from] = p.buttons[to]; p.buttons[to] = t; E.sel = to; save(); drawInspector(); overlay();
+    const t = p.buttons[from]; p.buttons[from] = p.buttons[to]; p.buttons[to] = t; E.sel = to; save(); drawInspector(true); overlay();
   }
   function appButton(info) { return Object.assign(newButton(), { label: info.name.slice(0, 20), color: '#2C2F36', icon: info.icon ? { type: 'image', value: info.icon } : { type: 'glyph', value: 'rocket' }, action: { type: 'app', path: info.path, args: '' } }); }
 
-  // ---------- telas ----------
-  U.stopEsp = function () { E.timers.forEach(clearInterval); E.timers = []; if (E.dev) { E.dev.destroy(); E.dev = null; } window.removeEventListener('resize', fit); };
+  // ---------- estrutura da tela ----------
+  U.stopEsp = function () {
+    E.timers.forEach(clearInterval); E.timers = [];
+    if (E.dev) { E.dev.destroy(); E.dev = null; }
+    if (E.ro) { E.ro.disconnect(); E.ro = null; }
+    closeMenu(); E.cyd = null; E.thumbs = [];
+    const v = $('view'); if (v) v.classList.remove('esp-full');
+  };
   U.renderEsp32 = async function (v) {
     v.textContent = '';
     try { await flush(); E.esp = await inv('esp:get'); } catch (e) { v.textContent = 'Erro: ' + e.message; return; }
     if (E.page >= E.esp.pages.length) { E.page = 0; E.sel = -1; }
-    v.append(
-      h('div', { class: 'esp-head' },
-        h('div', { class: 'grow' }, h('h1', { class: 'h1', text: 'Placa ESP32' }), h('p', { class: 'sub', style: { margin: 0 }, text: 'CYD 2.8" (320×240). O simulador mostra exatamente os pixels da placa: no modo Usar, ele funciona como um deck de verdade.' })),
-        h('div', { class: 'esp-conn', id: 'esp-conn' })),
-      h('div', { class: 'esp-top', id: 'esp-top' }),
-      h('div', { class: 'esp-main' },
-        h('div', { class: 'esp-stage' },
-          h('div', { class: 'esp-tools', id: 'esp-tools' }),
-          h('div', { class: 'cyd', id: 'esp-cyd' }, h('span', { class: 'led', id: 'esp-led' }), h('div', { class: 'bezel' }, h('canvas', { id: 'esp-cv', width: SPEC.W, height: SPEC.H }), h('div', { class: 'ov', id: 'esp-ov' }))),
-          h('div', { class: 'esp-hint', id: 'esp-hint' }), h('div', { class: 'esp-size', id: 'esp-size' })),
-        h('aside', { class: 'inspector', id: 'esp-insp' })));
-    mountDevice($('esp-cv'));
-    draw(); fit(); window.addEventListener('resize', fit);
+    v.classList.add('esp-full'); E.thumbVals = false;
+    E.cyd = h('div', { class: 'cyd', id: 'esp-cyd' }, h('span', { class: 'led', id: 'esp-led' }), h('div', { class: 'bezel' }, h('canvas', { id: 'esp-cv', width: SPEC.W, height: SPEC.H }), h('div', { class: 'ov', id: 'esp-ov' })));
+    v.append(h('div', { class: 'esp1' },
+      h('div', { class: 'esp1-head' }, h('h1', { class: 'h1', text: 'Placa ESP32' }), h('div', { class: 'esp1-views', id: 'esp-views' }), h('span', { class: 'spacer' }), h('div', { class: 'esp-conn', id: 'esp-conn' })),
+      h('div', { class: 'esp1-body', id: 'esp-body' })));
+    mountDevice(E.cyd.querySelector('canvas'));
+    drawViews(); drawBody();
+    E.ro = new ResizeObserver(() => fit()); E.ro.observe($('esp-body'));
     await rebuild();
-    E.timers.push(setInterval(pollVals, 1000), setInterval(pollState, 1200), setInterval(ledTick, 500));
+    E.timers.push(setInterval(pollVals, 1000), setInterval(pollState, 1200), setInterval(ledTick, 500), setInterval(drawThumbs, 3000));
     pollVals(); pollState();
   };
-  function draw() { drawTop(); drawTools(); drawInspector(); drawConn(); }
+  function setView(id) { if (E.view === id) return; E.view = id; closeMenu(); drawViews(); drawBody(); }
+  function drawViews() {
+    const box = $('esp-views'); if (!box) return; box.textContent = '';
+    box.append(h('div', { class: 'esp-subtabs' }, VIEWS.map(([id, l, g]) => h('button', { class: E.view === id ? 'on' : '', onclick: () => setView(id) }, h('span', { html: G(g) }), l))));
+  }
+  // monta o corpo conforme a aba; a placa (canvas) é a mesma e só muda de lugar
+  function drawBody() {
+    const body = $('esp-body'); if (!body) return; body.textContent = ''; E.thumbs = [];
+    if (E.view === 'pages') {
+      body.className = 'esp1-body pages';
+      body.append(h('aside', { class: 'esp1-rail', id: 'esp-rail' }),
+        h('section', { class: 'esp1-stage', id: 'esp-stage' }, E.cyd, h('div', { class: 'esp1-dock', id: 'esp-tools' }), h('div', { class: 'esp-hint', id: 'esp-hint' })),
+        h('aside', { class: 'esp1-insp', id: 'esp-insp' }));
+    } else if (E.view === 'look') {
+      body.className = 'esp1-body set preview';
+      body.append(h('div', { class: 'esp1-set', id: 'esp-set' }), h('aside', { class: 'esp1-prev', id: 'esp-stage' }, E.cyd, h('div', { class: 'esp-hint', text: 'Prévia ao vivo · página ' + cur().name })));
+    } else {
+      body.className = 'esp1-body set';
+      body.append(h('div', { class: 'esp1-set', id: 'esp-set' }));
+    }
+    if (E.dev) E.dev.dirty = true;
+    draw(); fit();
+  }
+  function draw() {
+    drawConn();
+    if (E.view === 'pages') { drawRail(); drawTools(); drawInspector(); sizeLabel(); drawThumbs(); } else drawSettings(false);
+  }
   function fit() {
-    const cv = $('esp-cv'); const stage = cv && cv.closest('.esp-stage'); if (!stage) return;
-    const avail = stage.clientWidth - 70; let z = E.zoom === 'fit' ? Math.max(1, Math.min(3, Math.floor(avail / SPEC.W * 4) / 4)) : Number(E.zoom);
+    const cv = $('esp-cv'); const stage = $('esp-stage'); if (!cv || !stage || !stage.contains(cv)) return;
+    const extraH = E.view === 'pages' ? 120 : 60;
+    const availW = stage.clientWidth - 64; const availH = stage.clientHeight - extraH;
+    const best = Math.max(0.75, Math.min(3, Math.floor(Math.min(availW / SPEC.W, availH / SPEC.H) * 4) / 4));
+    const z = E.zoom === 'fit' || E.view !== 'pages' ? best : Number(E.zoom); E.zcur = z;
     cv.style.width = SPEC.W * z + 'px'; cv.style.height = SPEC.H * z + 'px';
     const ov = $('esp-ov'); if (ov) { ov.style.width = cv.style.width; ov.style.height = cv.style.height; }
+    const zl = $('esp-zoom'); if (zl) zl.textContent = E.zoom === 'fit' ? 'Ajustar' : Math.round(z * 100) + '%';
     overlay();
   }
   function ledTick() {
@@ -181,55 +239,92 @@
     led.className = 'led' + (s === 'connected' ? ' on' : (s === 'connecting' ? ' blue' : ''));
   }
 
-  function drawTop() {
-    const top = $('esp-top'); if (!top) return; top.textContent = '';
-    E.esp.pages.forEach((p, i) => top.append(h('button', { class: 'pchip' + (i === E.page ? ' on' : '') + (p.hidden ? ' hid' : ''), title: TYPES[p.type][0] + (p.hidden ? ' · pasta (fora do deslize)' : ''), onclick: () => goPage(i) }, h('span', { html: XD.glyphSvg(TYPES[p.type][2]) }), p.name)));
-    top.append(h('span', { class: 'spacer' }),
-      h('button', { class: 'btn sm', text: '+ Página', onclick: addPage }),
-      h('button', { class: 'btn sm', text: '+ Do celular', title: 'Copiar uma página do painel do celular', onclick: importPhone }),
-      h('button', { class: 'btn sm', text: '◀', title: 'Mover para a esquerda', onclick: () => movePage(-1) }), h('button', { class: 'btn sm', text: '▶', title: 'Mover para a direita', onclick: () => movePage(1) }),
-      h('button', { class: 'btn sm', text: 'Duplicar', onclick: dupPage }),
-      h('button', { class: 'btn sm danger', text: 'Excluir', onclick: delPage }));
+  // ---------- lista de páginas (esquerda) ----------
+  function drawRail() {
+    const r = $('esp-rail'); if (!r) return; const keep = r.querySelector('.esp1-list'); const top = keep ? keep.scrollTop : 0;
+    r.textContent = ''; E.thumbs = [];
+    const pages = E.esp.pages;
+    const item = (p, i) => {
+      const cv = h('canvas', { class: 'thumb', width: SPEC.W, height: SPEC.H }); E.thumbs[i] = cv;
+      const el = h('div', { class: 'esp1-pg' + (i === E.page ? ' on' : '') + (p.hidden ? ' hid' : ''), draggable: 'true', title: TYPES[p.type][1], onclick: () => goPage(i) },
+        cv, h('div', { class: 'nm' }, h('b', { text: p.name || 'Sem nome' }), h('small', {}, p.hidden ? h('span', { html: G('folder') }) : null, p.hidden ? 'Pasta' : TYPES[p.type][0])));
+      el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/esp-page', String(i)); el.classList.add('drag'); });
+      el.addEventListener('dragend', () => el.classList.remove('drag'));
+      el.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('text/esp-page')) { e.preventDefault(); el.classList.add('drop'); } });
+      el.addEventListener('dragleave', () => el.classList.remove('drop'));
+      el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('drop'); const from = Number(e.dataTransfer.getData('text/esp-page')); if (Number.isInteger(from)) movePageTo(from, i); });
+      return el;
+    };
+    const vis = []; const hid = []; pages.forEach((p, i) => (p.hidden ? hid : vis).push(item(p, i)));
+    const list = h('div', { class: 'esp1-list' }, vis, hid.length ? h('div', { class: 'esp1-div', text: 'Pastas' }) : null, hid);
+    r.append(h('div', { class: 'esp1-rh' }, 'Páginas', h('span', { text: pages.length + '/' + SPEC.PAGE_MAX }), h('button', { class: 'esp-ibtn add', title: 'Nova página', html: plusSvg, onclick: addPage })),
+      list,
+      h('div', { class: 'esp1-rf' }, h('div', { class: 'esp-mem', id: 'esp-size' }), h('button', { class: 'btn sm', title: 'Copiar uma página do painel do celular', onclick: importPhone }, h('span', { html: G('download') }), 'Copiar do celular')));
+    list.scrollTop = top; sizeLabel(); drawThumbs();
   }
-  function goPage(i) { E.page = i; E.sel = -1; if (E.dev) { E.dev.saver = false; E.dev.go(i, i > E.dev.page ? 1 : -1); } drawTop(); drawInspector(); setTimeout(overlay, 260); }
+  let railT = 0; function drawRailSoon() { clearTimeout(railT); railT = setTimeout(drawRail, 400); }
+  function goPage(i) { E.page = i; E.sel = -1; if (E.dev) { E.dev.saver = false; E.dev.go(i, i > E.dev.page ? 1 : -1); } const ov = $('esp-ov'); if (ov) ov.textContent = ''; drawRail(); drawInspector(true); setTimeout(overlay, 260); }
 
+  // ---------- ferramentas do simulador (embaixo da placa) ----------
+  const plusSvg = '<svg viewBox="0 0 20 20"><path d="M5 10h10M10 5v10"/></svg>'; const minusSvg = '<svg viewBox="0 0 20 20"><path d="M5 10h10"/></svg>';
+  function zoomStep(d) {
+    const z = E.zcur; let n;
+    if (d > 0) n = ZOOMS.find((x) => x > z + 0.01); else n = ZOOMS.slice().reverse().find((x) => x < z - 0.01);
+    if (n) { E.zoom = String(n); fit(); }
+  }
   function drawTools() {
     const t = $('esp-tools'); if (!t) return; t.textContent = '';
     t.append(
-      h('div', { class: 'seg' }, [['edit', 'Editar'], ['use', 'Usar (deck virtual)']].map(([id, l]) => h('button', { class: E.mode === id ? 'on' : '', text: l, onclick: () => { E.mode = id; drawTools(); overlay(); } }))),
-      h('div', { class: 'seg' }, [['fit', 'Ajustar'], ['1', '1×'], ['2', '2×']].map(([id, l]) => h('button', { class: String(E.zoom) === id ? 'on' : '', text: l, onclick: () => { E.zoom = id; drawTools(); fit(); } }))),
-      h('button', { class: 'btn sm' + (E.offline ? ' primary' : ''), text: E.offline ? 'Sem PC ✓' : 'Simular sem PC', title: 'Como a placa fica quando o PC está desligado', onclick: () => { E.offline = !E.offline; E.dev.setOffline(E.offline); drawTools(); overlay(); } }),
-      h('button', { class: 'btn sm', text: 'Descanso', title: 'Mostra a tela de descanso (toque para sair)', onclick: () => { E.dev.startSaverNow(); overlay(); } }));
+      h('div', { class: 'seg esp-mode' }, [['edit', 'Editar', 'pen'], ['use', 'Usar', 'play']].map(([id, l, g]) => h('button', { class: E.mode === id ? 'on' : '', title: id === 'use' ? 'Usar como um deck virtual' : 'Editar os botões', onclick: () => { E.mode = id; drawTools(); overlay(); } }, h('span', { html: G(g) }), l))),
+      h('span', { class: 'sep' }),
+      h('button', { class: 'esp-ibtn', title: 'Diminuir zoom', html: minusSvg, onclick: () => zoomStep(-1) }),
+      h('button', { class: 'esp-zoom', id: 'esp-zoom', title: 'Ajustar ao espaço', text: E.zoom === 'fit' ? 'Ajustar' : Math.round(E.zcur * 100) + '%', onclick: () => { E.zoom = 'fit'; fit(); } }),
+      h('button', { class: 'esp-ibtn', title: 'Aumentar zoom', html: plusSvg, onclick: () => zoomStep(1) }),
+      h('span', { class: 'sep' }),
+      h('button', { class: 'esp-ibtn' + (E.offline ? ' on' : ''), title: E.offline ? 'Simulando sem PC (clique para voltar)' : 'Simular sem PC: como a placa fica com o PC desligado', html: G('power'), onclick: () => { E.offline = !E.offline; E.dev.setOffline(E.offline); drawTools(); overlay(); } }),
+      h('button', { class: 'esp-ibtn', title: 'Mostrar a tela de descanso (toque para sair)', html: G('moon'), onclick: () => { E.dev.startSaverNow(); overlay(); } }));
     const hint = $('esp-hint');
-    if (hint) hint.textContent = E.mode === 'edit' ? 'Clique num botão para editar · arraste para trocar de lugar · solte um programa (.exe) num espaço vazio.' : 'Toque = ação no PC · segure = toque longo · arraste para o lado = trocar página · para cima/baixo e toque duplo = gestos.';
+    if (hint) hint.textContent = E.mode === 'edit' ? 'Clique para editar · arraste para trocar · solte um .exe num espaço vazio' : 'Toque = ação no PC · segure = toque longo · deslize = trocar de página';
   }
 
+  // ---------- status da placa + aplicar ----------
   function drawConn() {
     const box = $('esp-conn'); if (!box || !E.st) return; box.textContent = '';
     const L = E.st.link; const ap = L.applied; const pending = !ap || ap.sig !== sigOf(E.esp);
-    const map = { off: ['bad', 'Placa desligada', 'Ative em Conexão'], searching: ['pulse', 'Procurando a placa', 'Conecte a CYD no cabo USB'], waiting: ['pulse', 'Aguardando a placa', 'Pelo cabo USB ou pelo Wi‑Fi'], connecting: ['pulse', 'Conectando…', L.port || ''], nofw: ['warn', 'Placa sem o firmware', (L.noFwPorts || []).join(', ') + ': grave o firmware em Conexão'], connected: ['ok', 'Placa conectada', (L.via === 'wifi' ? 'Wi‑Fi ' : 'Cabo USB ') + (L.port || '') + (L.board && L.board.fw ? ' · firmware v' + L.board.fw : '')] };
+    const fw = L.board && L.board.fw ? ' · firmware v' + L.board.fw : '';
+    const map = { off: ['bad', 'Placa desligada', 'Ative em Conexão'], searching: ['pulse', 'Procurando a placa', 'Conecte a CYD no cabo USB'], waiting: ['pulse', 'Aguardando a placa', 'Pelo cabo USB ou pelo Wi‑Fi'], connecting: ['pulse', 'Conectando…', L.port || ''], nofw: ['warn', 'Placa sem o firmware', 'Grave o firmware em Conexão'], connected: ['ok', 'Placa conectada', (L.via === 'wifi' ? 'Wi‑Fi ' : 'Cabo USB ') + (L.port || '') + fw] };
     const [tone, title, sub] = map[L.status] || map.searching;
-    box.append(h('span', { class: 'dot ' + tone }), h('div', { class: 'what' }, h('b', { text: title }), h('small', { text: sub })));
-    if (L.progress) box.append(h('div', {}, h('small', { text: L.progress.what }), h('div', { class: 'esp-prog' }, h('i', { style: { width: Math.round(L.progress.done * 100 / Math.max(1, L.progress.total)) + '%' } }))));
-    if (pending) box.append(h('span', { class: 'pend', text: 'Alterações não aplicadas' }));
-    box.append(h('button', { class: 'btn primary', text: E.applying ? 'Aplicando…' : 'Aplicar na placa', disabled: E.applying, onclick: () => apply(false) }));
+    const what = h('div', { class: 'what' + (L.status !== 'connected' ? ' link' : ''), title: L.status !== 'connected' ? 'Abrir Conexão' : '', onclick: () => { if (L.status !== 'connected') setView('conn'); } }, h('b', { text: title }), h('small', { text: sub }));
+    box.title = title + (sub ? ' · ' + sub : '');
+    box.append(h('span', { class: 'dot ' + tone }), what);
+    if (L.progress) box.append(h('div', { class: 'progw' }, h('small', { text: L.progress.what }), h('div', { class: 'esp-prog' }, h('i', { style: { width: Math.round(L.progress.done * 100 / Math.max(1, L.progress.total)) + '%' } }))));
+    if (pending) box.append(h('span', { class: 'esp-pend', title: 'Há mudanças que ainda não foram para a placa' }, h('i'), 'Não aplicado'));
+    box.append(h('button', { class: 'btn primary', disabled: E.applying, onclick: () => apply(false) }, h('span', { html: G('upload') }), E.applying ? 'Aplicando…' : [h('span', { class: 'long', text: 'Aplicar na placa' }), h('span', { class: 'short', text: 'Aplicar' })]));
   }
 
-  // ---------- inspetor ----------
-  function drawInspector() {
-    const box = $('esp-insp'); if (!box) return; box.textContent = '';
-    U.S.actx = { pages: E.esp.pages, cur: E.page, save, rerender: drawInspector, touch: save };
-    const tabs = [['page', btn() ? 'Botão' : 'Página'], ['look', 'Visual'], ['board', 'Placa'], ['more', 'Gestos e perfis'], ['conn', 'Conexão']];
-    box.append(h('div', { class: 'esp-tabs' }, tabs.map(([id, l]) => h('button', { class: E.tab === id ? 'on' : '', text: l, onclick: () => { E.tab = id; drawInspector(); } }))));
-    const body = h('div', { id: 'esp-tab' }); box.append(body);
-    ({ page: () => (btn() ? buttonTab(body) : pageTab(body)), look: () => lookTab(body), board: () => boardTab(body), more: () => moreTab(body), conn: () => drawConnTab(false) })[E.tab]();
+  // ---------- menu ⋯ ----------
+  let menuEl = null; let menuOff = null;
+  function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; } if (menuOff) { document.removeEventListener('mousedown', menuOff, true); menuOff = null; } }
+  function openMenu(anchor, items) {
+    closeMenu(); const r = anchor.getBoundingClientRect();
+    menuEl = h('div', { class: 'esp-menu', style: { top: r.bottom + 6 + 'px', right: (window.innerWidth - r.right) + 'px' } },
+      items.map((it) => (it === '-' ? h('div', { class: 'sep' }) : h('button', { class: it.danger ? 'danger' : '', disabled: it.disabled, onclick: () => { closeMenu(); it.run(); } }, it.glyph ? h('span', { html: G(it.glyph) }) : null, it.label))));
+    document.body.append(menuEl);
+    menuOff = (e) => { if (menuEl && !menuEl.contains(e.target) && e.target !== anchor) closeMenu(); };
+    setTimeout(() => document.addEventListener('mousedown', menuOff, true), 0);
   }
+
+  // ---------- editor (direita) ----------
   const F = (label, ...kids) => U.field(label, ...kids);
   function row(label, desc, ctl) { return h('div', { class: 'esp-row' }, h('span', {}, label, desc && h('span', { class: 'd', text: desc })), ctl); }
   function sel(list, value, onPick) { const s = h('select', {}, list.map(([id, l]) => h('option', { value: id, text: l, selected: String(value) === String(id) }))); s.addEventListener('change', () => onPick(s.value)); return s; }
   function seg(list, value, onPick) { return h('div', { class: 'seg' }, list.map(([id, l]) => h('button', { class: String(value) === String(id) ? 'on' : '', text: l, onclick: () => onPick(id) }))); }
   function num(value, min, max, onSet, step) { const i = h('input', { type: 'number', min, max, step: step || 1, value }); i.addEventListener('change', () => { const n = Math.max(min, Math.min(max, Math.round(Number(i.value)))); if (Number.isFinite(n)) { i.value = n; onSet(n); } }); return i; }
-  function range(value, min, max, onSet) { const i = h('input', { type: 'range', min, max, value }); i.addEventListener('input', () => onSet(Number(i.value))); return i; }
+  function range(value, min, max, onSet, unit) {
+    const out = h('b', { text: value + (unit == null ? '%' : unit) }); const i = h('input', { type: 'range', min, max, value });
+    i.addEventListener('input', () => { out.textContent = i.value + (unit == null ? '%' : unit); onSet(Number(i.value)); });
+    return h('span', { class: 'esp-range' }, i, out);
+  }
   function color(value, onSet, allowEmpty) {
     const wrap = h('div', { class: 'inline', style: { display: 'flex', gap: '6px', alignItems: 'center' } });
     const c = h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(value || '') ? value : '#0A84FF', style: { width: '34px', height: '26px', padding: 0, border: 0, background: 'none' } });
@@ -237,53 +332,88 @@
     wrap.append(c); if (allowEmpty) wrap.append(h('button', { class: 'btn sm', text: value ? 'Padrão' : 'Padrão ✓', onclick: () => { onSet(''); drawInspector(); } }));
     return wrap;
   }
+  // seção recolhível do editor; o estado aberto/fechado fica guardado enquanto o app está aberto
+  function sec(id, title, glyph, build, opts) {
+    opts = opts || {}; const open = E.open[id] != null ? E.open[id] : !opts.closed;
+    const el = h('div', { class: 'esp-acc' + (open ? ' open' : '') });
+    el.append(h('button', { class: 'esp-acc-h', onclick: () => { E.open[id] = !open; drawInspector(); } },
+      h('span', { class: 'gi', html: G(glyph) }), h('b', { text: title }), opts.badge ? h('em', { text: opts.badge }) : null,
+      !open && opts.sum ? h('span', { class: 'sum', text: opts.sum }) : null, h('span', { class: 'chev' })));
+    if (open) { const b = h('div', { class: 'esp-acc-b' }); build(b); el.append(b); }
+    return el;
+  }
+  // modelo com desenho (Barras / Gráficos / Números)
+  function tmpl(value, onPick) {
+    const art = {
+      bars: () => h('span', { class: 'art bars' }, h('i', { style: { width: '70%' } }), h('i', { style: { width: '45%' } }), h('i', { style: { width: '85%' } })),
+      graphs: () => h('span', { class: 'art', html: '<svg viewBox="0 0 40 20"><path d="M0 15 L8 9 L15 12 L22 4 L30 10 L40 6" fill="none" stroke="currentColor" stroke-width="2"/></svg>' }),
+      big: () => h('span', { class: 'art nums' }, h('b', { text: '47' }), h('b', { text: '61' }))
+    };
+    return h('div', { class: 'esp-tmpl' }, [['bars', 'Barras'], ['graphs', 'Gráficos'], ['big', 'Números']].map(([id, l]) => h('button', { class: value === id ? 'on' : '', onclick: () => onPick(id) }, art[id](), l)));
+  }
+
+  function drawInspector(resetScroll) {
+    if (E.view !== 'pages') { drawSettings(false); return; }
+    const box = $('esp-insp'); if (!box) return;
+    const old = box.querySelector('.scroll'); const top = old && !resetScroll ? old.scrollTop : 0;
+    box.textContent = '';
+    U.S.actx = { pages: E.esp.pages, cur: E.page, save, rerender: drawInspector, touch: save };
+    const scroll = h('div', { class: 'scroll' });
+    if (btn()) buttonTab(box, scroll); else pageTab(box, scroll);
+    scroll.scrollTop = top;
+  }
 
   // página selecionada
-  function pageTab(body) {
-    const p = cur(); const o = p.opts || (p.opts = {});
-    const name = h('input', { type: 'text', value: p.name, maxlength: 24 }); name.addEventListener('input', () => { p.name = name.value; save(); drawTopSoon(); });
-    body.append(F('Nome da página', name), h('div', { class: 'mini', style: { marginTop: '-8px', marginBottom: '10px' }, text: TYPES[p.type][0] + ' · ' + TYPES[p.type][1] }));
-    body.append(row('Pasta', 'Fica fora do deslize; abra por um botão "Ir para página"', U.sw(!!p.hidden, (v) => { p.hidden = v; save(); drawTop(); })));
-    body.append(row('Fundo próprio', null, color(p.bg, (c) => { p.bg = c; save(); }, true)));
+  function pageTab(box, body) {
+    const p = cur(); const o = p.opts || (p.opts = {}); const n = E.esp.pages.length;
+    const name = h('input', { class: 'esp-name', type: 'text', value: p.name, maxlength: 24, title: 'Nome da página' }); name.addEventListener('input', () => { p.name = name.value; save(); drawRailSoon(); });
+    const more = h('button', { class: 'esp-ibtn', title: 'Mais opções da página', html: '<svg viewBox="0 0 20 20"><circle cx="4" cy="10" r="1.7"/><circle cx="10" cy="10" r="1.7"/><circle cx="16" cy="10" r="1.7"/></svg>' });
+    more.onclick = () => openMenu(more, [
+      { label: 'Duplicar', glyph: 'copy', run: dupPage },
+      { label: 'Mover para cima', glyph: 'upload', disabled: E.page === 0, run: () => movePage(-1) },
+      { label: 'Mover para baixo', glyph: 'download', disabled: E.page === n - 1, run: () => movePage(1) },
+      '-', { label: 'Excluir página', glyph: 'trash', danger: true, run: delPage }]);
+    box.append(h('div', { class: 'esp-ihead' }, typeBadge(p.type, 'lg'), h('div', { class: 'grow' }, name, h('small', { text: TYPES[p.type][0] + ' · página ' + (E.page + 1) + ' de ' + n })), more), body);
     const set = (k, v, reload) => { o[k] = v; if (reload) saveReload(); else save(); };
+    const tn = TYPES[p.type][2];
     switch (p.type) {
       case 'buttons':
-        body.append(h('div', { class: 'esp-sec', text: 'Grade desta página' }),
-          row('Colunas', '0 = usa a grade geral', num(o.cols || 0, 0, 5, (n) => set('cols', n, true))),
-          row('Linhas', '0 = usa a grade geral', num(o.rows || 0, 0, 4, (n) => set('rows', n, true))),
-          h('div', { class: 'esp-note', text: 'Clique num botão da tela para editar. Botões que abrem outra página trocam na hora, sem passar pelo PC.' }));
+        body.append(sec('p-grid', 'Grade desta página', 'grid', (b) => b.append(
+          row('Colunas', '0 = usa a grade geral (Tema)', num(o.cols || 0, 0, 5, (v) => set('cols', v, true))),
+          row('Linhas', '0 = usa a grade geral (Tema)', num(o.rows || 0, 0, 4, (v) => set('rows', v, true))),
+          h('div', { class: 'mini', text: 'Clique num botão da placa para editar.' }))));
         break;
       case 'apps':
-        body.append(h('div', { class: 'esp-sec', text: 'Programas' }),
-          row('Colunas', null, num(o.cols || 4, 1, 5, (n) => set('cols', n, true))), row('Linhas', null, num(o.rows || 2, 1, 4, (n) => set('rows', n, true))),
-          h('button', { class: 'btn', style: { width: '100%' }, text: '+ Adicionar programa…', onclick: async () => { const r = await inv('pick:app'); if (!r) return; const i = p.buttons.findIndex((b) => !b); if (i < 0) return toast('A página está cheia', true); p.buttons[i] = appButton(r); save(); toast(r.name + ' adicionado'); drawInspector(); } }),
-          h('div', { class: 'mini', text: 'O ícone real do programa vai para a memória da placa. Também dá para arrastar um .exe ou atalho para um espaço vazio.' }));
+        body.append(sec('p-apps', 'Programas', tn, (b) => b.append(
+          row('Colunas', null, num(o.cols || 4, 1, 5, (v) => set('cols', v, true))), row('Linhas', null, num(o.rows || 2, 1, 4, (v) => set('rows', v, true))),
+          h('button', { class: 'btn', style: { width: '100%', marginTop: '6px' }, text: '+ Adicionar programa…', onclick: async () => { const r = await inv('pick:app'); if (!r) return; const i = p.buttons.findIndex((x) => !x); if (i < 0) return toast('A página está cheia', true); p.buttons[i] = appButton(r); save(); toast(r.name + ' adicionado'); drawInspector(); } }),
+          h('div', { class: 'mini', text: 'Ou arraste um .exe ou atalho para um espaço vazio da placa.' }))));
         break;
       case 'clock':
-        body.append(h('div', { class: 'esp-sec', text: 'Relógio' }),
+        body.append(sec('p-clock', 'Relógio', tn, (b) => b.append(
           F('Modelo', seg([['big', 'Grande'], ['minimal', 'Minimal'], ['weather', 'Com clima']], o.template || 'big', (v) => { set('template', v); drawInspector(); })),
           row('24 horas', null, U.sw(o.h24 !== false, (v) => set('h24', v))), row('Segundos', null, U.sw(!!o.seconds, (v) => set('seconds', v))),
-          row('Data', null, U.sw(o.date !== false, (v) => set('date', v))), row('Cor da hora', null, color(o.color, (c) => set('color', c), true)));
+          row('Data', null, U.sw(o.date !== false, (v) => set('date', v))), row('Cor da hora', null, color(o.color, (c) => set('color', c), true)))));
         break;
       case 'weather':
-        body.append(h('div', { class: 'esp-sec', text: 'Clima' }), F('Faixa de baixo', seg([['hourly', 'Próximas horas'], ['daily', 'Próximos dias']], o.mode || 'hourly', (v) => { set('mode', v); drawInspector(); })),
-          h('div', { class: 'mini', text: 'A cidade é a mesma do painel do celular (Botões › página de clima).' }));
+        body.append(sec('p-wx', 'Clima', tn, (b) => b.append(F('Faixa de baixo', seg([['hourly', 'Próximas horas'], ['daily', 'Próximos dias']], o.mode || 'hourly', (v) => { set('mode', v); drawInspector(); })),
+          h('div', { class: 'mini', text: 'A cidade é a mesma do painel do celular.' }))));
         break;
       case 'hardware': {
         const m = o.metrics || (o.metrics = ['cpu', 'gpu', 'ram', 'cpuTemp']);
-        body.append(h('div', { class: 'esp-sec', text: 'Monitor de hardware' }), F('Modelo', seg([['bars', 'Barras'], ['graphs', 'Gráficos'], ['big', 'Números']], o.template || 'bars', (v) => { set('template', v); drawInspector(); })),
-          F('Medidas (' + (o.template === 'graphs' ? 'até 4' : o.template === 'big' ? 'até 3' : 'até 6') + ')', h('div', { class: 'swatches' }, HW.map(([id, l]) => h('button', { class: 'btn sm' + (m.includes(id) ? ' primary' : ''), text: l, onclick: () => { const k = m.indexOf(id); if (k >= 0) { if (m.length > 1) m.splice(k, 1); } else if (m.length < 6) m.push(id); save(); drawInspector(); } })))),
-          row('Uma cor só (destaque)', null, U.sw(!!o.mono, (v) => set('mono', v))));
+        const max = o.template === 'graphs' ? 4 : o.template === 'big' ? 3 : 6;
+        body.append(sec('p-tmpl', 'Modelo', 'layers', (b) => b.append(tmpl(o.template || 'bars', (v) => { set('template', v); drawInspector(); }))),
+          sec('p-hw', 'Medidas', tn, (b) => b.append(
+            h('div', { class: 'chips' }, HW.map(([id, l]) => h('button', { class: 'chip' + (m.includes(id) ? ' on' : ''), text: l, onclick: () => { const k = m.indexOf(id); if (k >= 0) { if (m.length > 1) m.splice(k, 1); } else if (m.length < 6) m.push(id); save(); drawInspector(); } }))),
+            row('Uma cor só (destaque)', null, U.sw(!!o.mono, (v) => set('mono', v)))), { badge: Math.min(m.length, max) + ' de ' + max }));
         break;
       }
       case 'storage': {
         const max = (o.template || 'bars') === 'bars' ? 6 : 4;
         const list = h('div', { class: 'esp-list' }, h('div', { class: 'mini', text: 'Procurando os discos do PC…' }));
-        body.append(h('div', { class: 'esp-sec', text: 'Armazenamento' }),
-          F('Modelo', seg([['bars', 'Barras'], ['graphs', 'Gráficos'], ['big', 'Números']], o.template || 'bars', (v) => { set('template', v); if (v !== 'bars' && o.drives && o.drives.length > 4) o.drives = o.drives.slice(0, 4); drawInspector(); })),
-          F('Unidades (até ' + max + ', na ordem em que aparecem)', list),
-          row('Uma cor só (destaque)', null, U.sw(!!o.mono, (v) => set('mono', v))),
-          h('div', { class: 'mini', text: 'Igual ao Gerenciador de Tarefas: a % é o tempo em que o disco está ocupado lendo ou gravando (fica vermelho acima de 90%), e embaixo vem a velocidade de leitura (L) e de escrita (E). Unidades no mesmo disco físico mostram a mesma atividade. Pendrives e HDs externos aparecem quando estão ligados.' }));
+        body.append(sec('p-tmpl', 'Modelo', 'layers', (b) => b.append(tmpl(o.template || 'bars', (v) => { set('template', v); if (v !== 'bars' && o.drives && o.drives.length > 4) o.drives = o.drives.slice(0, 4); drawInspector(); }))),
+          sec('p-disks', 'Unidades', tn, (b) => b.append(list, row('Uma cor só (destaque)', null, U.sw(!!o.mono, (v) => set('mono', v))),
+            h('div', { class: 'mini', text: 'A % é o tempo em que o disco está ocupado (igual ao Gerenciador de Tarefas); embaixo vem leitura (L) e escrita (E).' })), { badge: 'até ' + max }));
         inv('esp:disks').then((ds) => {
           ds = ds || []; const d = o.drives || (o.drives = []);
           if (!d.length && ds.length) { ds.slice(0, max).forEach((x) => d.push(x.letter)); save(); }
@@ -294,211 +424,247 @@
             const x = ds.find((k) => k.letter === L); const on = d.includes(L);
             const info = x ? X.driveKind(x) + ' · ' + X.size(x.total) : 'desconectada';
             list.append(h('div', { class: 'it' },
-              h('button', { class: 'btn sm' + (on ? ' primary' : ''), style: { minWidth: '150px', textAlign: 'left' }, text: (on ? (d.indexOf(L) + 1) + '. ' : '') + L + ':' + (x && x.label ? ' ' + x.label : ''), onclick: () => {
+              h('button', { class: 'btn sm' + (on ? ' primary' : ''), style: { minWidth: '130px', textAlign: 'left' }, text: (on ? (d.indexOf(L) + 1) + '. ' : '') + L + ':' + (x && x.label ? ' ' + x.label : ''), onclick: () => {
                 const k = d.indexOf(L); if (k >= 0) { if (d.length > 1) d.splice(k, 1); } else if (d.length < max) d.push(L); else return toast('Cabem até ' + max + ' unidades neste modelo', true);
                 save(); drawInspector();
               } }),
-              h('span', { class: 'mini', style: { flex: '1' }, text: info })));
+              h('span', { class: 'mini', style: { flex: '1', marginTop: 0 }, text: info })));
           });
         }).catch((e) => { list.textContent = 'Não deu para listar os discos: ' + ((e && e.message) || e); });
         break;
       }
       case 'mixer':
-        body.append(h('div', { class: 'esp-sec', text: 'Mixer de volume' }), row('Colunas', 'A 1ª é o volume geral', num(o.count || 5, 2, 6, (n) => set('count', n))),
+        body.append(sec('p-mx', 'Mixer de volume', tn, (b) => b.append(row('Colunas', 'A 1ª é o volume geral', num(o.count || 5, 2, 6, (v) => set('count', v))),
           F('Apps fixos (nome do .exe, um por linha)', (() => { const ta = h('textarea', { value: (o.apps || []).join('\n'), placeholder: 'spotify\ndiscord\nchrome' }); ta.addEventListener('input', () => { o.apps = ta.value.split(/\s*\n\s*/).map((x) => x.trim().toLowerCase()).filter(Boolean).slice(0, 6); save(); }); return ta; })()),
-          h('div', { class: 'mini', text: 'Os outros aparecem conforme tocam som. Arraste a barra para mudar o volume; toque no ícone para mutar.' }),
-          E.st && E.st.mixerError ? h('div', { class: 'esp-note warn', text: 'O mixer não conseguiu falar com o áudio do Windows: ' + E.st.mixerError }) : null);
+          h('div', { class: 'mini', text: 'Os outros aparecem conforme tocam som.' }),
+          E.st && E.st.mixerError ? h('div', { class: 'esp-note warn', text: 'O mixer não conseguiu falar com o áudio do Windows: ' + E.st.mixerError }) : null)));
         break;
       case 'net': {
-        const run = h('button', { class: 'btn sm primary', text: 'Testar agora', onclick: async () => {
+        const run = h('button', { class: 'btn sm primary', style: { width: '100%', marginTop: '4px' }, text: 'Testar agora', onclick: async () => {
           run.disabled = true; run.textContent = 'Testando… (uns 20 s)';
           const r = await inv('esp:cmd', { n: 'net:test' }); run.disabled = false; run.textContent = 'Testar agora';
           if (r && r.ok && r.result) { const f = (v) => X.speedN(v, o.unit !== 'bytes').join(' '); toast('Download ' + f(r.result.down) + ' · Upload ' + f(r.result.up) + ' · Ping ' + r.result.ping + ' ms'); } else if (r && r.error) toast(r.error, true);
         } });
-        body.append(h('div', { class: 'esp-sec', text: 'Teste de velocidade' }),
-          F('Unidade', seg([['bits', 'Mb/s (megabits)'], ['bytes', 'MB/s (megabytes)']], o.unit || 'bits', (v) => { set('unit', v); drawInspector(); })),
+        body.append(sec('p-net', 'Teste de velocidade', tn, (b) => b.append(
+          F('Unidade', seg([['bits', 'Mb/s'], ['bytes', 'MB/s']], o.unit || 'bits', (v) => { set('unit', v); drawInspector(); })),
           F('Testar sozinho', seg([[0, 'Só ao tocar'], [30, '30 min'], [60, '1 h'], [180, '3 h']], o.auto || 0, (v) => { set('auto', v); drawInspector(); })),
           run,
-          h('div', { class: 'mini', text: 'Igual ao fast.com/Speedtest: baixa e envia dados de teste por uns 10 s cada (servidores da Cloudflare) e mostra o máximo que sua internet entrega. Na placa, toque em "Testar velocidade"; tocar de novo cancela. Cada teste gasta algumas centenas de MB da internet, por isso o automático vem desligado e só roda com a placa conectada. A Cloudflare limita muitos testes seguidos: se aparecer "Servidor limitou", espere até o horário indicado.' }));
+          h('div', { class: 'mini', text: 'Cada teste gasta algumas centenas de MB (servidores da Cloudflare). Se aparecer "Servidor limitou", espere o horário indicado.' }))));
         break;
       }
-      case 'media': body.append(h('div', { class: 'esp-note', text: 'Mostra o que toca no Windows (YouTube, Spotify, players). A capa vai pela conexão em tempo real.' })); break;
-      case 'discord': body.append(h('div', { class: 'esp-note', text: 'Usa a mesma conexão do Discord configurada em Ajustes › Discord.' })); break;
+      case 'media': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Mostra o que toca no Windows (YouTube, Spotify, players).' })); break;
+      case 'discord': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Usa a conexão do Discord de Ajustes › Discord.' })); break;
       default:
     }
+    body.append(sec('p-page', 'Página', 'sliders', (b) => b.append(
+      row('Pasta', 'Fica fora do deslize; abre por um botão "Ir para página"', U.sw(!!p.hidden, (v) => { p.hidden = v; save(); drawRail(); })),
+      row('Fundo próprio', null, color(p.bg, (c) => { p.bg = c; save(); }, true)))));
   }
-  let topT = 0; function drawTopSoon() { clearTimeout(topT); topT = setTimeout(drawTop, 400); }
 
   // botão selecionado
-  function buttonTab(body) {
+  function tilePreview(b) {
+    const t = h('div', { class: 'esp-tile', style: { background: 'linear-gradient(180deg,' + b.color + ',' + b.color + 'cc)' } });
+    if (b.icon.type === 'glyph') t.append(h('span', { class: 'ic', html: G(b.icon.value) }));
+    else if (b.icon.type === 'emoji') t.append(h('span', { class: 'em', text: b.icon.value }));
+    else t.append(h('img', { src: b.icon.value }));
+    if (b.showLabel !== false) t.append(h('small', { text: b.label }));
+    return t;
+  }
+  function buttonTab(box, body) {
     const p = cur(); const b = btn(); b.style = b.style || { tile: 'auto' };
-    body.append(h('div', { class: 'inline', style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' } },
-      h('b', { style: { flex: 1 }, text: 'Botão ' + (E.sel + 1) }),
-      h('button', { class: 'btn sm', text: 'Página', title: 'Voltar às opções da página', onclick: () => { E.sel = -1; drawInspector(); overlay(); } }),
-      h('button', { class: 'btn sm danger', text: 'Remover', onclick: () => { p.buttons[E.sel] = null; E.sel = -1; save(); drawInspector(); overlay(); } })));
-    const name = h('input', { type: 'text', value: b.label, maxlength: 40, placeholder: 'Nome do botão' }); name.addEventListener('input', () => { b.label = name.value; save(); });
-    body.append(F('Nome', h('div', { class: 'inline' }, name, U.sw(b.showLabel !== false, (v) => { b.showLabel = v; save(); }))));
-    // ícone
-    const tabs = seg([['glyph', 'Símbolos'], ['emoji', 'Emoji'], ['image', 'Imagem']], E.iconTab, (id) => { E.iconTab = id; drawInspector(); });
-    const ib = h('div', { style: { marginTop: '8px' } });
-    if (E.iconTab === 'glyph') ib.append(h('div', { class: 'glyph-grid' }, XD.GLYPH_LIST.map((g) => h('button', { class: 'gchip' + (b.icon.type === 'glyph' && b.icon.value === g ? ' on' : ''), title: XD.GLYPHS[g].l, html: XD.glyphSvg(g), onclick: () => { b.icon = { type: 'glyph', value: g }; save(); drawInspector(); } }))));
-    else if (E.iconTab === 'emoji') { const em = h('input', { type: 'text', value: b.icon.type === 'emoji' ? b.icon.value : '', placeholder: 'Digite ou cole um emoji', maxlength: 8 }); em.addEventListener('input', () => { if (em.value) { b.icon = { type: 'emoji', value: em.value }; save(); } }); ib.append(em, h('div', { class: 'emoji-grid' }, U.EMOJIS.map((e) => h('button', { text: e, onclick: () => { b.icon = { type: 'emoji', value: e }; em.value = e; save(); } })))); }
-    else {
-      const bar = h('div', { class: 'inline', style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } }, b.icon.type === 'image' ? h('img', { class: 'imgprev', src: b.icon.value }) : null,
-        h('button', { class: 'btn sm', text: 'Escolher imagem…', onclick: async () => { const d = await U.pickImage(); if (d) { b.icon = { type: 'image', value: d }; save(); drawInspector(); } } }));
-      if (b.action.type === 'app' && b.action.path) bar.append(h('button', { class: 'btn sm', text: 'Ícone do programa', onclick: async () => { const r = await inv('app:describe', b.action.path); if (r && r.icon) { b.icon = { type: 'image', value: r.icon }; save(); drawInspector(); } else toast('Não consegui extrair o ícone', true); } }));
-      if (b.action.type === 'url' && b.action.url) bar.append(h('button', { class: 'btn sm', text: 'Ícone do site', onclick: async () => { const d = await inv('icon:favicon', b.action.url); if (d) { b.icon = { type: 'image', value: d }; save(); drawInspector(); } else toast('Site sem ícone (ou sem internet)', true); } }));
-      ib.append(bar);
-    }
-    body.append(F('Ícone', tabs, ib));
-    body.append(F('Cor do botão', U.swatches(b.color, (c) => { b.color = c; save(); drawInspector(); })));
-    // visual do botão
-    body.append(h('div', { class: 'esp-sec', text: 'Visual deste botão' }),
-      row('Estilo', null, sel([['auto', 'Do tema'], ['solid', 'Sólido'], ['gradient', 'Degradê'], ['outline', 'Contorno']], b.style.tile || 'auto', (v) => { b.style.tile = v; save(); })),
-      row('Tamanho do ícone', null, sel([['', 'Do tema'], ['sm', 'Pequeno'], ['md', 'Médio'], ['lg', 'Grande']], b.style.iconSize || '', (v) => { b.style.iconSize = v; save(); })),
-      row('Tamanho do nome', null, sel([['', 'Do tema'], ['sm', 'Pequeno'], ['md', 'Médio'], ['lg', 'Grande']], b.style.labelSize || '', (v) => { b.style.labelSize = v; save(); })),
-      row('Cor do texto', null, color(b.style.textColor, (c) => { b.style.textColor = c; save(); }, true)),
-      row('Cor do símbolo', null, color(b.style.iconColor, (c) => { b.style.iconColor = c; save(); }, true)));
+    const name = h('input', { class: 'esp-name', type: 'text', value: b.label, maxlength: 40, placeholder: 'Nome do botão' });
+    const prev = tilePreview(b);
+    name.addEventListener('input', () => { b.label = name.value; save(); const s = prev.querySelector('small'); if (s) s.textContent = b.label; });
+    const back = () => { E.sel = -1; drawInspector(true); overlay(); };
+    box.append(h('div', { class: 'esp-ihead' }, prev,
+      h('div', { class: 'grow' }, name, h('small', {}, 'Botão ' + (E.sel + 1) + ' · ', h('a', { class: 'lnk', text: p.name, title: 'Voltar às opções da página', onclick: back }))),
+      h('button', { class: 'esp-ibtn', title: 'Fechar (voltar à página)', html: '<svg viewBox="0 0 20 20"><path d="M6 6l8 8M14 6l-8 8"/></svg>', onclick: back })), body);
     // ação
-    body.append(h('div', { class: 'esp-sec', text: 'Ação' }));
-    const s = sel(U.ACTIONS, b.action.type, (t) => { U.initAction(b.action, t); save(); drawInspector(); });
-    body.append(F('Ao tocar', s)); U.actionFields(b).forEach((f) => body.append(f));
-    if (b.action.type !== 'none' && b.action.type !== 'page') {
-      body.append(row('Pedir confirmação na tela', 'Bom para desligar/reiniciar', U.sw(!!b.confirm, (v) => { b.confirm = v; save(); })));
-      body.append(row('Alternar (liga/desliga)', 'Muda de cor a cada toque', U.sw(!!b.toggle, (v) => { b.toggle = v; save(); drawInspector(); })));
-    }
-    if (b.action.type !== 'none') {
-      b.action2 = b.action2 || { type: 'none' };
-      body.append(F('Ao segurar (toque longo)', sel([['none', 'Nenhuma']].concat(U.SIMPLE.filter(([id]) => id !== 'none')), b.action2.type, (t) => { U.initAction(b.action2, t); save(); drawInspector(); })));
-      if (b.action2.type !== 'none') U.actionFields(b, b.action2).forEach((f) => body.append(f));
-    }
+    const actName = (U.ACTIONS.find(([id]) => id === b.action.type) || [0, ''])[1];
+    body.append(sec('b-act', 'Ação', 'bolt', (x) => {
+      x.append(F('Ao tocar', sel(U.ACTIONS, b.action.type, (t) => { U.initAction(b.action, t); save(); drawInspector(); })));
+      U.actionFields(b).forEach((f) => x.append(f));
+      if (b.action.type !== 'none' && b.action.type !== 'page') {
+        x.append(row('Pedir confirmação', 'Bom para desligar/reiniciar', U.sw(!!b.confirm, (v) => { b.confirm = v; save(); })),
+          row('Liga/desliga', 'Muda de cor a cada toque', U.sw(!!b.toggle, (v) => { b.toggle = v; save(); drawInspector(); })));
+      }
+      if (b.action.type !== 'none') {
+        b.action2 = b.action2 || { type: 'none' };
+        x.append(F('Ao segurar (toque longo)', sel([['none', 'Nenhuma']].concat(U.SIMPLE.filter(([id]) => id !== 'none')), b.action2.type, (t) => { U.initAction(b.action2, t); save(); drawInspector(); })));
+        if (b.action2.type !== 'none') U.actionFields(b, b.action2).forEach((f) => x.append(f));
+      }
+    }, { sum: actName }));
+    // ícone e cor
+    body.append(sec('b-icon', 'Ícone e cor', 'star', (x) => {
+      x.append(row('Mostrar o nome', null, U.sw(b.showLabel !== false, (v) => { b.showLabel = v; save(); drawInspector(); })));
+      const tabs = seg([['glyph', 'Símbolos'], ['emoji', 'Emoji'], ['image', 'Imagem']], E.iconTab, (id) => { E.iconTab = id; drawInspector(); });
+      const ib = h('div', { style: { marginTop: '8px' } });
+      if (E.iconTab === 'glyph') ib.append(h('div', { class: 'glyph-grid' }, XD.GLYPH_LIST.map((g) => h('button', { class: 'gchip' + (b.icon.type === 'glyph' && b.icon.value === g ? ' on' : ''), title: XD.GLYPHS[g].l, html: G(g), onclick: () => { b.icon = { type: 'glyph', value: g }; save(); drawInspector(); } }))));
+      else if (E.iconTab === 'emoji') { const em = h('input', { type: 'text', value: b.icon.type === 'emoji' ? b.icon.value : '', placeholder: 'Digite ou cole um emoji', maxlength: 8 }); em.addEventListener('input', () => { if (em.value) { b.icon = { type: 'emoji', value: em.value }; save(); } }); ib.append(em, h('div', { class: 'emoji-grid' }, U.EMOJIS.map((e) => h('button', { text: e, onclick: () => { b.icon = { type: 'emoji', value: e }; em.value = e; save(); drawInspector(); } })))); }
+      else {
+        const bar = h('div', { class: 'inline', style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } }, b.icon.type === 'image' ? h('img', { class: 'imgprev', src: b.icon.value }) : null,
+          h('button', { class: 'btn sm', text: 'Escolher imagem…', onclick: async () => { const d = await U.pickImage(); if (d) { b.icon = { type: 'image', value: d }; save(); drawInspector(); } } }));
+        if (b.action.type === 'app' && b.action.path) bar.append(h('button', { class: 'btn sm', text: 'Ícone do programa', onclick: async () => { const r = await inv('app:describe', b.action.path); if (r && r.icon) { b.icon = { type: 'image', value: r.icon }; save(); drawInspector(); } else toast('Não consegui extrair o ícone', true); } }));
+        if (b.action.type === 'url' && b.action.url) bar.append(h('button', { class: 'btn sm', text: 'Ícone do site', onclick: async () => { const d = await inv('icon:favicon', b.action.url); if (d) { b.icon = { type: 'image', value: d }; save(); drawInspector(); } else toast('Site sem ícone (ou sem internet)', true); } }));
+        ib.append(bar);
+      }
+      x.append(tabs, ib, F('Cor do botão', U.swatches(b.color, (c) => { b.color = c; save(); drawInspector(); })));
+    }));
     // estado vindo do PC
-    body.append(h('div', { class: 'esp-sec', text: 'Botão com estado' }),
-      F('Muda conforme o PC', sel(STATES, b.stateFrom || '', (v) => { b.stateFrom = v; save(); drawInspector(); })));
-    if (b.stateFrom || b.toggle) {
-      const l2 = h('input', { type: 'text', value: b.label2 || '', placeholder: 'Nome quando ativo (ex.: Mutado)' }); l2.addEventListener('input', () => { b.label2 = l2.value; save(); });
-      body.append(F('Quando ativo', l2, U.swatches(b.color2 || '#30D158', (c) => { b.color2 = c; save(); drawInspector(); })),
-        F('Símbolo quando ativo', sel([['', 'O mesmo']].concat(XD.GLYPH_LIST.map((g) => [g, XD.GLYPHS[g].l])), b.icon2 || '', (v) => { b.icon2 = v; save(); })));
-    }
-    if (b.action.type !== 'none' && b.action.type !== 'page') body.append(h('button', { class: 'btn', style: { width: '100%', marginTop: '6px' }, text: 'Testar agora no PC', onclick: async () => { const r = await inv('action:test', b.action); toast(r.ok ? 'Executado ✓' : r.error, !r.ok); } }));
-    if (b.protect) body.append(h('div', { class: 'esp-note warn', text: 'Este botão pede PIN no celular. Na placa ele não funciona (não há teclado).' }));
+    const stName = b.stateFrom ? (STATES.find(([id]) => id === b.stateFrom) || [0, ''])[1] : (b.toggle ? 'Liga/desliga' : 'Nenhum');
+    body.append(sec('b-state', 'Estado', 'refresh', (x) => {
+      x.append(F('Muda conforme o PC', sel(STATES, b.stateFrom || '', (v) => { b.stateFrom = v; save(); drawInspector(); })));
+      if (b.stateFrom || b.toggle) {
+        const l2 = h('input', { type: 'text', value: b.label2 || '', placeholder: 'Nome quando ativo (ex.: Mutado)' }); l2.addEventListener('input', () => { b.label2 = l2.value; save(); });
+        x.append(F('Quando ativo', l2, U.swatches(b.color2 || '#30D158', (c) => { b.color2 = c; save(); drawInspector(); })),
+          F('Símbolo quando ativo', sel([['', 'O mesmo']].concat(XD.GLYPH_LIST.map((g) => [g, XD.GLYPHS[g].l])), b.icon2 || '', (v) => { b.icon2 = v; save(); })));
+      }
+    }, { closed: true, sum: stName }));
+    // visual do botão
+    const st = b.style; const custom = (st.tile && st.tile !== 'auto') || st.iconSize || st.labelSize || st.textColor || st.iconColor;
+    body.append(sec('b-style', 'Estilo avançado', 'pen', (x) => x.append(
+      row('Estilo', null, sel([['auto', 'Do tema'], ['solid', 'Sólido'], ['gradient', 'Degradê'], ['outline', 'Contorno']], st.tile || 'auto', (v) => { st.tile = v; save(); })),
+      row('Tamanho do ícone', null, sel([['', 'Do tema'], ['sm', 'Pequeno'], ['md', 'Médio'], ['lg', 'Grande']], st.iconSize || '', (v) => { st.iconSize = v; save(); })),
+      row('Tamanho do nome', null, sel([['', 'Do tema'], ['sm', 'Pequeno'], ['md', 'Médio'], ['lg', 'Grande']], st.labelSize || '', (v) => { st.labelSize = v; save(); })),
+      row('Cor do texto', null, color(st.textColor, (c) => { st.textColor = c; save(); }, true)),
+      row('Cor do símbolo', null, color(st.iconColor, (c) => { st.iconColor = c; save(); }, true))), { closed: true, sum: custom ? 'Personalizado' : 'Do tema' }));
+    if (b.protect) body.append(h('div', { class: 'esp-note warn', style: { margin: '12px 14px 0' }, text: 'Este botão pede PIN no celular. Na placa ele não funciona (não há teclado).' }));
+    const canTest = b.action.type !== 'none' && b.action.type !== 'page';
+    box.append(h('div', { class: 'esp-foot' },
+      h('button', { class: 'btn', disabled: !canTest, onclick: async () => { const r = await inv('action:test', b.action); toast(r.ok ? 'Executado ✓' : r.error, !r.ok); } }, h('span', { html: G('play') }), 'Testar no PC'),
+      h('button', { class: 'btn danger', onclick: () => { p.buttons[E.sel] = null; E.sel = -1; save(); drawInspector(true); overlay(); } }, h('span', { html: G('trash') }), 'Remover')));
+  }
+
+  // ---------- abas de configuração (tela inteira, em cartões) ----------
+  function card(title, glyph, colorHex, ...kids) { return h('section', { class: 'esp-card' }, h('h3', {}, badge(glyph, colorHex), title), ...kids); }
+  function drawSettings(refresh) {
+    const box = $('esp-set'); if (!box) return;
+    if (E.view === 'conn') { drawConnTab(box, refresh); return; }
+    if (refresh) return;
+    const top = box.scrollTop; box.textContent = '';
+    ({ look: lookTab, board: boardTab, more: moreTab })[E.view](box);
+    box.scrollTop = top;
   }
 
   // visual geral
-  function lookTab(body) {
+  function lookTab(box) {
     const e = E.esp; const st = e.style; const ss = e.status;
-    body.append(h('div', { class: 'esp-sec', text: 'Tema' }), h('div', { class: 'esp-themes' }, Object.keys(SPEC.THEMES).map((k) => {
+    box.append(card('Tema', 'eye', '#BF5AF2', h('div', { class: 'esp-themes' }, Object.keys(SPEC.THEMES).map((k) => {
       const t = SPEC.THEMES[k];
-      return h('button', { class: 'esp-theme' + (e.theme === k ? ' on' : ''), onclick: () => { e.theme = k; save(); drawInspector(); } },
+      return h('button', { class: 'esp-theme' + (e.theme === k ? ' on' : ''), onclick: () => { e.theme = k; save(); drawSettings(); } },
         h('div', { class: 'pv', style: { background: t.bg } }, [t.accent, t.ok, t.warn].map((c) => h('i', { style: { background: t.tile === 'outline' ? 'transparent' : c, boxShadow: t.tile === 'outline' ? 'inset 0 0 0 1.5px ' + c : 'none' } }))), t.name);
-    })));
-    body.append(h('div', { class: 'esp-sec', text: 'Ajustes finos' }),
+    }))));
+    box.append(card('Cores e botões', 'pen', '#FF375F',
       row('Cor de destaque', null, color(st.accent, (c) => { st.accent = c; save(); }, true)),
       row('Fundo', null, color(st.bg, (c) => { st.bg = c; st.bg2 = c; save(); }, true)),
       row('Texto', null, color(st.text, (c) => { st.text = c; save(); }, true)),
       row('Estilo dos botões', null, sel([['auto', 'Do tema'], ['solid', 'Sólido'], ['gradient', 'Degradê'], ['outline', 'Contorno']], st.tile, (v) => { st.tile = v; save(); })),
-      row('Cantos', st.radius < 0 ? 'Do tema' : st.radius + ' px', range(st.radius < 0 ? SPEC.THEMES[e.theme].radius : st.radius, 0, 24, (n) => { st.radius = n; save(); })),
-      h('div', { style: { textAlign: 'right', marginTop: '-4px', marginBottom: '6px' } }, h('button', { class: 'btn sm', text: 'Cantos do tema', onclick: () => { st.radius = -1; save(); drawInspector(); } })),
-      row('Tamanho dos ícones', null, seg([['sm', 'P'], ['md', 'M'], ['lg', 'G']], st.iconSize, (v) => { st.iconSize = v; save(); drawInspector(); })),
-      row('Tamanho dos nomes', null, seg([['sm', 'P'], ['md', 'M'], ['lg', 'G']], st.labelSize, (v) => { st.labelSize = v; save(); drawInspector(); })),
-      row('Mostrar nomes', null, U.sw(st.labels !== false, (v) => { st.labels = v; save(); })),
-      row('Pontinhos das páginas', null, U.sw(st.dots !== false, (v) => { st.dots = v; save(); overlaySoon(); })));
-    body.append(h('div', { class: 'esp-sec', text: 'Grade geral' }),
-      row('Colunas', null, num(e.grid.cols, 1, 5, (n) => { e.grid.cols = n; saveReload(); })),
-      row('Linhas', null, num(e.grid.rows, 1, 4, (n) => { e.grid.rows = n; saveReload(); })));
-    body.append(h('div', { class: 'esp-sec', text: 'Barra de status (topo)' }),
-      row('Mostrar', null, U.sw(ss.on !== false, (v) => { ss.on = v; save(); overlaySoon(); })),
+      row('Cantos', st.radius < 0 ? 'Do tema' : null, h('span', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, range(st.radius < 0 ? SPEC.THEMES[e.theme].radius : st.radius, 0, 24, (n) => { st.radius = n; save(); }, ' px'), st.radius >= 0 ? h('button', { class: 'btn sm', text: 'Do tema', onclick: () => { st.radius = -1; save(); drawSettings(); } }) : null)),
+      row('Tamanho dos ícones', null, seg([['sm', 'P'], ['md', 'M'], ['lg', 'G']], st.iconSize, (v) => { st.iconSize = v; save(); drawSettings(); })),
+      row('Tamanho dos nomes', null, seg([['sm', 'P'], ['md', 'M'], ['lg', 'G']], st.labelSize, (v) => { st.labelSize = v; save(); drawSettings(); })),
+      row('Mostrar nomes', null, U.sw(st.labels !== false, (v) => { st.labels = v; save(); }))));
+    box.append(card('Grade e páginas', 'grid', '#0A84FF',
+      row('Colunas', 'Grade geral das páginas de botões', num(e.grid.cols, 1, 5, (n) => { e.grid.cols = n; saveReload(); })),
+      row('Linhas', null, num(e.grid.rows, 1, 4, (n) => { e.grid.rows = n; saveReload(); })),
+      row('Pontinhos das páginas', null, U.sw(st.dots !== false, (v) => { st.dots = v; save(); })),
+      F('Transição', seg([['slide', 'Deslizar'], ['fade', 'Esmaecer'], ['none', 'Nenhuma']], e.transition, (v) => { e.transition = v; save(); drawSettings(); }))));
+    box.append(card('Barra de status (topo)', 'layers', '#8E8E93',
+      row('Mostrar', null, U.sw(ss.on !== false, (v) => { ss.on = v; save(); })),
       row('Esquerda', null, sel(STATUS_ITEMS, ss.left, (v) => { ss.left = v; save(); })),
       row('Centro', null, sel(STATUS_ITEMS, ss.center, (v) => { ss.center = v; save(); })),
-      row('Direita', null, sel(STATUS_ITEMS, ss.right, (v) => { ss.right = v; save(); })));
-    body.append(h('div', { class: 'esp-sec', text: 'Troca de página' }), F('Transição', seg([['slide', 'Deslizar'], ['fade', 'Esmaecer'], ['none', 'Nenhuma']], e.transition, (v) => { e.transition = v; save(); drawInspector(); })));
+      row('Direita', null, sel(STATUS_ITEMS, ss.right, (v) => { ss.right = v; save(); }))));
   }
-  let ovT = 0; function overlaySoon() { clearTimeout(ovT); ovT = setTimeout(overlay, 200); }
 
   // ajustes da placa
-  function boardTab(body) {
-    const b = E.esp.board; const n = b.night; const sv = E.esp.saver;
-    body.append(h('div', { class: 'esp-sec', text: 'Tela' }),
-      row('Brilho', b.brightness + '%', range(b.brightness, 5, 100, (v) => { b.brightness = v; save(); })),
+  function boardTab(box) {
+    const b = E.esp.board; const n = b.night; const sv = E.esp.saver; const on = E.st && E.st.link.status === 'connected';
+    box.append(card('Tela', 'bulb', '#FFD60A',
+      row('Brilho', null, range(b.brightness, 5, 100, (v) => { b.brightness = v; save(); })),
       row('Brilho automático', 'Usa o sensor de luz (LDR) da placa', U.sw(b.ldr, (v) => { b.ldr = v; save(); })),
-      row('Girar 180°', 'Se a placa ficar de ponta-cabeça no suporte', U.sw(!!b.rotate, (v) => { b.rotate = v; save(); })));
-    body.append(h('div', { class: 'esp-sec', text: 'Modo noturno' }),
-      row('Escurecer à noite', null, U.sw(n.on, (v) => { n.on = v; save(); drawInspector(); })));
-    if (n.on) body.append(row('Das', null, num(n.from, 0, 23, (v) => { n.from = v; save(); })), row('Até', null, num(n.to, 0, 23, (v) => { n.to = v; save(); })), row('Brilho à noite', n.level + '%', range(n.level, 1, 100, (v) => { n.level = v; save(); })));
-    body.append(h('div', { class: 'esp-sec', text: 'Tela de descanso' }),
-      row('Ligar', null, U.sw(sv.on, (v) => { sv.on = v; save(); drawInspector(); })));
-    if (sv.on) body.append(row('Depois de (min)', null, num(sv.after, 1, 240, (v) => { sv.after = v; save(); })), F('Modo', seg([['clock', 'Relógio flutuante'], ['dim', 'Escuro'], ['off', 'Tela apagada']], sv.mode, (v) => { sv.mode = v; save(); drawInspector(); })));
-    body.append(h('div', { class: 'esp-sec', text: 'Extras da placa' }),
-      row('LED RGB de status', 'Verde = conectada, azul = Wi‑Fi, vermelho = sem PC', U.sw(b.led, (v) => { b.led = v; save(); })),
-      row('Clique ao tocar', 'Pelo alto-falante da placa', U.sw(b.click, (v) => { b.click = v; save(); drawInspector(); })));
-    if (b.click) body.append(row('Volume do clique', b.volume + '%', range(b.volume, 0, 100, (v) => { b.volume = v; save(); })));
-    body.append(h('div', { class: 'esp-sec', text: 'Sem o PC' }),
-      row('Modo offline', 'PC desligado: relógio (internet) e clima direto pelo Wi‑Fi da placa', U.sw(E.esp.offline.on, (v) => { E.esp.offline.on = v; save(); })));
+      row('Girar 180°', 'Se a placa ficar de ponta-cabeça', U.sw(!!b.rotate, (v) => { b.rotate = v; save(); }))));
+    box.append(card('Modo noturno', 'moon', '#5E5CE6',
+      row('Escurecer à noite', null, U.sw(n.on, (v) => { n.on = v; save(); drawSettings(); })),
+      n.on ? [row('Das (hora)', null, num(n.from, 0, 23, (v) => { n.from = v; save(); })), row('Até (hora)', null, num(n.to, 0, 23, (v) => { n.to = v; save(); })), row('Brilho à noite', null, range(n.level, 1, 100, (v) => { n.level = v; save(); }))] : null));
+    box.append(card('Tela de descanso', 'clock', '#22D3EE',
+      row('Ligar', null, U.sw(sv.on, (v) => { sv.on = v; save(); drawSettings(); })),
+      sv.on ? [row('Depois de (min)', null, num(sv.after, 1, 240, (v) => { sv.after = v; save(); })), F('Modo', seg([['clock', 'Relógio flutuante'], ['dim', 'Escuro'], ['off', 'Apagada']], sv.mode, (v) => { sv.mode = v; save(); drawSettings(); }))] : null));
+    box.append(card('Som e LED', 'volup', '#FF9F0A',
+      row('Clique ao tocar', 'Pelo alto-falante da placa', U.sw(b.click, (v) => { b.click = v; save(); drawSettings(); })),
+      b.click ? row('Volume do clique', null, range(b.volume, 0, 100, (v) => { b.volume = v; save(); })) : null,
+      row('LED RGB de status', 'Verde conectada · azul Wi‑Fi · vermelho sem PC', U.sw(b.led, (v) => { b.led = v; save(); }))));
+    box.append(card('Sem o PC', 'wifi', '#30D158',
+      row('Modo offline', 'PC desligado: relógio e clima direto pelo Wi‑Fi da placa', U.sw(E.esp.offline.on, (v) => { E.esp.offline.on = v; save(); }))));
+    box.append(card('Manutenção', 'refresh', '#8E8E93',
+      h('div', { class: 'esp-btns' },
+        h('button', { class: 'btn sm', text: 'Calibrar toque', disabled: !on, onclick: () => { inv('esp:calibrate'); toast('Toque nos alvos que aparecem na placa'); } }),
+        h('button', { class: 'btn sm', text: 'Reiniciar placa', disabled: !on, onclick: () => inv('esp:reboot') }),
+        h('button', { class: 'btn sm', text: 'Reenviar tudo', disabled: !on, onclick: async () => { const r = await inv('esp:resync'); toast(r.ok ? 'Reenviado ✓' : r.error, !r.ok); } })),
+      on ? null : h('div', { class: 'mini', text: 'Disponível com a placa conectada.' })));
   }
 
   // gestos e perfis por app
-  function moreTab(body) {
+  function moreTab(box) {
     const e = E.esp;
-    body.append(h('div', { class: 'esp-sec', text: 'Gestos na tela' }), h('div', { class: 'mini', style: { marginTop: '-4px', marginBottom: '8px' }, text: 'Deslizar para o lado sempre troca de página.' }));
+    const gc = card('Gestos na tela', 'bolt', '#FF9F0A', h('div', { class: 'mini', style: { marginTop: '-4px', marginBottom: '10px' }, text: 'Deslizar para o lado sempre troca de página.' }));
     GESTURES.forEach(([g, label]) => {
       const a = e.gestures[g] || (e.gestures[g] = { type: 'none' });
-      body.append(F(label, sel(U.ACTIONS, a.type, (t) => { U.initAction(a, t); save(); drawInspector(); })));
-      U.actionFields({ label: '', action: a }, a).forEach((f) => body.append(f));
+      gc.append(F(label, sel(U.ACTIONS, a.type, (t) => { U.initAction(a, t); save(); drawSettings(); })));
+      U.actionFields({ label: '', action: a }, a).forEach((f) => gc.append(f));
     });
-    body.append(h('div', { class: 'esp-sec', text: 'Perfil por app em foco' }), h('div', { class: 'mini', style: { marginTop: '-4px', marginBottom: '8px' }, text: 'Abriu o programa no PC, a placa vai sozinha para a página escolhida.' }));
     const list = h('div', { class: 'esp-list' });
     e.profiles.forEach((pr, i) => {
       const exe = h('input', { type: 'text', value: pr.exe, placeholder: 'photoshop.exe' }); exe.addEventListener('input', () => { pr.exe = exe.value.trim().toLowerCase(); save(); });
-      list.append(h('div', { class: 'it' }, exe, sel(e.pages.map((p) => [p.id, p.name]), pr.page, (v) => { pr.page = v; save(); }), h('button', { class: 'btn sm danger', text: '✕', onclick: () => { e.profiles.splice(i, 1); save(); drawInspector(); } })));
+      list.append(h('div', { class: 'it' }, exe, sel(e.pages.map((p) => [p.id, p.name]), pr.page, (v) => { pr.page = v; save(); }), h('button', { class: 'btn sm danger', text: '✕', title: 'Remover', onclick: () => { e.profiles.splice(i, 1); save(); drawSettings(); } })));
     });
-    body.append(list, h('div', { class: 'inline', style: { display: 'flex', gap: '6px' } },
-      h('button', { class: 'btn sm', text: '+ Escolher programa…', onclick: async () => { const r = await inv('pick:app'); if (!r) return; const exe = String(r.target || r.path).split(/[\\/]/).pop().toLowerCase(); e.profiles.push({ exe, page: cur().id }); save(); drawInspector(); } }),
-      h('button', { class: 'btn sm', text: '+ Digitar', onclick: () => { e.profiles.push({ exe: '', page: cur().id }); drawInspector(); } })),
-      row('Voltar ao sair do app', null, U.sw(e.profileBack, (v) => { e.profileBack = v; save(); })));
+    if (!e.profiles.length) list.append(h('div', { class: 'mini', style: { marginBottom: '8px' }, text: 'Nenhum perfil ainda.' }));
+    box.append(gc, card('Perfil por app em foco', 'monitor', '#0A84FF',
+      h('div', { class: 'mini', style: { marginTop: '-4px', marginBottom: '10px' }, text: 'Abriu o programa no PC, a placa vai sozinha para a página escolhida.' }),
+      list, h('div', { class: 'esp-btns' },
+        h('button', { class: 'btn sm', text: '+ Escolher programa…', onclick: async () => { const r = await inv('pick:app'); if (!r) return; const exe = String(r.target || r.path).split(/[\\/]/).pop().toLowerCase(); e.profiles.push({ exe, page: cur().id }); save(); drawSettings(); } }),
+        h('button', { class: 'btn sm', text: '+ Digitar', onclick: () => { e.profiles.push({ exe: '', page: cur().id }); drawSettings(); } })),
+      row('Voltar ao sair do app', null, U.sw(e.profileBack, (v) => { e.profileBack = v; save(); }))));
   }
 
   // conexão, firmware e Wi-Fi
   let ssidDraft = null; let passDraft = '';
-  async function drawConnTab(refresh) {
-    const body = $('esp-tab'); if (!body || E.tab !== 'conn') return;
-    if (refresh && body.contains(document.activeElement)) return;     // não atrapalha quem está digitando
+  async function drawConnTab(box, refresh) {
+    if (refresh && box.contains(document.activeElement)) return;     // não atrapalha quem está digitando
     if (!refresh) { try { E.ports = await inv('esp:ports'); } catch (_) { E.ports = []; } }
-    body.textContent = '';
+    if (E.view !== 'conn' || !box.isConnected) return;
+    const top = box.scrollTop; box.textContent = '';
     const e = E.esp; const st = E.st || { link: { logs: [] }, flasher: { state: {} } }; const L = st.link; const fl = st.flasher;
-    body.append(row('Usar a placa', null, U.sw(e.enabled, (v) => { e.enabled = v; save(); })),
+    box.append(card('Conexão', 'link', '#30D158',
+      row('Usar a placa', null, U.sw(e.enabled, (v) => { e.enabled = v; save(); })),
       row('Conexão', null, sel([['auto', 'Cabo e Wi‑Fi'], ['serial', 'Só cabo USB'], ['wifi', 'Só Wi‑Fi']], e.transport, (v) => { e.transport = v; save(); })),
-      row('Porta', null, sel([['', 'Automática']].concat(E.ports.map((p) => [p.path, p.path + (p.esp ? ' · ESP32' : '') + (p.manufacturer ? ' (' + p.manufacturer + ')' : '')])), e.port, (v) => { e.port = v; save(); })));
-    if (!E.ports.some((p) => p.esp)) body.append(h('div', { class: 'esp-note', text: 'Nenhuma placa no USB agora. Se a COM não aparecer ao conectar a CYD, instale o driver CH340 da WCH.' }));
-    body.append(h('div', { class: 'inline', style: { display: 'flex', gap: '6px', flexWrap: 'wrap', margin: '6px 0 4px' } },
-      h('button', { class: 'btn sm primary', text: 'Aplicar', onclick: () => apply(false) }),
-      h('button', { class: 'btn sm', text: 'Reenviar tudo', disabled: L.status !== 'connected', onclick: async () => { const r = await inv('esp:resync'); toast(r.ok ? 'Reenviado ✓' : r.error, !r.ok); } }),
-      h('button', { class: 'btn sm', text: 'Calibrar toque', disabled: L.status !== 'connected', onclick: () => { inv('esp:calibrate'); toast('Toque nos alvos que aparecem na placa'); } }),
-      h('button', { class: 'btn sm', text: 'Reiniciar placa', disabled: L.status !== 'connected', onclick: () => inv('esp:reboot') })));
+      row('Porta', null, sel([['', 'Automática']].concat(E.ports.map((p) => [p.path, p.path + (p.esp ? ' · ESP32' : '') + (p.manufacturer ? ' (' + p.manufacturer + ')' : '')])), e.port, (v) => { e.port = v; save(); })),
+      row('Aplicar sozinho', 'Envia para a placa logo depois de cada mudança', U.sw(E.auto, (v) => { E.auto = v; localStorage.setItem('esp.autoApply', v ? '1' : '0'); })),
+      E.ports.some((p) => p.esp) ? null : h('div', { class: 'esp-note', style: { marginTop: '8px' }, text: 'Nenhuma placa no USB agora. Se a COM não aparecer ao conectar a CYD, instale o driver CH340 da WCH.' })));
     // firmware
-    body.append(h('div', { class: 'esp-sec', text: 'Firmware' }));
-    if (!fl.firmware) body.append(h('div', { class: 'esp-note warn', text: 'O firmware ainda não foi compilado. No projeto, rode: npm run fw:build (precisa do PlatformIO).' }));
-    else body.append(h('div', { class: 'mini', style: { marginBottom: '8px' }, text: 'Firmware v' + fl.firmware.version + (fl.firmware.built ? ' · ' + new Date(fl.firmware.built).toLocaleDateString('pt-BR') : '') + (L.board && L.board.fw ? ' · na placa: v' + L.board.fw : '') }));
-    if (!fl.esptool) body.append(row('esptool (gravador oficial)', 'Não encontrado', h('button', { class: 'btn sm', text: 'Baixar', onclick: async () => { toast('Baixando esptool…'); const r = await inv('esp:esptool'); toast(r.ok ? 'esptool pronto' : 'Falhou: ' + r.error, !r.ok); pollState(); } })));
     const fs = fl.state || {};
-    body.append(h('button', { class: 'btn', style: { width: '100%' }, text: fs.running ? fs.msg || 'Gravando…' : 'Instalar / atualizar firmware', disabled: !!fs.running || !fl.firmware || !fl.esptool, onclick: async () => {
-      const port = e.port || (E.ports.find((p) => p.esp) || {}).path; if (!port) return toast('Conecte a placa no USB (ou escolha a porta)', true);
-      toast('Gravando em ' + port + '…'); const r = await inv('esp:flash', { port }); toast(r.ok ? 'Firmware gravado ✓' : r.error, !r.ok); pollState();
-    } }));
-    if (fs.running || fs.msg) body.append(h('div', { class: 'esp-prog', style: { width: '100%', margin: '8px 0 4px' } }, h('i', { style: { width: (fs.pct || 0) + '%' } })), h('div', { class: 'mini', text: fs.msg || '' }));
+    box.append(card('Firmware', 'cpu', '#22D3EE',
+      !fl.firmware ? h('div', { class: 'esp-note warn', text: 'O firmware ainda não foi compilado. No projeto, rode: npm run fw:build (precisa do PlatformIO).' })
+        : h('div', { class: 'mini', style: { marginTop: 0, marginBottom: '10px' }, text: 'Versão v' + fl.firmware.version + (fl.firmware.built ? ' · ' + new Date(fl.firmware.built).toLocaleDateString('pt-BR') : '') + (L.board && L.board.fw ? ' · na placa: v' + L.board.fw : '') }),
+      !fl.esptool ? row('esptool (gravador oficial)', 'Não encontrado', h('button', { class: 'btn sm', text: 'Baixar', onclick: async () => { toast('Baixando esptool…'); const r = await inv('esp:esptool'); toast(r.ok ? 'esptool pronto' : 'Falhou: ' + r.error, !r.ok); pollState(); } })) : null,
+      h('button', { class: 'btn', style: { width: '100%' }, text: fs.running ? fs.msg || 'Gravando…' : 'Instalar / atualizar firmware', disabled: !!fs.running || !fl.firmware || !fl.esptool, onclick: async () => {
+        const port = e.port || (E.ports.find((p) => p.esp) || {}).path; if (!port) return toast('Conecte a placa no USB (ou escolha a porta)', true);
+        toast('Gravando em ' + port + '…'); const r = await inv('esp:flash', { port }); toast(r.ok ? 'Firmware gravado ✓' : r.error, !r.ok); pollState();
+      } }),
+      fs.running || fs.msg ? [h('div', { class: 'esp-prog', style: { width: '100%', margin: '8px 0 4px' } }, h('i', { style: { width: (fs.pct || 0) + '%' } })), h('div', { class: 'mini', text: fs.msg || '' })] : null));
     // Wi-Fi
-    body.append(h('div', { class: 'esp-sec', text: 'Wi‑Fi (reserva)' }),
-      row('Ligar Wi‑Fi', 'O PC espera a placa na porta ' + e.wifi.tcpPort, U.sw(e.wifi.on, (v) => { e.wifi.on = v; save(); })));
     const ssid = h('input', { type: 'text', value: ssidDraft != null ? ssidDraft : e.wifi.ssid, placeholder: 'Nome da rede' }); ssid.addEventListener('input', () => { ssidDraft = ssid.value; });
     const pass = h('input', { type: 'password', value: passDraft, placeholder: st.wifiPass ? '•••••• (salva)' : 'Senha' }); pass.addEventListener('input', () => { passDraft = pass.value; });
-    body.append(F('Rede', ssid), F('Senha', pass), h('button', { class: 'btn sm', text: 'Enviar para a placa (pelo cabo)', onclick: async () => {
-      const r = await inv('esp:wifi', { ssid: ssid.value, pass: pass.value ? pass.value : null }); toast(r.ok ? 'Wi‑Fi enviado. A placa vai procurar o PC na rede.' : r.error, !r.ok); if (r.ok) { passDraft = ''; ssidDraft = null; E.esp = await inv('esp:get'); }
-    } }), h('div', { class: 'mini', text: 'A senha fica no cofre do Windows e só vai para a placa pelo cabo. Libere a porta no firewall se o Windows perguntar.' }));
+    box.append(card('Wi‑Fi (reserva)', 'wifi', '#0A84FF',
+      row('Ligar Wi‑Fi', 'O PC espera a placa na porta ' + e.wifi.tcpPort, U.sw(e.wifi.on, (v) => { e.wifi.on = v; save(); })),
+      F('Rede', ssid), F('Senha', pass), h('button', { class: 'btn sm', text: 'Enviar para a placa (pelo cabo)', onclick: async () => {
+        const r = await inv('esp:wifi', { ssid: ssid.value, pass: pass.value ? pass.value : null }); toast(r.ok ? 'Wi‑Fi enviado. A placa vai procurar o PC na rede.' : r.error, !r.ok); if (r.ok) { passDraft = ''; ssidDraft = null; E.esp = await inv('esp:get'); }
+      } }), h('div', { class: 'mini', text: 'A senha fica no cofre do Windows e só vai para a placa pelo cabo.' })));
     // diagnóstico
-    body.append(h('div', { class: 'esp-sec', text: 'Diagnóstico' }), h('div', { class: 'esp-log', text: (L.logs || []).map((x) => new Date(x.t).toLocaleTimeString('pt-BR') + '  ' + x.s).join('\n') || 'Sem mensagens.' }),
-      h('div', { class: 'inline', style: { display: 'flex', gap: '6px', marginTop: '8px' } },
+    box.append(card('Diagnóstico', 'terminal', '#8E8E93',
+      h('div', { class: 'esp-log', text: (L.logs || []).map((x) => new Date(x.t).toLocaleTimeString('pt-BR') + '  ' + x.s).join('\n') || 'Sem mensagens.' }),
+      h('div', { class: 'esp-btns', style: { marginTop: '10px' } },
         h('button', { class: 'btn sm', text: 'Exportar config', onclick: () => inv('esp:export') }),
-        h('button', { class: 'btn sm', text: 'Importar config', onclick: async () => { const r = await inv('esp:import'); if (r.ok) { E.esp = r.esp; E.page = 0; E.sel = -1; rebuild(); draw(); toast('Configuração importada'); } else if (r.error) toast(r.error, true); } }),
-        h('label', { class: 'inline', style: { display: 'flex', gap: '6px', alignItems: 'center', marginLeft: 'auto', fontSize: '12px' } }, 'Aplicar sozinho', U.sw(E.auto, (v) => { E.auto = v; localStorage.setItem('esp.autoApply', v ? '1' : '0'); }))));
+        h('button', { class: 'btn sm', text: 'Importar config', onclick: async () => { const r = await inv('esp:import'); if (r.ok) { E.esp = r.esp; E.page = 0; E.sel = -1; rebuild(); draw(); toast('Configuração importada'); } else if (r.error) toast(r.error, true); } }))));
+    box.scrollTop = top;
   }
 
   // ---------- páginas ----------
@@ -508,7 +674,7 @@
       root.append(h('div', { class: 'scrim', onmousedown: (ev) => { if (ev.target.classList.contains('scrim')) close(null); } },
         h('div', { class: 'modal wide' }, h('h4', { text: 'Nova página na placa' }),
           h('div', { class: 'picker' }, Object.keys(TYPES).map((id) => h('button', { class: 'pick', onclick: () => close(id) },
-            h('span', { class: 'nav-badge', style: { background: 'linear-gradient(180deg,' + TYPES[id][3] + 'f0,' + TYPES[id][3] + 'b0)' }, html: XD.glyphSvg(TYPES[id][2]) }),
+            typeBadge(id),
             h('span', { class: 'pk' }, h('b', { text: TYPES[id][0] }), h('small', { text: TYPES[id][1] }))))),
           h('div', { class: 'acts' }, h('button', { class: 'btn', text: 'Cancelar', onclick: () => close(null) })))));
     });
@@ -533,6 +699,12 @@
     if (!id) return;
     await flush(); const r = await inv('esp:import-phone', { id }); if (!r.ok) return toast(r.error, true);
     E.esp = r.esp; E.page = E.esp.pages.findIndex((p) => p.id === r.id); E.sel = -1; await rebuild(); draw(); goPage(E.page); toast('Página copiada');
+  }
+  async function movePageTo(from, to) {
+    if (from === to || from < 0 || to < 0 || from >= E.esp.pages.length || to >= E.esp.pages.length) return;
+    const keep = E.esp.pages[E.page];
+    const [p] = E.esp.pages.splice(from, 1); E.esp.pages.splice(to, 0, p);
+    E.page = Math.max(0, E.esp.pages.indexOf(keep)); await saveReload(); goPage(E.page);
   }
   async function movePage(d) { const j = E.page + d; if (j < 0 || j >= E.esp.pages.length) return; const [p] = E.esp.pages.splice(E.page, 1); E.esp.pages.splice(j, 0, p); E.page = j; await saveReload(); goPage(j); }
   async function dupPage() {
