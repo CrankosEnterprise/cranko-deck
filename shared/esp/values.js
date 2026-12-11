@@ -31,6 +31,20 @@
   function dec(n, d) { return Number(n).toFixed(d).replace('.', ','); }
   function rate(b) { b = Number(b) || 0; if (b >= 1048576) return dec(b / 1048576, b >= 104857600 ? 0 : 1) + ' MB/s'; if (b >= 1024) return R(b / 1024) + ' KB/s'; return R(b) + ' B/s'; }
   function rateN(b) { b = Number(b) || 0; if (b >= 1048576) return [dec(b / 1048576, b >= 104857600 ? 0 : 1), 'MB/s']; if (b >= 1024) return [String(R(b / 1024)), 'KB/s']; return [String(R(b)), 'B/s']; }
+  // tamanho de disco em base 1024, como o Explorer mostra (ref: escala do total, para "312 de 931 GB" sair na mesma unidade)
+  function size(b, ref) {
+    b = Number(b) || 0; const r = Number(ref) || b; const G = 1073741824;
+    if (r >= 1024 * G) return dec(b / (1024 * G), 2) + ' TB';
+    const g = b / G; return (r < 10 * G ? dec(g, 1) : String(R(g))) + ' GB';
+  }
+  // "SSD NVMe · Samsung 980" / "Pendrive" / "Rede"
+  function driveKind(d) {
+    const kind = d.type === 'removable' ? 'Removível' : d.type === 'network' ? 'Rede' : d.type === 'optical' ? 'Óptico' : '';
+    const media = d.media === 'SSD' || d.media === 'HDD' ? d.media : (d.bus === 'NVMe' ? 'SSD' : '');
+    const bus = d.bus && /NVMe|USB/i.test(d.bus) ? d.bus : '';
+    const head = kind || [media, bus].filter(Boolean).join(' ') || 'Disco';
+    return d.model ? head + ' · ' + d.model : head;
+  }
   function mmss(s) { s = Math.max(0, Math.floor(Number(s) || 0)); const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); return (h ? h + ':' + p2(m) : String(m)) + ':' + p2(s % 60); }
   function wxKind(code, isDay) {
     let k = 'cloudy';
@@ -57,7 +71,15 @@
     pct('cpu', s.cpu && s.cpu.load); pct('ram', s.ram && s.ram.pct); pct('gpu', s.gpu && s.gpu.load);
     deg('cpuTemp', s.cpu && s.cpu.temp); deg('gpuTemp', s.gpu && s.gpu.temp);
     if (s.gpu && s.gpu.memTotal) { const v = s.gpu.memUsed / s.gpu.memTotal * 100; put('vram', R(v) + '%', pm(v, 100), String(R(v)), '%'); } else pct('vram', null);
-    const d = s.disks && s.disks[0]; pct('disk', d ? d.pct : null);
+    // armazenamento: chaves por letra da unidade (dk.C.*), a página escolhe quais mostrar
+    (s.disks || []).forEach((d) => {
+      const L = String(d.letter || d.name || '').charAt(0).toUpperCase(); if (!/[A-Z]/.test(L)) return; const p = 'dk.' + L;
+      const used = Math.max(0, d.total - d.free);
+      out[p + '.on'] = 1; out[p + '.name'] = L + ':' + (d.label ? ' ' + d.label : ''); out[p + '.p'] = pm(d.pct, 100);
+      out[p + '.n'] = String(R(d.pct)); out[p + '.pct'] = R(d.pct) + '%'; out[p + '.full'] = d.pct >= 90 ? 1 : 0;
+      out[p + '.t'] = size(used, d.total) + ' de ' + size(d.total); out[p + '.ts'] = size(used, d.total).slice(0, -3) + '/' + size(d.total); out[p + '.free'] = size(d.free) + ' livres';
+      out[p + '.sub'] = driveKind(d);
+    });
     for (const [m, v] of [['netDown', s.net && s.net.down], ['netUp', s.net && s.net.up]]) {
       const b = Number(v) || 0; this.netMax[m] = Math.max(this.netMax[m] * 0.995, b, 65536);
       const [n, u] = rateN(b); put(m, rate(b), pm(b, this.netMax[m]), n, u);
@@ -144,5 +166,5 @@
     return out;
   };
 
-  return { timeVals, timeValsOf, ValueBook, wxKind, mmss, rate, speedN, pm, WX_TEXT, DAYS, DAYS_LONG, MONTHS, MON3 };
+  return { timeVals, timeValsOf, ValueBook, wxKind, mmss, rate, speedN, size, driveKind, pm, WX_TEXT, DAYS, DAYS_LONG, MONTHS, MON3 };
 });

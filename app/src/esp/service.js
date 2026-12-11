@@ -46,7 +46,7 @@ class EspService {
     const states = new Set(); for (const p of esp.pages) for (const b of p.buttons || []) if (b && b.stateFrom) states.add(b.stateFrom.split('.')[0]);
     const st = esp.status || {}; const statusUses = (w) => st.on !== false && [st.left, st.center, st.right].includes(w);
     return {
-      hw: on && (types.has('hardware') || statusUses('cpu') || statusUses('ram')),
+      hw: on && (types.has('hardware') || types.has('storage') || statusUses('cpu') || statusUses('ram')),
       media: on && (types.has('media') || states.has('media')),
       discord: on && (types.has('discord') || states.has('discord')),
       mixer: on && types.has('mixer'), obs: on && states.has('obs'),

@@ -23,12 +23,24 @@ while ($true) {
   if ($i % 3 -eq 0) { $p = Get-CimInstance Win32_Processor | Select-Object -First 1; if ($p) { $o.clock = $p.CurrentClockSpeed; $o.maxclock = $p.MaxClockSpeed; $o.name = $p.Name } }
   if ($i % 5 -eq 0) { $t = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature | Select-Object -First 1; if ($t) { $o.temp = [math]::Round(($t.CurrentTemperature / 10) - 273.15, 1) } }
   if ($Gpu -eq 1 -and $i % 2 -eq 0) { $c = (Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage').CounterSamples | Measure-Object CookedValue -Sum; if ($c) { $o.gpu = [math]::Min(100, [math]::Round($c.Sum, 0)) } }
-  [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress)); [Console]::Out.Flush()
+  if ($i % 60 -eq 2) {
+    $pm = @{}
+    try {
+      $phys = @(Get-PhysicalDisk)
+      foreach ($pt in @(Get-Partition | Where-Object { $_.DriveLetter })) {
+        $dk = Get-Disk -Number $pt.DiskNumber; $ph = $phys | Where-Object { "$($_.DeviceId)" -eq "$($pt.DiskNumber)" } | Select-Object -First 1
+        $pm["$($pt.DriveLetter)"] = @{ model = "$($dk.FriendlyName)".Trim(); media = "$($ph.MediaType)"; bus = "$($dk.BusType)"; disk = [int]$pt.DiskNumber }
+      }
+    } catch {}
+    $o.vols = @(Get-CimInstance Win32_LogicalDisk | ForEach-Object { $l = "$($_.DeviceID)".Substring(0, 1); $x = $pm[$l]; $v = @{ l = $l; label = "$($_.VolumeName)"; fs = "$($_.FileSystem)"; type = [int]$_.DriveType }; if ($x) { $v.model = $x.model; $v.media = $x.media; $v.bus = $x.bus; $v.disk = $x.disk }; $v })
+  }
+  [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress -Depth 4)); [Console]::Out.Flush()
   $i++
   Start-Sleep -Milliseconds 1000
 }
 `;
 
+const DRIVE_TYPE = { 2: 'removable', 3: 'local', 4: 'network', 5: 'optical', 6: 'ram' };
 const num = (s) => { const n = parseFloat(String(s).replace(',', '.')); return Number.isFinite(n) ? n : null; };
 
 function parseNvidia(csv) {
@@ -117,6 +129,7 @@ class HwMonitor extends EventEmitter {
     const now = Date.now();
     if (o.rx != null && this.lastNet) { const dt = (now - this.lastNet.t) / 1000; if (dt > 0) this.net = { down: Math.max(0, (o.rx - this.lastNet.rx) / dt), up: Math.max(0, (o.tx - this.lastNet.tx) / dt) }; }
     if (o.rx != null) this.lastNet = { rx: o.rx, tx: o.tx, t: now };
+    if (o.vols) { const m = {}; (Array.isArray(o.vols) ? o.vols : [o.vols]).forEach((v) => { if (v && v.l) m[String(v.l).toUpperCase()] = v; }); this.vols = m; delete o.vols; this._disks(); }
     Object.assign(this.w, o);
   }
 
@@ -145,6 +158,7 @@ class HwMonitor extends EventEmitter {
     this.lhmTemp = findLhmTemp(j, /CPU Package|Core \(Tctl\/Tdie\)|Tdie|Tctl|CPU Total|Core Average|Core #1\b/i);
   }
 
+  // unidades do PC: espaço (statfs) + rótulo, tipo e disco físico (vêm do worker do PowerShell, a cada minuto)
   _disks() {
     const out = [];
     const letters = this.platform === 'win32' ? 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((l) => l + ':\\') : ['/'];
@@ -153,11 +167,18 @@ class HwMonitor extends EventEmitter {
         if (this.platform === 'win32' && !fs.existsSync(root)) continue;
         const s = fs.statfsSync(root);
         const total = s.blocks * s.bsize; const free = s.bavail * s.bsize;
-        if (total > 0) out.push({ name: root.replace('\\', ''), total, free, pct: Math.round((1 - free / total) * 100) });
+        if (!(total > 0)) continue;
+        const letter = this.platform === 'win32' ? root[0] : '/'; const v = (this.vols && this.vols[letter]) || {};
+        out.push({
+          name: root.replace('\\', ''), letter, total, free, pct: Math.round((1 - free / total) * 100),
+          label: v.label || '', fs: v.fs || '', type: DRIVE_TYPE[v.type] || 'local',
+          model: v.model || '', media: v.media && !/unspecified|^0$/i.test(v.media) ? String(v.media) : '', bus: v.bus || '', disk: v.disk != null ? v.disk : null
+        });
       } catch (_) { /* unidade sem mídia */ }
     }
     this.disks = out;
   }
+  diskList() { if (!this.disks.length) this._disks(); return this.disks; }
 
   tick() {
     const active = this.active();

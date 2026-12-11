@@ -18,26 +18,35 @@ const AJ_URL = 'https://github.com/bblanchon/ArduinoJson/releases/download/v7.2.
 function sampleEsp() {
   const types = [['clock', 'Relógio', { template: 'weather', seconds: true }], ['weather', 'Clima', { mode: 'hourly' }], ['weather', 'Dias', { mode: 'daily' }],
     ['hardware', 'HW', { template: 'bars' }], ['hardware', 'Gráficos', { template: 'graphs' }], ['hardware', 'Números', { template: 'big' }],
+    ['storage', 'Discos', { template: 'bars', drives: ['C', 'D', 'E', 'G'] }],
     ['media', 'Música', {}], ['discord', 'Discord', {}], ['mixer', 'Mixer', {}], ['net', 'Rede', {}]];
   const base = sanitizeEsp({});
   const pages = [base.pages[0]].concat(types.map(([type, name, opts], i) => ({ id: 't' + i, name, type, opts, hidden: false, bg: '' })));
+  // no tema claro, Armazenamento em cartões (o limite de 12 páginas não deixa ter os dois modelos juntos)
+  const pagesB = pages.map((p) => (p.type === 'storage' ? Object.assign({}, p, { opts: { template: 'big', drives: ['C', 'D', 'E', 'F'] } }) : p));
   // um botão com toque longo, confirmação e estado, para exercitar mais caminhos
   const b = pages[0].buttons.find(Boolean);
   if (b) { b.action2 = { type: 'media', cmd: 'next' }; b.stateFrom = 'media.playing'; b.label2 = 'Tocando'; b.icon2 = 'pause'; }
   const b2 = pages[0].buttons.filter(Boolean)[1]; if (b2) b2.confirm = true;
-  return [Object.assign(base, { pages }), Object.assign(sanitizeEsp({}), { pages, theme: 'neon', transition: 'fade' }), Object.assign(sanitizeEsp({}), { pages, theme: 'light', style: Object.assign({}, base.style, { radius: 0, labels: false }) })];
+  return [Object.assign(base, { pages }), Object.assign(sanitizeEsp({}), { pages, theme: 'neon', transition: 'fade' }), Object.assign(sanitizeEsp({}), { pages: pagesB, theme: 'light', style: Object.assign({}, base.style, { radius: 0, labels: false }) })];
 }
 
 function sampleVals(X) {
   const V = X.timeValsOf(new Date(2026, 11, 10, 21, 7, 42));
   const hist = (s) => Array.from({ length: 40 }, (_, i) => Math.round(500 + 400 * Math.sin(i / 3 + s)));
-  for (const m of ['cpu', 'gpu', 'ram', 'vram', 'cpuTemp', 'gpuTemp', 'disk', 'netDown', 'netUp']) Object.assign(V, { ['hw.' + m + '.t']: '47%', ['hw.' + m + '.p']: 470, ['hw.' + m + '.n']: '47', ['hw.' + m + '.u']: '%', ['hw.' + m + '.h']: hist(m.length) });
+  for (const m of ['cpu', 'gpu', 'ram', 'vram', 'cpuTemp', 'gpuTemp', 'netDown', 'netUp']) Object.assign(V, { ['hw.' + m + '.t']: '47%', ['hw.' + m + '.p']: 470, ['hw.' + m + '.n']: '47', ['hw.' + m + '.u']: '%', ['hw.' + m + '.h']: hist(m.length) });
   Object.assign(V, { 'wx.temp.t': '23°', 'wx.kind': 'partly-n', 'wx.desc': 'Parcialmente nublado', 'wx.place': 'São Paulo', 'wx.mm.t': 'Máx 27° · Mín 18°', 'wx.extra.t': 'Sensação 24° · Umid. 70% · Vento 9 km/h' });
   const kinds = ['clear', 'rain', 'storm', 'fog', 'snow'];
   for (let i = 0; i < 5; i++) Object.assign(V, { ['wx.h' + i + '.lbl']: (22 + i) % 24 + 'h', ['wx.h' + i + '.kind']: kinds[i], ['wx.h' + i + '.t']: 20 - i + '°' });
   for (let i = 0; i < 4; i++) Object.assign(V, { ['wx.d' + i + '.lbl']: ['Hoje', 'Sex', 'Sáb', 'Dom'][i], ['wx.d' + i + '.kind']: kinds[i], ['wx.d' + i + '.t']: '27°/18°' });
   Object.assign(V, { 'media.title': 'Uma música com um nome bem comprido para cortar', 'media.artist': 'Artista', 'media.app': 'Spotify', 'media.playing': 1, 'media.prog': 420, 'media.pos.t': '1:42', 'media.dur.t': '4:05', 'media.cover': '' });
   Object.assign(V, { 'dc.status.t': 'Conectado', 'dc.mute': 1, 'dc.deaf': 0, 'dc.channel': 'Geral' });
+  const G = 1073741824; const dk = new X.ValueBook().hw({ t: 1, disks: [
+    { letter: 'C', label: '', total: 238 * G, free: 41 * G, pct: 83, type: 'local', media: 'SSD', bus: 'SATA', model: 'Micron_1300_MTFDDAK256TDL' },
+    { letter: 'D', label: 'Jogos', total: 931 * G, free: 60 * G, pct: 94, type: 'local', media: 'HDD', bus: 'SATA', model: 'WDC WD10EZEX-22MFCA0' },
+    { letter: 'E', label: 'SSD Husky I', total: 2048 * G, free: 1500 * G, pct: 27, type: 'removable', bus: 'USB', model: 'HUSKY SSD 256GB' },
+    { letter: 'F', label: 'NVMe 512gb', total: 476 * G, free: 300 * G, pct: 37, type: 'local', media: 'SSD', bus: 'NVMe', model: 'NVMe CL1-8D512' }] });
+  for (const k of Object.keys(dk)) if (k.startsWith('dk.')) V[k] = dk[k];
   for (let i = 0; i < 4; i++) Object.assign(V, { ['mx.' + i + '.on']: 1, ['mx.' + i + '.name']: ['Geral', 'Spotify', 'Discord', 'Chrome'][i], ['mx.' + i + '.p']: 250 * (i + 1) - 50, ['mx.' + i + '.vol.t']: 25 * (i + 1) - 5 + '%', ['mx.' + i + '.mute']: i === 2 ? 1 : 0 });
   Object.assign(V, { 'nt.down.n': '303', 'nt.down.u': 'Mb/s', 'nt.down.on': 0, 'nt.up.n': '87,5', 'nt.up.u': 'Mb/s', 'nt.up.on': 1, 'nt.ping.t': 'Ping  13 ms', 'nt.run': 1, 'nt.prog': 640, 'nt.state': 'Medindo o upload…' });
   Object.assign(V, { 'link.kind': 'USB', 'ss.dx': 17, 'ss.dy': -9, 'off.msg': 'Sem conexão com o PC', alert: '' });

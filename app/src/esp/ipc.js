@@ -31,6 +31,8 @@ function wireEspIpc({ ipcMain, dialog, BrowserWindow, store, secrets, esp, onCha
   h('esp:save', (p) => { const r = store.setEsp(p); onChange(); return r; });
   h('esp:state', () => ({ link: esp.link.snapshot(), flasher: esp.flasher.info(), mixerError: esp.mixer.error, wifiPass: secrets.has('esp', 'wifiPass') }));
   h('esp:ports', () => esp.ports());
+  // unidades do PC para a página Armazenamento (letra, nome, tipo, modelo, espaço)
+  h('esp:disks', () => { esp.o.hw.touch(); return esp.o.hw.diskList().map((d) => ({ letter: d.letter, name: d.name, label: d.label, type: d.type, model: d.model, media: d.media, bus: d.bus, total: d.total, free: d.free, pct: d.pct })); });
   // valores ao vivo para o simulador (e mantém os serviços ligados enquanto a aba está aberta)
   h('esp:vals', () => { esp.simSeen = Date.now(); esp.sync(); return { vals: esp.vals(), nav: esp.nav, cover: esp.coverPixels() ? esp.cover.key : '' }; });
   h('esp:cover', () => { const c = esp.coverPixels(); return c ? { key: c.key, w: c.w, h: c.h, b64: c.data.toString('base64') } : null; });

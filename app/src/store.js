@@ -233,13 +233,13 @@ function defaultPages(n) {
 }
 
 // ---- placa ESP32 (CYD 2.8") ----
-const ESP_PAGE_TYPES = ['buttons', 'apps', 'clock', 'weather', 'hardware', 'media', 'discord', 'mixer', 'net'];
+const ESP_PAGE_TYPES = ['buttons', 'apps', 'clock', 'weather', 'hardware', 'storage', 'media', 'discord', 'mixer', 'net'];
 const ESP_THEMES = ['dark', 'light', 'neon', 'retro', 'ocean', 'sunset'];
 const ESP_TILES = ['auto', 'solid', 'gradient', 'outline'];
 const ESP_SIZES = ['sm', 'md', 'lg'];
 const ESP_STATUS = ['time', 'page', 'cpu', 'ram', 'link', 'weather', 'date', 'none'];
 const ESP_STATES = ['', 'discord.mute', 'discord.deaf', 'media.playing', 'obs.recording', 'obs.streaming'];
-const ESP_HW = ['cpu', 'gpu', 'ram', 'vram', 'cpuTemp', 'gpuTemp', 'disk', 'netDown', 'netUp'];
+const ESP_HW = ['cpu', 'gpu', 'ram', 'vram', 'cpuTemp', 'gpuTemp', 'netDown', 'netUp'];
 const ESP_GESTURES = ['up', 'down', 'double'];
 
 function bool(v, d) { return typeof v === 'boolean' ? v : d; }
@@ -265,6 +265,7 @@ function sanitizeEspOpts(type, raw) {
     case 'weather': return { mode: oneOf(r.mode, ['hourly', 'daily'], 'hourly') };
     case 'hardware': { const m = Array.isArray(r.metrics) ? r.metrics.filter((x) => ESP_HW.includes(x)).slice(0, 6) : []; return { template: oneOf(r.template, ['bars', 'graphs', 'big'], 'bars'), metrics: m.length ? m : ['cpu', 'gpu', 'ram', 'cpuTemp'], mono: !!r.mono }; }
     case 'net': return { unit: oneOf(r.unit, ['bits', 'bytes'], 'bits'), auto: int(r.auto, 0, 1440, 0) };
+    case 'storage': { const seen = new Set(); const d = Array.isArray(r.drives) ? r.drives.map((x) => str(x, 1).toUpperCase()).filter((x) => /^[A-Z]$/.test(x) && !seen.has(x) && seen.add(x)).slice(0, 6) : []; return { template: oneOf(r.template, ['bars', 'big'], 'bars'), drives: d, mono: !!r.mono }; }
     case 'mixer': return { count: int(r.count, 2, 6, 5), apps: Array.isArray(r.apps) ? r.apps.slice(0, 6).map((x) => str(x, 60).toLowerCase()).filter(Boolean) : [] };
     default: return {};
   }

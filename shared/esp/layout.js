@@ -198,8 +198,8 @@
     return { items, hits: [] };
   }
 
-  const HW_LABEL = { cpu: 'CPU', gpu: 'GPU', ram: 'RAM', vram: 'VRAM', cpuTemp: 'Temp. CPU', gpuTemp: 'Temp. GPU', disk: 'Disco', netDown: 'Download', netUp: 'Upload' };
-  const HW_COLOR = { cpu: '#0A84FF', gpu: '#30D158', ram: '#BF5AF2', vram: '#64D2FF', cpuTemp: '#FF9F0A', gpuTemp: '#FF375F', disk: '#FFD60A', netDown: '#22D3EE', netUp: '#5E5CE6' };
+  const HW_LABEL = { cpu: 'CPU', gpu: 'GPU', ram: 'RAM', vram: 'VRAM', cpuTemp: 'Temp. CPU', gpuTemp: 'Temp. GPU', netDown: 'Download', netUp: 'Upload' };
+  const HW_COLOR = { cpu: '#0A84FF', gpu: '#30D158', ram: '#BF5AF2', vram: '#64D2FF', cpuTemp: '#FF9F0A', gpuTemp: '#FF375F', netDown: '#22D3EE', netUp: '#5E5CE6' };
   function pageHardware(ctx, page, a) {
     const { t } = ctx; const o = page.opts || {}; const items = [];
     const ms = (Array.isArray(o.metrics) && o.metrics.length ? o.metrics : ['cpu', 'gpu', 'ram', 'cpuTemp']).filter((m) => HW_LABEL[m]);
@@ -233,6 +233,60 @@
         items.push({ k: 'b', x: a.x + 4, y: y + rh - 9, w: a.w - 8, h: 6, r: 3, c: colOf(m), bg: t.surface, v: 'hw.' + m + '.p' });
       });
     }
+    return { items, hits: [] };
+  }
+
+  // Armazenamento: uso de cada unidade do PC (dk.<letra>.*), em lista ou cartões
+  const DK_COLOR = ['#FFD60A', '#0A84FF', '#30D158', '#BF5AF2', '#FF9F0A', '#64D2FF'];
+  function pageStorage(ctx, page, a) {
+    const { t } = ctx; const o = page.opts || {}; const items = [];
+    const drives = (Array.isArray(o.drives) && o.drives.length ? o.drives : ['C']).slice(0, o.template === 'big' ? 4 : 6);
+    const colOf = (i) => (o.mono ? t.accent : DK_COLOR[i % DK_COLOR.length]);
+    const full = (p) => ({ s: p + '.full', alt: { c: t.bad } });
+    if (o.template === 'big') {
+      const n = drives.length; const g = n === 4 ? [2, 2] : [n, 1]; const small = g[1] > 1 || n > 2;
+      cells(a, g[0], g[1], 6).forEach((b, i) => {
+        const L = drives[i]; const p = 'dk.' + L; const c = colOf(i);
+        items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 12, c: t.surface });
+        items.push({ k: 't', x: b.x + 6, y: b.y + 6, w: b.w - 12, h: 18, f: small ? 1 : 2, c: t.text, al: 1, v: '{' + p + '.name}', if: p + '.on' });
+        items.push({ k: 't', x: b.x + 6, y: b.y + 6, w: b.w - 12, h: 18, f: small ? 1 : 2, c: t.text, al: 1, v: L + ':', nif: p + '.on' });
+        if (g[1] > 1) {
+          items.push(Object.assign({ k: 't', x: b.x + 2, y: b.y + 24, w: b.w - 4, h: 35, f: 5, c, al: 1, v: '{' + p + '.pct}', if: p + '.on' }, full(p)));
+          items.push({ k: 't', x: b.x + 2, y: b.y + 24, w: b.w - 4, h: 35, f: 2, c: t.muted, al: 1, v: 'desconectada', nif: p + '.on' });
+          items.push(Object.assign({ k: 'b', x: b.x + 10, y: b.y + 63, w: b.w - 20, h: 6, r: 3, c, bg: t.bg, v: p + '.p' }, full(p)));
+          items.push({ k: 't', x: b.x + 4, y: b.y + 73, w: b.w - 8, h: 14, f: 0, c: t.muted, al: 1, v: '{' + p + '.ts}' });
+          return;
+        }
+        items.push({ k: 't', x: b.x + 6, y: b.y + 28, w: b.w - 12, h: 28, f: 0, ml: 2, c: t.muted, al: 1, v: '{' + p + '.sub}' });
+        const my = b.y + (b.h >> 1) - 22;
+        items.push(Object.assign({ k: 't', x: b.x + 2, y: my, w: b.w - 4, h: 49, f: small ? 5 : 6, c, al: 1, v: '{' + p + '.pct}', if: p + '.on' }, full(p)));
+        items.push({ k: 't', x: b.x + 2, y: my, w: b.w - 4, h: 49, f: 2, c: t.muted, al: 1, v: 'desconectada', nif: p + '.on' });
+        items.push(Object.assign({ k: 'b', x: b.x + 12, y: b.y + b.h - 44, w: b.w - 24, h: 6, r: 3, c, bg: t.bg, v: p + '.p' }, full(p)));
+        items.push({ k: 't', x: b.x + 4, y: b.y + b.h - 34, w: b.w - 8, h: 15, f: 1, c: t.text, al: 1, v: '{' + p + '.ts}' });
+        items.push({ k: 't', x: b.x + 4, y: b.y + b.h - 18, w: b.w - 8, h: 14, f: 0, c: t.muted, al: 1, v: '{' + p + '.free}' });
+      });
+      return { items, hits: [] };
+    }
+    const n = drives.length; const rh = Math.floor(a.h / n);
+    drives.forEach((L, i) => {
+      const p = 'dk.' + L; const c = colOf(i); const y = a.y + i * rh;
+      if (rh >= 46) {
+        const y0 = y + Math.max(0, (rh - 48) >> 1);
+        items.push({ k: 't', x: a.x + 2, y: y0, w: a.w - 64, h: 20, f: 2, c: t.text, al: 0, v: '{' + p + '.name}', if: p + '.on' });
+        items.push({ k: 't', x: a.x + 2, y: y0, w: a.w - 64, h: 20, f: 2, c: t.text, al: 0, v: L + ':', nif: p + '.on' });
+        items.push(Object.assign({ k: 't', x: a.x + a.w - 62, y: y0, w: 60, h: 20, f: 3, c, al: 2, v: '{' + p + '.pct}' }, full(p)));
+        items.push(Object.assign({ k: 'b', x: a.x + 2, y: y0 + 22, w: a.w - 4, h: 8, r: 4, c, bg: t.surface, v: p + '.p' }, full(p)));
+        items.push({ k: 't', x: a.x + 2, y: y0 + 33, w: a.w - 124, h: 14, f: 0, c: t.muted, al: 0, v: '{' + p + '.sub}', if: p + '.on' });
+        items.push({ k: 't', x: a.x + 2, y: y0 + 33, w: a.w - 124, h: 14, f: 0, c: t.muted, al: 0, v: 'Unidade desconectada', nif: p + '.on' });
+        items.push({ k: 't', x: a.x + a.w - 122, y: y0 + 33, w: 120, h: 14, f: 0, c: t.muted, al: 2, v: '{' + p + '.t}' });
+      } else {
+        items.push({ k: 't', x: a.x + 2, y, w: 130, h: rh - 9, f: 1, c: t.text, al: 0, v: '{' + p + '.name}', if: p + '.on' });
+        items.push({ k: 't', x: a.x + 2, y, w: 130, h: rh - 9, f: 1, c: t.muted, al: 0, v: L + ': desconectada', nif: p + '.on' });
+        items.push({ k: 't', x: a.x + 134, y, w: a.w - 180, h: rh - 9, f: 0, c: t.muted, al: 2, v: '{' + p + '.t}' });
+        items.push(Object.assign({ k: 't', x: a.x + a.w - 44, y, w: 42, h: rh - 9, f: 1, c, al: 2, v: '{' + p + '.pct}' }, full(p)));
+        items.push(Object.assign({ k: 'b', x: a.x + 2, y: y + rh - 9, w: a.w - 4, h: 6, r: 3, c, bg: t.surface, v: p + '.p' }, full(p)));
+      }
+    });
     return { items, hits: [] };
   }
 
@@ -349,7 +403,7 @@
     return { items, hits: [] };
   }
 
-  const BUILDERS = { buttons: pageButtons, apps: pageButtons, clock: pageClock, weather: pageWeather, hardware: pageHardware, media: pageMedia, discord: pageDiscord, mixer: pageMixer, net: pageNet };
+  const BUILDERS = { buttons: pageButtons, apps: pageButtons, clock: pageClock, weather: pageWeather, hardware: pageHardware, storage: pageStorage, media: pageMedia, discord: pageDiscord, mixer: pageMixer, net: pageNet };
 
   function build(esp) {
     const icons = new Icons(); const t = themeOf(esp); const ctx = { esp, t, icons };

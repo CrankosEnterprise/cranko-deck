@@ -10,6 +10,7 @@
     clock: ['Relógio', 'Hora grande, data e clima', 'clock', '#22D3EE'],
     weather: ['Clima', 'Agora, próximas horas ou dias', 'cloud', '#5AC8FA'],
     hardware: ['Monitor de hardware', 'CPU, GPU, RAM, temperaturas e rede', 'cpu', '#30D158'],
+    storage: ['Armazenamento', 'Discos do PC e o espaço usado em cada um', 'drive', '#FFD60A'],
     media: ['Tocando agora', 'Capa, música e controles', 'music', '#1DB954'],
     discord: ['Discord', 'Mudo e surdo com um toque', 'chat', '#5865F2'],
     mixer: ['Mixer de volume', 'Volume de cada app com barras', 'sliders', '#FF9F0A'],
@@ -17,7 +18,7 @@
   };
   const STATES = [['', 'Nenhum'], ['media.playing', 'Música tocando'], ['discord.mute', 'Discord: mudo'], ['discord.deaf', 'Discord: surdo'], ['obs.recording', 'OBS gravando'], ['obs.streaming', 'OBS ao vivo']];
   const STATUS_ITEMS = [['time', 'Hora'], ['date', 'Data'], ['page', 'Nome da página'], ['cpu', 'Uso da CPU'], ['ram', 'Uso da RAM'], ['weather', 'Clima'], ['link', 'Conexão'], ['none', 'Nada']];
-  const HW = [['cpu', 'CPU'], ['gpu', 'GPU'], ['ram', 'RAM'], ['vram', 'VRAM'], ['cpuTemp', 'Temp. CPU'], ['gpuTemp', 'Temp. GPU'], ['disk', 'Disco'], ['netDown', 'Download'], ['netUp', 'Upload']];
+  const HW = [['cpu', 'CPU'], ['gpu', 'GPU'], ['ram', 'RAM'], ['vram', 'VRAM'], ['cpuTemp', 'Temp. CPU'], ['gpuTemp', 'Temp. GPU'], ['netDown', 'Download'], ['netUp', 'Upload']];
   const GESTURES = [['up', 'Deslizar para cima'], ['down', 'Deslizar para baixo'], ['double', 'Toque duplo (no fundo)']];
 
   const E = { esp: null, page: 0, sel: -1, tab: 'page', mode: 'edit', zoom: 'fit', dev: null, L: null, assets: null, st: null, ports: [], timers: [], iconTab: 'glyph', navSeq: 0, coverKey: '', packSize: 0, auto: localStorage.getItem('esp.autoApply') === '1', offline: false, applying: false };
@@ -273,6 +274,33 @@
         body.append(h('div', { class: 'esp-sec', text: 'Monitor de hardware' }), F('Modelo', seg([['bars', 'Barras'], ['graphs', 'Gráficos'], ['big', 'Números']], o.template || 'bars', (v) => { set('template', v); drawInspector(); })),
           F('Medidas (' + (o.template === 'graphs' ? 'até 4' : o.template === 'big' ? 'até 3' : 'até 6') + ')', h('div', { class: 'swatches' }, HW.map(([id, l]) => h('button', { class: 'btn sm' + (m.includes(id) ? ' primary' : ''), text: l, onclick: () => { const k = m.indexOf(id); if (k >= 0) { if (m.length > 1) m.splice(k, 1); } else if (m.length < 6) m.push(id); save(); drawInspector(); } })))),
           row('Uma cor só (destaque)', null, U.sw(!!o.mono, (v) => set('mono', v))));
+        break;
+      }
+      case 'storage': {
+        const max = o.template === 'big' ? 4 : 6;
+        const list = h('div', { class: 'esp-list' }, h('div', { class: 'mini', text: 'Procurando os discos do PC…' }));
+        body.append(h('div', { class: 'esp-sec', text: 'Armazenamento' }),
+          F('Modelo', seg([['bars', 'Lista'], ['big', 'Cartões']], o.template || 'bars', (v) => { set('template', v); if (v === 'big' && o.drives && o.drives.length > 4) o.drives = o.drives.slice(0, 4); drawInspector(); })),
+          F('Unidades (até ' + max + ', na ordem em que aparecem)', list),
+          row('Uma cor só (destaque)', null, U.sw(!!o.mono, (v) => set('mono', v))),
+          h('div', { class: 'mini', text: 'Mostra o espaço usado de cada unidade (fica vermelho acima de 90%). Pendrives e HDs externos aparecem quando estão ligados; se uma unidade escolhida for desconectada, a placa avisa.' }));
+        inv('esp:disks').then((ds) => {
+          ds = ds || []; const d = o.drives || (o.drives = []);
+          if (!d.length && ds.length) { ds.slice(0, max).forEach((x) => d.push(x.letter)); save(); }
+          const known = ds.map((x) => x.letter); const all = known.concat(d.filter((L) => !known.includes(L)));
+          list.textContent = '';
+          if (!all.length) { list.append(h('div', { class: 'mini', text: 'Nenhum disco encontrado.' })); return; }
+          all.forEach((L) => {
+            const x = ds.find((k) => k.letter === L); const on = d.includes(L);
+            const info = x ? X.driveKind(x) + ' · ' + X.size(x.total - x.free, x.total) + ' de ' + X.size(x.total) + ' (' + x.pct + '%)' : 'desconectada';
+            list.append(h('div', { class: 'it' },
+              h('button', { class: 'btn sm' + (on ? ' primary' : ''), style: { minWidth: '150px', textAlign: 'left' }, text: (on ? (d.indexOf(L) + 1) + '. ' : '') + L + ':' + (x && x.label ? ' ' + x.label : ''), onclick: () => {
+                const k = d.indexOf(L); if (k >= 0) { if (d.length > 1) d.splice(k, 1); } else if (d.length < max) d.push(L); else return toast('Cabem até ' + max + ' unidades neste modelo', true);
+                save(); drawInspector();
+              } }),
+              h('span', { class: 'mini', style: { flex: '1' }, text: info })));
+          });
+        }).catch(() => { list.textContent = 'Não deu para listar os discos.'; });
         break;
       }
       case 'mixer':
