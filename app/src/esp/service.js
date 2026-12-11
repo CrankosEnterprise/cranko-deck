@@ -80,7 +80,7 @@ class EspService {
   }
   vals() {
     const n = this.needs(); const b = this.book; const o = this.o;
-    const no = this.netOpts();
+    const no = this.netOpts() || {};                  // sem página Rede: unidade padrão (Mb/s)
     const v = Object.assign({}, b.hw(o.hw.latest), b.weather(o.weather.get()), b.media(o.media.get()), b.discord(o.discord.get()), b.mixer(this.mixer.list()), b.netTest(this.speed.snapshot(), no.unit !== 'bytes'), this.states());
     v.alert = '';
     if (this.mixer.error && n.mixer) v['mx.err'] = this.mixer.error;
