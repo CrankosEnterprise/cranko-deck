@@ -43,7 +43,7 @@ O **Cranko Deck** é um aplicativo desktop para Windows desenvolvido pela **Cran
 Além das páginas de botões tradicionais, o Cranko Deck oferece telas dedicadas no celular:
 - **Relógio (`clock`):** Exibição em tela cheia para uso como painel de mesa.
 - **Clima (`weather`):** Previsão atual, horária e diária via API gratuita **Open-Meteo** (sem necessidade de chave de API).
-- **Monitor de Hardware (`hardware`):** Acompanhamento em tempo real de CPU, memória RAM, GPU (NVIDIA via `nvidia-smi` e contadores do Windows), disco, rede e temperaturas.
+- **Monitor de Hardware (`hardware`):** Acompanhamento em tempo real de CPU, memória RAM, GPU (NVIDIA via `nvidia-smi`, AMD via ADL do driver Adrenalin, sem admin, e contadores do Windows), disco, rede e temperaturas. Com duas placas de vídeo, a página escolhe uma ou mostra as duas; o nome do processador e da placa aparece ao lado de CPU e GPU.
 - **Tocando Agora (`media`):** Exibe capa, título, artista e controles de reprodução lendo as sessões nativas de mídia do Windows (**SMTC**) e integrando com a API oficial do **Spotify**.
 - **Monitor de Redes Sociais (`social`):** Acompanhamento de seguidores/inscritos com histórico e metas para diversas plataformas (YouTube, Twitch, GitHub, Reddit, Bluesky, Mastodon, Discord, Spotify, Instagram, TikTok, X, Facebook, Kick, Threads, Telegram, Pinterest, SoundCloud, LinkedIn, Kwai, endpoint JSON próprio e modo manual).
 - **Widgets e Cotações (`widgets`):** Painel combinado incluindo cotações de Dólar (USD), Euro (EUR) e Bitcoin (BTC) via **AwesomeAPI**.

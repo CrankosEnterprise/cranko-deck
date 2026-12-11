@@ -10,9 +10,72 @@ const { execFile, spawn } = require('child_process');
 const NV_ARGS = ['--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw,power.limit,clocks.current.graphics,clocks.current.memory,fan.speed', '--format=csv,noheader,nounits'];
 const NV_PATHS = ['nvidia-smi', 'C:\\Windows\\System32\\nvidia-smi.exe', 'C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvidia-smi.exe'];
 
+// placas AMD pela ADL (atiadlxx.dll, vem com o driver Adrenalin): temperatura, uso, clocks, ventoinha e consumo sem admin.
+// Uma entrada por placa física (a ADL repete a placa para cada saída de vídeo). Sem a DLL, Read() devolve vazio.
+const ADL_CS = `
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public class CdAdlGpu { public string name { get; set; } public int bus { get; set; } public bool igp { get; set; } public double temp { get; set; } public int load { get; set; } public int clock { get; set; } public int memClock { get; set; } public int fan { get; set; } public int fanRpm { get; set; } public double power { get; set; } public long memTotal { get; set; } }
+public static class CdAdl {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+  struct Info { public int iSize, iAdapterIndex; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string udid; public int bus, dev, fn, vendor; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string disp; public int present, exist; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string p1; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string p2; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string pnp; public int osIdx; }
+  [StructLayout(LayoutKind.Sequential)]
+  struct Perf { public int core, mem, dcef, gfx, uvd, vce, activity, l1, l2, l3, l4, l5, l6, busSpeed, lanes, maxLanes, vddc, vddci; }
+  [StructLayout(LayoutKind.Sequential)]
+  struct Fan { public int mode, ctl, speedMode, speed, target, targetTemp, minPerf, minLimit; }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+  struct Mem { public long size; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string type; public long bw, hyper, invisible, visible; }
+  [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate IntPtr Alloc(int size);
+  static Alloc cb = (s) => Marshal.AllocHGlobal(s);
+  [DllImport("atiadlxx.dll")] static extern int ADL2_Main_Control_Create(Alloc cb, int connected, out IntPtr ctx);
+  [DllImport("atiadlxx.dll")] static extern int ADL2_Adapter_NumberOfAdapters_Get(IntPtr ctx, out int n);
+  [DllImport("atiadlxx.dll")] static extern int ADL2_Adapter_AdapterInfo_Get(IntPtr ctx, [Out] Info[] info, int size);
+  [DllImport("atiadlxx.dll")] static extern int ADL2_Adapter_MemoryInfo2_Get(IntPtr ctx, int idx, out Mem m);
+  [DllImport("atiadlxx.dll")] static extern int ADL2_OverdriveN_Temperature_Get(IntPtr ctx, int idx, int type, out int t);
+  [DllImport("atiadlxx.dll")] static extern int ADL2_OverdriveN_PerformanceStatus_Get(IntPtr ctx, int idx, out Perf p);
+  [DllImport("atiadlxx.dll")] static extern int ADL2_OverdriveN_FanControl_Get(IntPtr ctx, int idx, ref Fan f);
+  [DllImport("atiadlxx.dll")] static extern int ADL2_Overdrive6_CurrentPower_Get(IntPtr ctx, int idx, int type, out int p);
+  static IntPtr ctx = IntPtr.Zero; static bool dead = false;
+  static List<int> idx = new List<int>(); static List<CdAdlGpu> cards = new List<CdAdlGpu>();
+  static bool Init() {
+    if (dead) return false; if (ctx != IntPtr.Zero) return true;
+    try {
+      if (ADL2_Main_Control_Create(cb, 0, out ctx) != 0) { dead = true; return false; }
+      int n; ADL2_Adapter_NumberOfAdapters_Get(ctx, out n); if (n <= 0) { dead = true; return false; }
+      Info[] a = new Info[n]; ADL2_Adapter_AdapterInfo_Get(ctx, a, Marshal.SizeOf(typeof(Info)) * n);
+      HashSet<int> seen = new HashSet<int>();
+      foreach (Info x in a) {
+        if (x.vendor != 1002 || !seen.Add(x.bus)) continue;
+        Mem m; long total = 0; bool igp = false;
+        if (ADL2_Adapter_MemoryInfo2_Get(ctx, x.iAdapterIndex, out m) == 0) { total = m.size; igp = m.type != null && (m.type.StartsWith("DDR") || m.type.StartsWith("LPDDR")); }
+        idx.Add(x.iAdapterIndex); cards.Add(new CdAdlGpu { name = (x.name ?? "").Trim(), bus = x.bus, igp = igp, memTotal = igp ? 0 : total });
+      }
+      return true;
+    } catch (Exception) { dead = true; return false; }
+  }
+  public static CdAdlGpu[] Read() {
+    if (!Init()) return new CdAdlGpu[0];
+    for (int i = 0; i < cards.Count; i++) {
+      CdAdlGpu g = cards[i]; int a = idx[i]; int v;
+      g.temp = ADL2_OverdriveN_Temperature_Get(ctx, a, 1, out v) == 0 && v > 0 ? v / 1000.0 : -1;
+      Perf p; if (ADL2_OverdriveN_PerformanceStatus_Get(ctx, a, out p) == 0) { g.load = p.activity; g.clock = p.core / 100; g.memClock = p.mem / 100; } else { g.load = -1; g.clock = 0; g.memClock = 0; }
+      Fan f = new Fan(); g.fan = -1; g.fanRpm = 0;
+      if (ADL2_OverdriveN_FanControl_Get(ctx, a, ref f) == 0 && f.speed > 0) { if (f.speedMode == 1) g.fan = f.speed; else g.fanRpm = f.speed; }
+      g.power = ADL2_Overdrive6_CurrentPower_Get(ctx, a, 0, out v) == 0 && v > 0 ? Math.Round(v / 256.0, 1) : -1;
+    }
+    return cards.ToArray();
+  }
+}
+`;
+
 const WORKER = `
 param([int]$Gpu = 0)
 $ErrorActionPreference = 'SilentlyContinue'
+$adl = $false
+try { Add-Type -TypeDefinition @'
+${ADL_CS}
+'@ -ErrorAction Stop; $adl = $true } catch {}
 $i = 0
 while ($true) {
   $rx = 0; $tx = 0
@@ -22,6 +85,7 @@ while ($true) {
   $o = @{ rx = $rx; tx = $tx }
   if ($i % 3 -eq 0) { $p = Get-CimInstance Win32_Processor | Select-Object -First 1; if ($p) { $o.clock = $p.CurrentClockSpeed; $o.maxclock = $p.MaxClockSpeed; $o.name = $p.Name } }
   if ($i % 5 -eq 0) { $t = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature | Select-Object -First 1; if ($t) { $o.temp = [math]::Round(($t.CurrentTemperature / 10) - 273.15, 1) } }
+  if ($adl) { $g = @([CdAdl]::Read()); if ($g.Count) { $o.amd = $g } }
   if ($Gpu -eq 1 -and $i % 2 -eq 0) { $c = (Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage').CounterSamples | Measure-Object CookedValue -Sum; if ($c) { $o.gpu = [math]::Min(100, [math]::Round($c.Sum, 0)) } }
   if ($i % 60 -eq 2) {
     $pm = @{}
@@ -44,13 +108,35 @@ while ($true) {
 const DRIVE_TYPE = { 2: 'removable', 3: 'local', 4: 'network', 5: 'optical', 6: 'ram' };
 const num = (s) => { const n = parseFloat(String(s).replace(',', '.')); return Number.isFinite(n) ? n : null; };
 
-function parseNvidia(csv) {
-  const line = String(csv || '').split(/\r?\n/).find((l) => l.trim());
-  if (!line) return null;
-  const p = line.split(',').map((x) => x.trim());
-  if (p.length < 5) return null;
-  const v = (i) => (p[i] == null || /n\/a|not supported|\[/i.test(p[i]) ? null : num(p[i]));
-  return { name: p[0], load: v(1), temp: v(2), memUsed: v(3), memTotal: v(4), power: v(5), powerLimit: v(6), clock: v(7), memClock: v(8), fan: v(9) };
+// uma linha por placa NVIDIA
+function parseNvidiaAll(csv) {
+  return String(csv || '').split(/\r?\n/).filter((l) => l.trim()).map((line) => {
+    const p = line.split(',').map((x) => x.trim());
+    if (p.length < 5) return null;
+    const v = (i) => (p[i] == null || /n\/a|not supported|\[/i.test(p[i]) ? null : num(p[i]));
+    return { name: p[0], load: v(1), temp: v(2), memUsed: v(3), memTotal: v(4), power: v(5), powerLimit: v(6), clock: v(7), memClock: v(8), fan: v(9) };
+  }).filter(Boolean);
+}
+function parseNvidia(csv) { return parseNvidiaAll(csv)[0] || null; }
+
+// nomes curtos para caber ao lado de "CPU"/"GPU": "AMD Ryzen 5 3400G with Radeon Vega Graphics" -> "Ryzen 5 3400G"
+const TM = /\((R|TM)\)|®|™/gi;
+function shortCpu(n) {
+  return String(n || '').replace(TM, '').replace(/\s+with Radeon.*$/i, '').replace(/\s+\d+-Core Processor$/i, '').replace(/@.*$/, '')
+    .replace(/\b(CPU|Processor)\b/gi, '').replace(/^(AMD|Intel)\s+/i, '').replace(/\s+/g, ' ').trim();
+}
+// "AMD Radeon(TM) RX Vega 11 Graphics" -> "RX Vega 11"; "NVIDIA GeForce RTX 3060" -> "RTX 3060"
+function shortGpu(n) {
+  return String(n || '').replace(TM, '').replace(/^(AMD|NVIDIA|Intel)\s+/i, '').replace(/^(Radeon|GeForce)\s+/i, '').replace(/\s+Graphics$/i, '')
+    .replace(/\s+/g, ' ').trim() || 'GPU';
+}
+// placa AMD lida pela ADL: -1/0 = sem leitura
+function amdGpu(x, load) {
+  const pos = (v) => (Number(v) > 0 ? Number(v) : null);
+  return {
+    name: String(x.name || 'AMD Radeon'), load, temp: pos(x.temp), memUsed: null, memTotal: null, power: pos(x.power), powerLimit: null,
+    clock: pos(x.clock), memClock: pos(x.memClock), fan: Number(x.fan) >= 0 ? Number(x.fan) : null, fanRpm: pos(x.fanRpm), igp: !!x.igp
+  };
 }
 
 function cpuLoad(prev, cur) {
@@ -96,7 +182,7 @@ class HwMonitor extends EventEmitter {
     this.platform = platform || process.platform; this.execFileFn = execFileFn || execFile; this.spawnFn = spawnFn || spawn;
     this.timer = null; this.until = 0; this.consumers = () => 0;
     this.prevCpu = null; this.worker = null; this.workerBuf = ''; this.w = {}; this.lastNet = null; this.net = { down: 0, up: 0 };
-    this.nv = null; this.nvPath = null; this.nvBusy = false; this.nvFail = 0; this.nvTick = 0; this.lhmTemp = null; this.lhmTick = 0; this.lhmFail = 0;
+    this.nv = null; this.nvAll = []; this.amd = []; this.amdLoad = {}; this.nvPath = null; this.nvBusy = false; this.nvFail = 0; this.nvTick = 0; this.lhmTemp = null; this.lhmTick = 0; this.lhmFail = 0;
     this.disks = []; this.vols = null; this.dioPrev = {}; this.dio = {}; this.diskTick = 0; this.latest = null; this.lastActive = 0;
   }
   touch() { this.until = Date.now() + 6000; }
@@ -130,6 +216,15 @@ class HwMonitor extends EventEmitter {
     const now = Date.now();
     if (o.rx != null && this.lastNet) { const dt = (now - this.lastNet.t) / 1000; if (dt > 0) this.net = { down: Math.max(0, (o.rx - this.lastNet.rx) / dt), up: Math.max(0, (o.tx - this.lastNet.tx) / dt) }; }
     if (o.rx != null) this.lastNet = { rx: o.rx, tx: o.tx, t: now };
+    if (o.amd) {
+      // a ADL dá o uso do instante: suaviza um pouco para a barra não pular
+      this.amd = (Array.isArray(o.amd) ? o.amd : [o.amd]).filter(Boolean).map((x) => {
+        const cur = Number(x.load) >= 0 ? Number(x.load) : null; const prev = this.amdLoad[x.bus];
+        const load = cur == null ? null : prev == null ? cur : Math.round(prev * 0.5 + cur * 0.5); this.amdLoad[x.bus] = load;
+        return amdGpu(x, load);
+      });
+      delete o.amd;
+    }
     if (o.dio) { this._diskIo(Array.isArray(o.dio) ? o.dio : [o.dio]); delete o.dio; }
     if (o.vols) { const m = {}; (Array.isArray(o.vols) ? o.vols : [o.vols]).forEach((v) => { if (v && v.l) m[String(v.l).toUpperCase()] = v; }); this.vols = m; delete o.vols; this._disks(); }
     Object.assign(this.w, o);
@@ -142,8 +237,8 @@ class HwMonitor extends EventEmitter {
       const exe = this.nvPath || NV_PATHS[i];
       if (!exe) { this.nvFail++; this.nvBusy = false; if (this.nvFail >= 2) this._killWorker(); return; }
       this.execFileFn(exe, NV_ARGS, { timeout: 4000, windowsHide: true }, (err, stdout) => {
-        const r = err ? null : parseNvidia(stdout);
-        if (r) { this.nv = r; this.nvPath = exe; this.nvBusy = false; return; }
+        const all = err ? [] : parseNvidiaAll(stdout); const r = all[0];
+        if (r) { this.nv = r; this.nvAll = all; this.nvPath = exe; this.nvBusy = false; return; }
         if (this.nvPath) { this.nvBusy = false; return; }
         tryPath(i + 1);
       });
@@ -207,16 +302,24 @@ class HwMonitor extends EventEmitter {
     if (this.diskTick++ % 30 === 0) this._disks();
     const total = os.totalmem(); const free = os.freemem();
     const cpus = os.cpus();
-    const gpu = this.nv ? this.nv : (this.w.gpu != null ? { name: 'GPU', load: this.w.gpu, temp: null, memUsed: null, memTotal: null, power: null, powerLimit: null, clock: null, memClock: null, fan: null } : null);
-    const temp = this.lhmTemp != null ? this.lhmTemp : (this.w.temp != null ? this.w.temp : null);
+    // placas de vídeo: dedicadas primeiro (a 1ª é a "principal"), integrada por último
+    let gpus = (this.nv ? this.nvAll : []).map((g) => Object.assign({ fanRpm: null, igp: false }, g)).concat(this.amd.filter((g) => !g.igp), this.amd.filter((g) => g.igp));
+    if (!gpus.length && this.w.gpu != null) gpus = [{ name: 'GPU', load: this.w.gpu, temp: null, memUsed: null, memTotal: null, power: null, powerLimit: null, clock: null, memClock: null, fan: null, fanRpm: null, igp: false }];
+    gpus = gpus.map((g) => Object.assign({}, g, { short: shortGpu(g.name) }));
+    const cpuName = String(this.w.name || (cpus[0] && cpus[0].model) || 'CPU').trim();
+    // temperatura da CPU: LibreHardwareMonitor > zona térmica do Windows > sensor da parte gráfica do próprio processador
+    // (Ryzen com vídeo integrado: CPU e GPU estão no mesmo chip, a ADL lê sem admin)
+    const apu = gpus.find((g) => g.igp && g.temp != null);
+    let temp = this.lhmTemp != null ? this.lhmTemp : (this.w.temp != null ? this.w.temp : null); let tempSrc = temp != null ? (this.lhmTemp != null ? 'lhm' : 'acpi') : null;
+    if (temp == null && apu) { temp = apu.temp; tempSrc = 'apu'; }
     this.latest = {
       t: Date.now(),
-      cpu: { name: this.w.name || (cpus[0] && cpus[0].model.trim()) || 'CPU', load: c.load, cores: c.cores, clock: this.w.clock || (cpus[0] && cpus[0].speed) || null, maxClock: this.w.maxclock || null, temp },
+      cpu: { name: cpuName, short: shortCpu(cpuName), load: c.load, cores: c.cores, clock: this.w.clock || (cpus[0] && cpus[0].speed) || null, maxClock: this.w.maxclock || null, temp, tempSrc },
       ram: { total, used: total - free, pct: Math.round((1 - free / total) * 100) },
-      gpu, disks: this.disks.map((d) => Object.assign({}, d, this.dio[d.letter] || { read: null, write: null, active: null })), net: { down: Math.round(this.net.down), up: Math.round(this.net.up) }, uptime: Math.round(os.uptime())
+      gpu: gpus[0] || null, gpus, disks: this.disks.map((d) => Object.assign({}, d, this.dio[d.letter] || { read: null, write: null, active: null })), net: { down: Math.round(this.net.down), up: Math.round(this.net.up) }, uptime: Math.round(os.uptime())
     };
     this.emit('sample', this.latest);
   }
 }
 
-module.exports = { HwMonitor, parseNvidia, cpuLoad, findLhmTemp, WORKER };
+module.exports = { HwMonitor, parseNvidia, parseNvidiaAll, shortCpu, shortGpu, cpuLoad, findLhmTemp, WORKER };

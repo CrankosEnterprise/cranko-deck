@@ -200,37 +200,57 @@
 
   const HW_LABEL = { cpu: 'CPU', gpu: 'GPU', ram: 'RAM', vram: 'VRAM', cpuTemp: 'Temp. CPU', gpuTemp: 'Temp. GPU', netDown: 'Download', netUp: 'Upload' };
   const HW_COLOR = { cpu: '#0A84FF', gpu: '#30D158', ram: '#BF5AF2', vram: '#64D2FF', cpuTemp: '#FF9F0A', gpuTemp: '#FF375F', netDown: '#22D3EE', netUp: '#5E5CE6' };
+  // largura aproximada do rótulo (fonte 1, 12 px) para o nome do processador/placa vir logo depois
+  const HW_LW = { cpu: 30, gpu: 30, ram: 32, vram: 38, cpuTemp: 66, gpuTemp: 66, netDown: 66, netUp: 50 };
+  const HW_GPU = { gpu: 1, gpuTemp: 1, vram: 1 };
+  // linhas da página: cada medida de placa de vídeo vira uma (principal ou segunda) ou duas ("as duas", uma em cada barra).
+  // O nome aparece ao lado de CPU e GPU; com as duas placas, também nas outras medidas de GPU, para saber qual é qual.
+  function hwRows(o, ms) {
+    const sel = o.gpu === 'both' ? 'both' : Number(o.gpu) === 1 ? 1 : 0; const rows = [];
+    ms.forEach((m) => {
+      if (!HW_GPU[m]) { rows.push({ m, k: m, name: m === 'cpu' ? 'hw.cpu.name' : null, alt: false }); return; }
+      const one = (i) => ({ m, k: i ? m + '2' : m, name: m === 'gpu' || sel === 'both' ? (i ? 'hw.gpu2.name' : 'hw.gpu.name') : null, alt: !!i });
+      if (sel === 'both') rows.push(one(0), one(1)); else rows.push(one(sel));
+    });
+    return rows;
+  }
   function pageHardware(ctx, page, a) {
     const { t } = ctx; const o = page.opts || {}; const items = [];
     const ms = (Array.isArray(o.metrics) && o.metrics.length ? o.metrics : ['cpu', 'gpu', 'ram', 'cpuTemp']).filter((m) => HW_LABEL[m]);
+    const rows = hwRows(o, ms);
     const tmpl = o.template || 'bars';
-    const colOf = (m) => (o.mono ? t.accent : HW_COLOR[m]);
+    // a segunda placa usa um tom mais claro da mesma cor
+    const colOf = (r) => { const c = o.mono ? t.accent : HW_COLOR[r.m]; return r.alt ? shade(c, 0.4) : c; };
     if (tmpl === 'graphs') {
-      const list = ms.slice(0, 4); const g = list.length <= 2 ? [list.length, 1] : [2, 2];
+      const list = rows.slice(0, 4); const g = list.length <= 2 ? [list.length, 1] : [2, 2];
       cells(a, g[0], g[1], 6).forEach((b, i) => {
-        const m = list[i]; if (!m) return;
+        const r = list[i]; if (!r) return;
         items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 10, c: t.surface });
-        items.push({ k: 'g', x: b.x + 4, y: b.y + 30, w: b.w - 8, h: b.h - 34, c: colOf(m), v: 'hw.' + m + '.h', fa: 60 });
-        items.push({ k: 't', x: b.x + 8, y: b.y + 4, w: b.w - 16, h: 14, f: 0, c: t.muted, al: 0, v: HW_LABEL[m] });
-        items.push({ k: 't', x: b.x + 8, y: b.y + 4, w: b.w - 16, h: 26, f: 4, c: t.text, al: 2, v: '{hw.' + m + '.t}' });
+        items.push({ k: 'g', x: b.x + 4, y: b.y + 30, w: b.w - 8, h: b.h - 34, c: colOf(r), v: 'hw.' + r.k + '.h', fa: 60 });
+        items.push({ k: 't', x: b.x + 8, y: b.y + 4, w: b.w - 16, h: 14, f: 0, c: t.muted, al: 0, v: HW_LABEL[r.m] });
+        if (r.name) items.push({ k: 't', x: b.x + 8, y: b.y + 17, w: Math.max(20, b.w - 80), h: 12, f: 0, c: t.text, al: 0, v: '{' + r.name + '}' });
+        items.push({ k: 't', x: b.x + 8, y: b.y + 4, w: b.w - 16, h: 26, f: 4, c: t.text, al: 2, v: '{hw.' + r.k + '.t}' });
       });
     } else if (tmpl === 'big') {
-      const list = ms.slice(0, 3);
+      const list = rows.slice(0, 3);
       cells(a, list.length, 1, 6).forEach((b, i) => {
-        const m = list[i];
+        const r = list[i]; const k = r.k;
         items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 12, c: t.surface });
-        items.push({ k: 't', x: b.x, y: b.y + 14, w: b.w, h: 18, f: 2, c: t.muted, al: 1, v: HW_LABEL[m] });
-        items.push({ k: 't', x: b.x + 2, y: b.y + (b.h >> 1) - 22, w: b.w - 4, h: 44, f: list.length > 2 ? 5 : 6, c: colOf(m), al: 1, v: '{hw.' + m + '.n}' });
-        items.push({ k: 't', x: b.x, y: b.y + (b.h >> 1) + 22, w: b.w, h: 18, f: 2, c: t.muted, al: 1, v: '{hw.' + m + '.u}' });
-        items.push({ k: 'b', x: b.x + 12, y: b.y + b.h - 18, w: b.w - 24, h: 6, r: 3, c: colOf(m), bg: t.bg, v: 'hw.' + m + '.p' });
+        items.push({ k: 't', x: b.x, y: b.y + 14, w: b.w, h: 18, f: 2, c: t.muted, al: 1, v: HW_LABEL[r.m] });
+        if (r.name) items.push({ k: 't', x: b.x + 4, y: b.y + 33, w: b.w - 8, h: 14, f: 0, c: t.text, al: 1, v: '{' + r.name + '}' });
+        items.push({ k: 't', x: b.x + 2, y: b.y + (b.h >> 1) - 22, w: b.w - 4, h: 44, f: list.length > 2 ? 5 : 6, c: colOf(r), al: 1, v: '{hw.' + k + '.n}' });
+        items.push({ k: 't', x: b.x, y: b.y + (b.h >> 1) + 22, w: b.w, h: 18, f: 2, c: t.muted, al: 1, v: '{hw.' + k + '.u}' });
+        items.push({ k: 'b', x: b.x + 12, y: b.y + b.h - 18, w: b.w - 24, h: 6, r: 3, c: colOf(r), bg: t.bg, v: 'hw.' + k + '.p' });
       });
     } else {
-      const list = ms.slice(0, 6); const rh = Math.floor(a.h / list.length);
-      list.forEach((m, i) => {
-        const y = a.y + i * rh;
-        items.push({ k: 't', x: a.x + 4, y, w: 110, h: rh - 8, f: 1, c: t.muted, al: 0, v: HW_LABEL[m] });
-        items.push({ k: 't', x: a.x + 110, y, w: a.w - 114, h: rh - 8, f: rh > 34 ? 4 : 3, c: t.text, al: 2, v: '{hw.' + m + '.t}' });
-        items.push({ k: 'b', x: a.x + 4, y: y + rh - 9, w: a.w - 8, h: 6, r: 3, c: colOf(m), bg: t.surface, v: 'hw.' + m + '.p' });
+      const list = rows.slice(0, 6); const rh = Math.floor(a.h / list.length);
+      list.forEach((r, i) => {
+        const y = a.y + i * rh; const lw = HW_LW[r.m] || 60;
+        items.push({ k: 't', x: a.x + 4, y, w: 110, h: rh - 8, f: 1, c: t.muted, al: 0, v: HW_LABEL[r.m] });
+        // nome depois do rótulo, sem invadir o valor à direita (o firmware corta com "…" se não couber)
+        if (r.name) items.push({ k: 't', x: a.x + 8 + lw, y, w: a.w - lw - 84, h: rh - 8, f: 1, c: t.text, al: 0, v: '{' + r.name + '}' });
+        items.push({ k: 't', x: a.x + 110, y, w: a.w - 114, h: rh - 8, f: rh > 34 ? 4 : 3, c: t.text, al: 2, v: '{hw.' + r.k + '.t}' });
+        items.push({ k: 'b', x: a.x + 4, y: y + rh - 9, w: a.w - 8, h: 6, r: 3, c: colOf(r), bg: t.surface, v: 'hw.' + r.k + '.p' });
       });
     }
     return { items, hits: [] };

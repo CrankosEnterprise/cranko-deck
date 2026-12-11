@@ -614,7 +614,15 @@
     renderNav(); chip(); render();
     setInterval(poll, 1000);
   }
-  window.XDUI = { h, S, inv, toast, modal, sw, saveSoon, rowSeg, rowStep, rowSwitch, aspect, renderSettings, rerenderInspector: () => renderPageInspector(),
+  // placas de vídeo do PC (o monitor de hardware leva alguns segundos para achar as AMD na 1ª vez)
+  async function gpuList() {
+    for (let i = 0; i < 5; i++) {
+      try { const d = await inv('data:get'); const g = d && d.hw && d.hw.gpus; if (g && g.length) return g; } catch (_) { /* */ }
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+    return [];
+  }
+  window.XDUI = { h, S, inv, toast, gpuList, modal, sw, saveSoon, rowSeg, rowStep, rowSwitch, aspect, renderSettings, rerenderInspector: () => renderPageInspector(),
     actionFields, initAction, field, swatches, pickImage, comboFromEvent, ACTIONS, SIMPLE, EMOJIS, setView };
   init();
 })();

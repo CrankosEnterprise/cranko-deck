@@ -78,9 +78,16 @@
     const put = (m, txt, p, n, u) => { out['hw.' + m + '.t'] = txt; out['hw.' + m + '.p'] = p; out['hw.' + m + '.n'] = n; out['hw.' + m + '.u'] = u; out['hw.' + m + '.h'] = this.push(m, p); };
     const pct = (m, v) => { if (v == null) put(m, '—', 0, '—', '%'); else put(m, R(v) + '%', pm(v, 100), String(R(v)), '%'); };
     const deg = (m, v) => { if (v == null) put(m, '—', 0, '—', '°C'); else put(m, R(v) + '°C', pm(v, 100), String(R(v)), '°C'); };
-    pct('cpu', s.cpu && s.cpu.load); pct('ram', s.ram && s.ram.pct); pct('gpu', s.gpu && s.gpu.load);
-    deg('cpuTemp', s.cpu && s.cpu.temp); deg('gpuTemp', s.gpu && s.gpu.temp);
-    if (s.gpu && s.gpu.memTotal) { const v = s.gpu.memUsed / s.gpu.memTotal * 100; put('vram', R(v) + '%', pm(v, 100), String(R(v)), '%'); } else pct('vram', null);
+    pct('cpu', s.cpu && s.cpu.load); pct('ram', s.ram && s.ram.pct); deg('cpuTemp', s.cpu && s.cpu.temp);
+    out['hw.cpu.name'] = (s.cpu && (s.cpu.short || s.cpu.name)) || '';
+    // placas de vídeo: a principal em hw.gpu/gpuTemp/vram, a segunda em hw.gpu2/gpuTemp2/vram2 (a página escolhe qual mostrar)
+    const gpus = Array.isArray(s.gpus) ? s.gpus : (s.gpu ? [s.gpu] : []);
+    [0, 1].forEach((i) => {
+      const g = gpus[i]; const sf = i ? '2' : '';
+      pct('gpu' + sf, g && g.load); deg('gpuTemp' + sf, g && g.temp);
+      if (g && g.memTotal) { const v = g.memUsed / g.memTotal * 100; put('vram' + sf, R(v) + '%', pm(v, 100), String(R(v)), '%'); } else pct('vram' + sf, null);
+      out['hw.gpu' + sf + '.name'] = g ? (g.short || g.name || '') : '';
+    });
     // armazenamento: atividade de cada unidade (dk.C.*), como no Gerenciador de Tarefas:
     // tempo ativo em % (lendo ou gravando) e velocidade de leitura e de escrita. A página escolhe quais letras mostrar.
     (s.disks || []).forEach((d) => {

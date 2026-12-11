@@ -15,6 +15,8 @@ const ICON_STYLES = ['glossy', 'flat', 'glass', 'neon', 'outline', 'aurora', 'mi
 const SHAPES = ['squircle', 'circle', 'rounded', 'square'];
 const CLOCK_TEMPLATES = ['neon', 'flip', 'analog', 'minimal', 'matrix', 'world'];
 const HW_TEMPLATES = ['rings', 'bars', 'graphs', 'hud', 'compact'];
+// placa de vídeo da página de hardware: 0 = principal, 1 = segunda, 'both' = as duas (uma em cada barra)
+const gpuSel = (v) => (v === 'both' ? 'both' : Number(v) === 1 ? 1 : 0);
 const HW_METRICS = ['cpu', 'cpuTemp', 'cpuClock', 'ram', 'gpu', 'gpuTemp', 'gpuMem', 'gpuPower', 'gpuClock', 'gpuFan', 'disk', 'netDown', 'netUp', 'uptime', 'quotes', 'todo'];
 const SOCIAL_TEMPLATES = ['cards', 'spotlight', 'ticker'];
 const WIDGET_TYPES = ['clock', 'date', 'weather', 'cpu', 'gpu', 'ram', 'net', 'followers', 'countdown', 'timer', 'text', 'calendar', 'battery', 'quote', 'disk', 'cpuTemp', 'gpuTemp', 'uptime'];
@@ -159,7 +161,7 @@ function sanitizeOpts(type, raw) {
     case 'forecast': return { layout: oneOf(r.layout, ['cards', 'list', 'chart'], 'cards'), days: int(r.days, 3, 7, 7) };
     case 'hardware': {
       const m = Array.isArray(r.metrics) ? r.metrics.filter((x) => HW_METRICS.includes(x)).slice(0, 12) : [];
-      return { template: oneOf(r.template, HW_TEMPLATES, 'rings'), metrics: m.length ? m : ['cpu', 'gpu', 'ram', 'gpuTemp', 'netDown', 'netUp'], accent: hex(r.accent, '#30D158'), drive: str(r.drive, 3) };
+      return { template: oneOf(r.template, HW_TEMPLATES, 'rings'), metrics: m.length ? m : ['cpu', 'gpu', 'ram', 'gpuTemp', 'netDown', 'netUp'], accent: hex(r.accent, '#30D158'), drive: str(r.drive, 3), gpu: gpuSel(r.gpu) };
     }
     case 'social': return {
       template: oneOf(r.template, SOCIAL_TEMPLATES, 'cards'), rotateSec: int(r.rotateSec, 3, 120, 8), delta: r.delta !== false,
@@ -265,7 +267,7 @@ function sanitizeEspOpts(type, raw) {
     case 'apps': return { cols: int(r.cols, 1, 5, 4), rows: int(r.rows, 1, 4, 2) };
     case 'clock': return { template: oneOf(r.template, ['big', 'minimal', 'weather'], 'big'), h24: bool(r.h24, true), seconds: bool(r.seconds, false), date: bool(r.date, true), color: hex(r.color, '') };
     case 'weather': return { mode: oneOf(r.mode, ['hourly', 'daily'], 'hourly') };
-    case 'hardware': { const m = Array.isArray(r.metrics) ? r.metrics.filter((x) => ESP_HW.includes(x)).slice(0, 6) : []; return { template: oneOf(r.template, ['bars', 'graphs', 'big'], 'bars'), metrics: m.length ? m : ['cpu', 'gpu', 'ram', 'cpuTemp'], mono: !!r.mono }; }
+    case 'hardware': { const m = Array.isArray(r.metrics) ? r.metrics.filter((x) => ESP_HW.includes(x)).slice(0, 6) : []; return { template: oneOf(r.template, ['bars', 'graphs', 'big'], 'bars'), metrics: m.length ? m : ['cpu', 'gpu', 'ram', 'cpuTemp'], mono: !!r.mono, gpu: gpuSel(r.gpu) }; }
     case 'net': return { unit: oneOf(r.unit, ['bits', 'bytes'], 'bits'), auto: int(r.auto, 0, 1440, 0) };
     case 'storage': { const seen = new Set(); const d = Array.isArray(r.drives) ? r.drives.map((x) => str(x, 1).toUpperCase()).filter((x) => /^[A-Z]$/.test(x) && !seen.has(x) && seen.add(x)).slice(0, 6) : []; return { template: oneOf(r.template, ['bars', 'graphs', 'big'], 'bars'), drives: d, mono: !!r.mono }; }
     case 'mixer': return { count: int(r.count, 2, 6, 5), apps: Array.isArray(r.apps) ? r.apps.slice(0, 6).map((x) => str(x, 60).toLowerCase()).filter(Boolean) : [] };

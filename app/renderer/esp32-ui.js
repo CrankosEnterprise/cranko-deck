@@ -404,10 +404,22 @@
       case 'hardware': {
         const m = o.metrics || (o.metrics = ['cpu', 'gpu', 'ram', 'cpuTemp']);
         const max = o.template === 'graphs' ? 4 : o.template === 'big' ? 3 : 6;
+        // com "as duas placas", cada medida de GPU ocupa duas barras
+        const gsel = o.gpu === 'both' ? 'both' : Number(o.gpu) === 1 ? '1' : '0';
+        const used = m.length + (gsel === 'both' ? m.filter((x) => ['gpu', 'gpuTemp', 'vram'].includes(x)).length : 0);
+        const gbox = h('div', {}, h('div', { class: 'mini', text: 'Procurando as placas de vídeo…' }));
         body.append(sec('p-tmpl', 'Modelo', 'layers', (b) => b.append(tmpl(o.template || 'bars', (v) => { set('template', v); drawInspector(); }))),
           sec('p-hw', 'Medidas', tn, (b) => b.append(
             h('div', { class: 'chips' }, HW.map(([id, l]) => h('button', { class: 'chip' + (m.includes(id) ? ' on' : ''), text: l, onclick: () => { const k = m.indexOf(id); if (k >= 0) { if (m.length > 1) m.splice(k, 1); } else if (m.length < 6) m.push(id); save(); drawInspector(); } }))),
-            row('Uma cor só (destaque)', null, U.sw(!!o.mono, (v) => set('mono', v)))), { badge: Math.min(m.length, max) + ' de ' + max }));
+            used > max ? h('div', { class: 'mini', text: 'Só cabem ' + max + ' neste modelo: as últimas ficam de fora.' }) : '',
+            row('Uma cor só (destaque)', null, U.sw(!!o.mono, (v) => set('mono', v)))), { badge: Math.min(used, max) + ' de ' + max }),
+          sec('p-gpu', 'Placa de vídeo', 'layers', (b) => b.append(gbox)));
+        U.gpuList().then((gs) => {
+          gbox.textContent = '';
+          if (gs.length < 2) { gbox.append(h('div', { class: 'mini', text: gs.length ? 'Uma placa encontrada: ' + gs[0].short + '.' : 'Nenhuma placa de vídeo encontrada.' })); return; }
+          gbox.append(seg([['0', gs[0].short], ['1', gs[1].short], ['both', 'As duas']], gsel, (v) => { set('gpu', v === 'both' ? 'both' : Number(v)); drawInspector(); }),
+            h('div', { class: 'mini', text: 'Com as duas, GPU, Temp. GPU e VRAM aparecem uma vez para cada placa, com o nome ao lado.' }));
+        });
         break;
       }
       case 'storage': {

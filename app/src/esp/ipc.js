@@ -16,7 +16,7 @@ function fromPhonePage(p, esp) {
     case 'clock': return Object.assign(base, { type: 'clock', opts: { template: 'big', h24: p.opts && p.opts.h24 !== false, seconds: !!(p.opts && p.opts.seconds), date: !(p.opts && p.opts.date === false) } });
     case 'weather': return Object.assign(base, { type: 'weather', opts: { mode: 'hourly' } });
     case 'forecast': return Object.assign(base, { type: 'weather', opts: { mode: 'daily' } });
-    case 'hardware': { const map = { gpuMem: 'vram' }; const m = ((p.opts && p.opts.metrics) || []).map((x) => map[x] || x); return Object.assign(base, { type: 'hardware', opts: { template: 'bars', metrics: m } }); }
+    case 'hardware': { const map = { gpuMem: 'vram' }; const m = ((p.opts && p.opts.metrics) || []).map((x) => map[x] || x); return Object.assign(base, { type: 'hardware', opts: { template: 'bars', metrics: m, gpu: (p.opts && p.opts.gpu) || 0 } }); }
     case 'nowplaying': return Object.assign(base, { type: 'media', opts: {} });
     case 'discord': return Object.assign(base, { type: 'discord', opts: {} });
     default: return null;

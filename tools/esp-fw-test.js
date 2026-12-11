@@ -17,7 +17,7 @@ const AJ_URL = 'https://github.com/bblanchon/ArduinoJson/releases/download/v7.2.
 
 function sampleEsp() {
   const types = [['clock', 'Relógio', { template: 'weather', seconds: true }], ['weather', 'Clima', { mode: 'hourly' }], ['weather', 'Dias', { mode: 'daily' }],
-    ['hardware', 'HW', { template: 'bars' }], ['hardware', 'Gráficos', { template: 'graphs' }], ['hardware', 'Números', { template: 'big' }],
+    ['hardware', 'HW', { template: 'bars', gpu: 'both' }], ['hardware', 'Gráficos', { template: 'graphs' }], ['hardware', 'Números', { template: 'big', metrics: ['cpu', 'gpu', 'gpuTemp'], gpu: 'both' }],
     ['storage', 'Discos', { template: 'bars', drives: ['C', 'D', 'E', 'G'] }],
     ['media', 'Música', {}], ['discord', 'Discord', {}], ['mixer', 'Mixer', {}], ['net', 'Rede', {}]];
   const base = sanitizeEsp({});
@@ -39,7 +39,8 @@ function sampleEsp() {
 function sampleVals(X) {
   const V = X.timeValsOf(new Date(2026, 11, 10, 21, 7, 42));
   const hist = (s) => Array.from({ length: 40 }, (_, i) => Math.round(500 + 400 * Math.sin(i / 3 + s)));
-  for (const m of ['cpu', 'gpu', 'ram', 'vram', 'cpuTemp', 'gpuTemp', 'netDown', 'netUp']) Object.assign(V, { ['hw.' + m + '.t']: '47%', ['hw.' + m + '.p']: 470, ['hw.' + m + '.n']: '47', ['hw.' + m + '.u']: '%', ['hw.' + m + '.h']: hist(m.length) });
+  Object.assign(V, { 'hw.cpu.name': 'Ryzen 5 3400G', 'hw.gpu.name': 'RX 580 2048SP', 'hw.gpu2.name': 'RX Vega 11' });
+  for (const m of ['cpu', 'gpu', 'ram', 'vram', 'cpuTemp', 'gpuTemp', 'netDown', 'netUp', 'gpu2', 'gpuTemp2', 'vram2']) Object.assign(V, { ['hw.' + m + '.t']: '47%', ['hw.' + m + '.p']: 470, ['hw.' + m + '.n']: '47', ['hw.' + m + '.u']: '%', ['hw.' + m + '.h']: hist(m.length) });
   Object.assign(V, { 'wx.temp.t': '23°', 'wx.kind': 'partly-n', 'wx.desc': 'Parcialmente nublado', 'wx.place': 'São Paulo', 'wx.mm.t': 'Máx 27° · Mín 18°', 'wx.extra.t': 'Sensação 24° · Umid. 70% · Vento 9 km/h' });
   const kinds = ['clear', 'rain', 'storm', 'fog', 'snow'];
   for (let i = 0; i < 5; i++) Object.assign(V, { ['wx.h' + i + '.lbl']: (22 + i) % 24 + 'h', ['wx.h' + i + '.kind']: kinds[i], ['wx.h' + i + '.t']: 20 - i + '°' });

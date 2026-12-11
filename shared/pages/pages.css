@@ -333,3 +333,6 @@
 .sp { background: radial-gradient(120% 120% at 50% 40%, #12121a, #000); overflow: hidden; }
 .sp-c { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .sp-note { position: absolute; left: 50%; top: calc(var(--u) * 3); transform: translateX(-50%); max-width: 90cqw; padding: calc(var(--u) * 1.2) calc(var(--u) * 3); border-radius: 999px; background: rgba(0,0,0,.5); color: #cfd0d8; font-size: calc(var(--u) * 3); text-align: center; transition: opacity .4s; pointer-events: none; backdrop-filter: blur(6px); }
+/* nome do processador / placa de vídeo ao lado do rótulo CPU/GPU */
+.hw-c label .hw-nm { font-size: .82em; text-transform: none; letter-spacing: 0; color: #d7dbe6; margin-left: .35em; font-weight: 500; }
+.hw-c label:has(.hw-nm) { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }

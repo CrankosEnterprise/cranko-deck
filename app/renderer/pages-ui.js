@@ -143,8 +143,14 @@
       const cur = new Set(o.metrics && o.metrics.length ? o.metrics : ['cpu', 'gpu', 'ram', 'gpuTemp', 'netDown', 'netUp']);
       const mw = h('div', { class: 'chips wrap' }, Object.keys(HW_M).map((k) => h('button', { class: 'chip' + (cur.has(k) ? ' on' : ''), text: HW_M[k], onclick: (e) => { if (cur.has(k)) { if (cur.size <= 1) return; cur.delete(k); } else { if (cur.size >= 12) return U.toast('Máximo de 12 itens', true); cur.add(k); } e.currentTarget.classList.toggle('on', cur.has(k)); o.metrics = Object.keys(HW_M).filter((x) => cur.has(x)); ch(); } })));
       box.append(field('Modelo', chips(o.template || 'rings', HW_T, (v) => set('template', v))), field('Cor', swatchRow(o.accent || '#30D158', (c) => set('accent', c))), field('O que mostrar (até 12)', mw),
-        field('Disco monitorado', text(o.drive, 'C', (v) => set('drive', v.trim().slice(0, 3)), '90px')),
-        h('p', { class: 'note', text: 'Temperatura da CPU precisa do LibreHardwareMonitor (Ajustes › Monitor de hardware). GPU NVIDIA funciona sozinha.' }));
+        field('Disco monitorado', text(o.drive, 'C', (v) => set('drive', v.trim().slice(0, 3)), '90px')));
+      const gf = field('Placa de vídeo', h('p', { class: 'note', text: 'Procurando as placas de vídeo…' }));
+      box.append(gf, h('p', { class: 'note', text: 'Placas NVIDIA e AMD funcionam sozinhas. Temperatura da CPU: nos Ryzen com vídeo integrado vem do próprio chip; nos outros, precisa do LibreHardwareMonitor (Ajustes › Monitor de hardware).' }));
+      U.gpuList().then((gs) => {
+        const sel = o.gpu === 'both' ? 'both' : Number(o.gpu) === 1 ? '1' : '0';
+        gf.lastChild.replaceWith(gs.length < 2 ? h('p', { class: 'note', text: gs.length ? 'Uma placa encontrada: ' + gs[0].short + '.' : 'Nenhuma placa de vídeo encontrada.' })
+          : chips(sel, [['0', gs[0].short], ['1', gs[1].short], ['both', 'As duas']], (v) => set('gpu', v === 'both' ? 'both' : Number(v))));
+      });
     } else if (t === 'social') {
       const sel = new Set(o.accounts || []);
       const list = S.social || [];
