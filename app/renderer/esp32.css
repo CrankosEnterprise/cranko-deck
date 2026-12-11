@@ -1,6 +1,6 @@
 /* Cranko Deck - aba "Placa ESP32" */
-@font-face { font-family: 'CDMont'; font-weight: 500; font-style: normal; src: url('../assets/fonts/montserrat-latin-500-normal.woff2') format('woff2'); }
-@font-face { font-family: 'CDMont'; font-weight: 700; font-style: normal; src: url('../assets/fonts/montserrat-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'CDMont'; font-weight: 500; font-style: normal; src: url('../../assets/fonts/montserrat-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'CDMont'; font-weight: 700; font-style: normal; src: url('../../assets/fonts/montserrat-latin-700-normal.woff2') format('woff2'); }
 
 .esp-head { display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
 .esp-head .grow { flex: 1; min-width: 260px; }
