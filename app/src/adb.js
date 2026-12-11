@@ -8,9 +8,13 @@ const EventEmitter = require('events');
 
 const PT_URL = 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip';
 
+// ADB_MDNS=0: sem isso o servidor do adb escuta a porta UDP 5353 (mDNS, depuração sem fio) em todas as redes,
+// e o Firewall do Windows pede permissão para o adb.exe. O app só usa USB + adb reverse, então não precisa dela.
+const ADB_ENV = Object.assign({}, process.env, { ADB_MDNS: '0' });
+
 function defaultExec(file, args, opts) {
   return new Promise((resolve) => {
-    execFile(file, args, { windowsHide: true, timeout: (opts && opts.timeout) || 8000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile(file, args, { windowsHide: true, env: ADB_ENV, timeout: (opts && opts.timeout) || 8000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
       resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout: String(stdout || ''), stderr: String(stderr || (err && err.message) || '') });
     });
   });
