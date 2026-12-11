@@ -1,6 +1,8 @@
 // Cranko Deck - lógica da tela. Cada método corresponde ao de mesmo nome em shared/esp/sim.js.
 #include "device.h"
 #include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
 
 static int iabs(int a) { return a < 0 ? -a : a; }
 
@@ -12,12 +14,27 @@ bool BoardCfg::parse(JsonObjectConst h) {
   JsonObjectConst b = h["board"];
   brightness = b["brightness"] | 100; ldr = b["ldr"] | false; led = b["led"] | true; click = b["click"] | true; volume = b["volume"] | 40; rotate = b["rotate"] | false;
   JsonObjectConst n = b["night"]; nightOn = n["on"] | false; nightFrom = n["from"] | 22; nightTo = n["to"] | 7; nightLevel = n["level"] | 20;
-  JsonObjectConst s = h["saver"]; saverOn = s["on"] | true; saverAfter = s["after"] | 5; saverMode = s["mode"] | "clock";
-  JsonObjectConst o = h["offline"]; offlineOn = (o["on"] | 1) != 0;
+  JsonObjectConst s = h["saver"]; saverOn = s["on"] | true; saverAfter = s["after"] | 5; saverMode = s["mode"] | "clock"; saverLevel = s["level"] | 100;
+  JsonObjectConst o = h["offline"]; offlineOn = (o["on"] | 1) != 0; offlineSaver = (o["saver"] | 1) != 0;
+  hasMac = false; const char* m = o["mac"] | "";
+  if (strlen(m) == 17) {
+    unsigned v[6];
+    if (sscanf(m, "%2x:%2x:%2x:%2x:%2x:%2x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6) { for (int i = 0; i < 6; i++) mac[i] = (uint8_t)v[i]; hasMac = true; }
+  }
   hasPos = !o["lat"].isNull() && !o["lon"].isNull(); lat = o["lat"] | 0.0; lon = o["lon"] | 0.0;
   hash = h["hash"] | 0u; pack = h["pack"] | 0u;
   loaded = !pages.empty();
   return loaded;
+}
+
+// texto do rodapé da tela sem PC (igual a offSince() de shared/esp/values.js)
+std::string offSince(int min) {
+  char b[64];
+  if (min < 1) return "Desligado h\xC3\xA1 menos de 1 min";
+  if (min < 60) { snprintf(b, sizeof b, "Desligado h\xC3\xA1 %d min", min); return b; }
+  const int h = min / 60;
+  if (h < 24) { const int m = min % 60; if (m) snprintf(b, sizeof b, "Desligado h\xC3\xA1 %d h %d min", h, m); else snprintf(b, sizeof b, "Desligado h\xC3\xA1 %d h", h); return b; }
+  const int d = h / 24; snprintf(b, sizeof b, "Desligado h\xC3\xA1 %d %s", d, d == 1 ? "dia" : "dias"); return b;
 }
 
 // ---------- dados ----------
@@ -34,6 +51,7 @@ void Device::setConfig(const BoardCfg& c) {
 }
 void Device::setOffline(bool on, const char* msg) {
   if (offline == on) return;
+  if (on) { offAt = lastNow; offMin = -1; }
   offline = on; local.setStr("off.msg", on && msg ? msg : ""); dirty = true;
 }
 void Device::gotoId(const std::string& id, uint32_t now) {
@@ -66,7 +84,7 @@ int Device::level(int hour) const {
     const bool inR = cfg.nightFrom <= cfg.nightTo ? (hour >= cfg.nightFrom && hour < cfg.nightTo) : (hour >= cfg.nightFrom || hour < cfg.nightTo);
     if (inR && cfg.nightLevel < lv) lv = cfg.nightLevel;
   }
-  if (saver && cfg.saverMode == "off") lv = 0;
+  if (saver) { if (cfg.saverMode == "off") lv = 0; else if (cfg.saverLevel < lv) lv = cfg.saverLevel; }
   return lv < 0 ? 0 : (lv > 100 ? 100 : lv);
 }
 int Device::nightAlpha(int hour) const { const int a = ((100 - level(hour)) * 230 + 50) / 100; return a < 0 ? 0 : (a > 255 ? 255 : a); }
@@ -107,8 +125,13 @@ void Device::renderStrip(Frame& F, int y0, uint16_t* tmp, uint32_t now) {
 
 bool Device::tick(uint32_t now, int hour) {
   if (hour != lastHour) { lastHour = hour; dirty = true; }
-  if (cfg.saverOn && !saver && !offline && now - idleAt > (uint32_t)(cfg.saverAfter > 0 ? cfg.saverAfter : 1) * 60000u) { saver = true; dirty = true; }
-  if (saver && (now - lastSs > 30000u || lastSs == 0)) { lastSs = now; local.setNum("ss.dx", host ? host->rnd(-60, 60) : 0); local.setNum("ss.dy", host ? host->rnd(-45, 45) : 0); dirty = true; }
+  lastNow = now;
+  if (cfg.saverOn && !saver && (!offline || cfg.offlineSaver) && now - idleAt > (uint32_t)(cfg.saverAfter > 0 ? cfg.saverAfter : 1) * 60000u) { saver = true; dirty = true; }
+  if (saver && (now - lastSs > 30000u || lastSs == 0)) {
+    lastSs = now; const int dx = host ? host->rnd(-60, 60) : 0, dy = host ? host->rnd(-45, 45) : 0;
+    local.setNum("ss.dx", dx); local.setNum("ss.dy", dy); local.setNum("ss.hx", dx / 2); local.setNum("ss.hy", dy / 2); dirty = true;
+  }
+  if (offline) { const int m = (int)((now - offAt) / 60000u); if (m != offMin) { offMin = m; local.setStr("off.since", offSince(m)); dirty = true; } }
   const uint32_t sec = now / 1000; if (sec != lastSec) { lastSec = sec; dirty = true; }
   if (tr.on) { dirty = true; if (now - tr.t0 >= tr.ms + 40) { tr.on = false; from.clear(); } }
   if (toastT && toastT + 50 > now) dirty = true;
@@ -137,7 +160,14 @@ void Device::slide(const Hit& h, int x, int y, uint32_t now) {
 void Device::onDown(int x, int y, uint32_t now) {
   idleAt = now;
   if (saver) { saver = false; dirty = true; down = Down(); down.on = true; down.consumed = true; return; }
-  if (offline) { down = Down(); down.on = true; down.consumed = true; return; }
+  if (offline) {   // sem PC: só os botões da própria tela (Ligar o PC)
+    const ValView v = view();
+    for (const Hit& h : offlinePg.hits) {
+      if (!h.ifk.empty() && !truthy(v.get(h.ifk))) continue;
+      if (x >= h.x && y >= h.y && x < h.x + h.w && y < h.y + h.h) { doClick(); if (host) host->cmd(h.n, h.a); break; }
+    }
+    down = Down(); down.on = true; down.consumed = true; return;
+  }
   if (confirm.on) {
     const rz::ConfirmBox b = rz::confirmBox(SPEC_W, SPEC_H);
     auto inR = [&](const rz::Box& r) { return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h; };

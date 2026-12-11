@@ -16,8 +16,10 @@ struct BoardCfg {
   uint32_t accent = 0x0A84FF; std::string transition = "slide";
   int brightness = 100; bool ldr = false, led = true, click = true, rotate = false; int volume = 40;
   bool nightOn = false; int nightFrom = 22, nightTo = 7, nightLevel = 20;
-  bool saverOn = true; int saverAfter = 5; std::string saverMode = "clock";
+  bool saverOn = true; int saverAfter = 5; std::string saverMode = "clock"; int saverLevel = 100;
   bool offlineOn = true; bool hasPos = false; double lat = 0, lon = 0;
+  bool offlineSaver = true;                 // tela de descanso também sem o PC
+  bool hasMac = false; uint8_t mac[6] = { 0 };   // placa de rede do PC (para ligar pela rede)
   uint32_t hash = 0, pack = 0;
   bool parse(JsonObjectConst h);
 };
@@ -33,6 +35,8 @@ class Host {
   virtual void click() = 0;
   virtual int rnd(int lo, int hi) = 0;
 };
+
+std::string offSince(int minutes);   // "PC desligado há 2 h 15 min"
 
 class Device {
  public:
@@ -66,7 +70,8 @@ class Device {
   struct Down { bool on = false, consumed = false, pressed = false, moved = false, longFired = false; int x = 0, y = 0; uint32_t t = 0, sent = 0; int hit = -1; } down;
   struct Confirm { bool on = false; std::string title; Hit hit; } confirm;
   std::string toastMsg; bool toastErr = false; uint32_t toastT = 0;
-  uint32_t idleAt = 0, lastBgTap = 0, lastSs = 0, lastSec = 0;
+  uint32_t idleAt = 0, lastBgTap = 0, lastSs = 0, lastSec = 0, offAt = 0;
+  int offMin = -1; uint32_t lastNow = 0;
   int lastHour = -1;
 
   ValView view() const { ValView v; v.L[0] = &local; v.L[1] = &timev; v.L[2] = &vals; return v; }

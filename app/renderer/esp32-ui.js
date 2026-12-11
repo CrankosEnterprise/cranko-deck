@@ -97,7 +97,9 @@
         if (E.mode === 'edit') return;
         const r = await inv('esp:press', { page, i, long }); if (!r.ok && E.dev) E.dev.showToast(r.error || 'Falhou', true);
       },
-      cmd: async (n, a) => { if (E.mode === 'edit') return; const r = await inv('esp:cmd', { n, a }); if (r && r.ok === false && r.error && E.dev) E.dev.showToast(r.error, true); },
+      cmd: async (n, a) => {
+        if (n === 'pc:wake') { if (E.dev) E.dev.showToast('Na placa, isto liga o PC pela rede'); return; }
+        if (E.mode === 'edit') return; const r = await inv('esp:cmd', { n, a }); if (r && r.ok === false && r.error && E.dev) E.dev.showToast(r.error, true); },
       gesture: async (g) => { if (E.mode === 'edit') return; const r = await inv('esp:gesture', { g }); if (r && r.ok === false && r.error && E.dev) E.dev.showToast(r.error, true); },
       pageView: (id) => { const i = E.esp.pages.findIndex((p) => p.id === id); if (i >= 0 && i !== E.page) { E.page = i; E.sel = -1; drawRail(); drawInspector(); overlay(); } },
       click: clickSound
@@ -585,15 +587,50 @@
     box.append(card('Modo noturno', 'moon', '#5E5CE6',
       row('Escurecer à noite', null, U.sw(n.on, (v) => { n.on = v; save(); drawSettings(); })),
       n.on ? [row('Das (hora)', null, num(n.from, 0, 23, (v) => { n.from = v; save(); })), row('Até (hora)', null, num(n.to, 0, 23, (v) => { n.to = v; save(); })), row('Brilho à noite', null, range(n.level, 1, 100, (v) => { n.level = v; save(); }))] : null));
+    const setSv = (k, redraw) => (v) => { sv[k] = v; save(); if (redraw) drawSettings(); };
+    const analog = sv.clock === 'analog' || sv.clock === 'minimal';
     box.append(card('Tela de descanso', 'clock', '#22D3EE',
-      row('Ligar', null, U.sw(sv.on, (v) => { sv.on = v; save(); drawSettings(); })),
-      sv.on ? [row('Depois de (min)', null, num(sv.after, 1, 240, (v) => { sv.after = v; save(); })), F('Modo', seg([['clock', 'Relógio flutuante'], ['dim', 'Escuro'], ['off', 'Apagada']], sv.mode, (v) => { sv.mode = v; save(); drawSettings(); }))] : null));
+      row('Ligar', null, U.sw(sv.on, setSv('on', true))),
+      sv.on ? [
+        row('Depois de (min)', null, num(sv.after, 1, 240, setSv('after'))),
+        F('Modo', seg([['clock', 'Relógio'], ['dim', 'Escuro'], ['off', 'Apagada']], sv.mode, setSv('mode', true))),
+        ...(sv.mode === 'clock' ? [
+          F('Estilo do relógio', seg([['digital', 'Digital'], ['seconds', 'Com segundos'], ['analog', 'Analógico'], ['minimal', 'Minimalista']], sv.clock, setSv('clock', true))),
+          analog ? null : F('Formato', seg([['24', '24 horas'], ['12', '12 horas (AM/PM)']], sv.h24 === false ? '12' : '24', (v) => { sv.h24 = v === '24'; save(); })),
+          F('Cor do relógio', seg([['accent', 'Tema'], ['white', 'Branco'], ['soft', 'Cinza suave'], ['custom', 'Escolher']], sv.color, setSv('color', true))),
+          sv.color === 'custom' ? row('Cor', null, color(sv.custom, setSv('custom'))) : null,
+          row('Mostrar a data', null, U.sw(sv.date !== false, setSv('date'))),
+          row('Mostrar a temperatura', 'Quando houver clima', U.sw(!!sv.temp, setSv('temp'))),
+          row('Mudar de posição', 'Anda um pouco a cada 30 segundos', U.sw(sv.move !== false, setSv('move')))
+        ] : []),
+        sv.mode !== 'off' ? row('Brilho no descanso', null, range(sv.level, 1, 100, setSv('level'))) : null,
+        h('div', { class: 'esp-btns' }, h('button', { class: 'btn sm', text: 'Ver na placa virtual', onclick: () => { if (E.dev) { E.dev.idleAt = Date.now(); E.dev.startSaverNow(); overlay(); } } }))
+      ] : null));
     box.append(card('Som e LED', 'volup', '#FF9F0A',
       row('Clique ao tocar', 'Pelo alto-falante da placa', U.sw(b.click, (v) => { b.click = v; save(); drawSettings(); })),
       b.click ? row('Volume do clique', null, range(b.volume, 0, 100, (v) => { b.volume = v; save(); })) : null,
       row('LED RGB de status', 'Verde conectada · azul Wi‑Fi · vermelho sem PC', U.sw(b.led, (v) => { b.led = v; save(); }))));
+    const off = E.esp.offline; const setOff = (k, redraw) => (v) => { off[k] = v; save(); if (redraw) drawSettings(); };
+    const macIn = h('input', { type: 'text', value: off.mac || '', placeholder: 'AA:BB:CC:DD:EE:FF', maxlength: 17, style: { width: '150px', fontFamily: 'monospace' } });
+    macIn.addEventListener('change', () => {
+      const v = macIn.value.trim().toUpperCase().replace(/-/g, ':');
+      if (v && !/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(v)) { toast('Endereço inválido. Use o formato AA:BB:CC:DD:EE:FF', true); macIn.value = off.mac || ''; return; }
+      off.mac = v; macIn.value = v; save();
+    });
+    const detect = async (quiet) => { const r = await inv('esp:pcMac'); if (r && r.mac) { off.mac = r.mac; macIn.value = r.mac; save(); if (!quiet) toast('Placa de rede encontrada: ' + r.mac); } else if (!quiet) toast('Não achei a placa de rede do PC', true); };
+    if (off.wake !== false && !off.mac) detect(true);
     box.append(card('Sem o PC', 'wifi', '#30D158',
-      row('Modo offline', 'PC desligado: relógio e clima direto pelo Wi‑Fi da placa', U.sw(E.esp.offline.on, (v) => { E.esp.offline.on = v; save(); }))));
+      row('Clima pela internet', 'PC desligado: a placa busca o clima sozinha pelo Wi‑Fi', U.sw(off.on, setOff('on', true))),
+      off.on ? row('Previsão dos próximos 3 dias', null, U.sw(off.forecast !== false, setOff('forecast'))) : null,
+      F('Relógio', seg([['digital', 'Digital'], ['analog', 'Analógico']], off.clock, setOff('clock'))),
+      row('Há quanto tempo o PC está desligado', null, U.sw(off.since !== false, setOff('since'))),
+      row('Tela de descanso também sem o PC', sv.on ? 'Depois de ' + sv.after + ' min sem toque' : 'Ligue a tela de descanso acima', U.sw(off.saver !== false, setOff('saver'))),
+      row('Botão "Ligar o PC"', 'Liga o PC pela rede (Wake-on-LAN)', U.sw(off.wake !== false, setOff('wake', true))),
+      off.wake !== false ? [
+        row('Placa de rede do PC', 'Endereço MAC', h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, macIn, h('button', { class: 'btn sm', text: 'Detectar', onclick: () => detect(false) }))),
+        h('div', { class: 'mini', text: 'Para funcionar, ative o Wake-on-LAN na BIOS e nas propriedades da placa de rede do Windows. Em geral só funciona com o PC no cabo de rede, e a placa precisa estar no Wi‑Fi.' })
+      ] : null,
+      h('div', { class: 'esp-btns' }, h('button', { class: 'btn sm', text: E.offline ? 'Voltar ao normal na placa virtual' : 'Ver na placa virtual', onclick: () => { E.offline = !E.offline; if (E.dev) E.dev.setOffline(E.offline); drawTools(); overlay(); drawSettings(); } }))));
     box.append(card('Manutenção', 'refresh', '#8E8E93',
       h('div', { class: 'esp-btns' },
         h('button', { class: 'btn sm', text: 'Calibrar toque', disabled: !on, onclick: () => { inv('esp:calibrate'); toast('Toque nos alvos que aparecem na placa'); } }),

@@ -36,6 +36,7 @@ function wireEspIpc({ ipcMain, dialog, BrowserWindow, store, secrets, esp, onCha
   // valores ao vivo para o simulador (e mantém os serviços ligados enquanto a aba está aberta)
   h('esp:vals', () => { esp.simSeen = Date.now(); esp.sync(); return { vals: esp.vals(), nav: esp.nav, cover: esp.coverPixels() ? esp.cover.key : '' }; });
   h('esp:cover', () => { const c = esp.coverPixels(); return c ? { key: c.key, w: c.w, h: c.h, b64: c.data.toString('base64') } : null; });
+  h('esp:pcMac', () => ({ mac: esp.link.pcMac() }));
   h('esp:press', (p) => esp.press(String(p.page || ''), p.i | 0, !!p.long));
   h('esp:cmd', (p) => esp.cmd(String(p.n || ''), p.a));
   h('esp:gesture', (p) => esp.gesture(String(p.g || '')));

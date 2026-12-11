@@ -136,6 +136,7 @@ class EspService {
     if (name === 'mixer:set') { const a = arg || {}; return this.mixer.set(a.i | 0, Math.max(0, Math.min(100, a.v | 0))); }
     if (name === 'mixer:mute') return this.mixer.mute(arg | 0);
     if (name === 'net:test') return this.speedTest();
+    if (name === 'pc:wake') return { ok: true };   // só faz sentido na placa, com o PC desligado
     return { ok: false, error: 'Comando desconhecido' };
   }
   async gesture(g) {

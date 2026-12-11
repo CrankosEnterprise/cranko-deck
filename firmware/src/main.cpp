@@ -4,6 +4,7 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <WiFiUdp.h>
 #include <ArduinoJson.h>
 #include <esp_random.h>
 #include <sys/time.h>
@@ -81,6 +82,19 @@ static void brightnessTick(uint32_t now) {
   if (b != curBright) { curBright = b; lcd.setBrightness(b); }
 }
 
+// ---------- ligar o PC pela rede (Wake-on-LAN): 6 x FF + 16 x o MAC, em broadcast UDP ----------
+static void wakePc() {
+  const uint32_t now = millis();
+  if (!dev.cfg.hasMac) { dev.showToast("Falta o PC: abra o app > Placa > Sem o PC", true, now); return; }
+  if (WiFi.status() != WL_CONNECTED) { dev.showToast("Sem Wi\xE2\x80\x91" "Fi: n\xC3\xA3o consigo ligar o PC", true, now); return; }
+  uint8_t pkt[102]; memset(pkt, 0xFF, 6);
+  for (int i = 0; i < 16; i++) memcpy(pkt + 6 + i * 6, dev.cfg.mac, 6);
+  WiFiUDP udp; const IPAddress targets[2] = { WiFi.broadcastIP(), IPAddress(255, 255, 255, 255) };
+  for (int rep = 0; rep < 3; rep++)
+    for (const IPAddress& ip : targets) for (uint16_t port : { (uint16_t)9, (uint16_t)7 }) { udp.beginPacket(ip, port); udp.write(pkt, sizeof pkt); udp.endPacket(); }
+  dev.showToast("Sinal enviado: ligando o PC", false, now);
+}
+
 // ---------- interface com a lógica da tela ----------
 class App : public Host {
  public:
@@ -89,6 +103,7 @@ class App : public Host {
     JsonDocument d; d["page"] = page.c_str(); d["i"] = i; d["long"] = lg; sendJson(FR_PRESS, d);
   }
   void cmd(const std::string& n, const std::string& a) override {
+    if (n == "pc:wake") { wakePc(); return; }   // botão da tela sem PC: a própria placa resolve
     JsonDocument d; d["n"] = n.c_str(); if (!a.empty()) d["a"] = serialized(a.c_str()); sendJson(FR_CMD, d);
   }
   void gesture(const char* g, const std::string& page) override { JsonDocument d; d["g"] = g; d["page"] = page.c_str(); sendJson(FR_GESTURE, d); }
@@ -198,7 +213,7 @@ static void offlineWeather(uint32_t now) {
   if (lastWx && now - lastWx < 15 * 60000u) return;
   lastWx = now ? now : 1;
   char url[256];
-  snprintf(url, sizeof url, "http://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto", dev.cfg.lat, dev.cfg.lon);
+  snprintf(url, sizeof url, "http://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=temperature_2m,weather_code,is_day,relative_humidity_2m,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=4&timezone=auto", dev.cfg.lat, dev.cfg.lon);
   HTTPClient http; http.setTimeout(6000);
   if (!http.begin(url)) return;
   if (http.GET() == 200) {
@@ -209,6 +224,18 @@ static void offlineWeather(uint32_t now) {
       dev.vals.setStr("wx.kind", wxKind(code, day)); dev.vals.setStr("wx.desc", wxText(code));
       if (!d["daily"]["temperature_2m_max"][0].isNull())
         dev.vals.setStr("wx.mm.t", "M\xC3\xA1x " + degTxt(d["daily"]["temperature_2m_max"][0] | 0.0) + " \xC2\xB7 M\xC3\xADn " + degTxt(d["daily"]["temperature_2m_min"][0] | 0.0));
+      char b[48];
+      snprintf(b, sizeof b, "Umid. %ld%% \xC2\xB7 %ld km/h", (long)floor((d["current"]["relative_humidity_2m"] | 0.0) + 0.5), (long)floor((d["current"]["wind_speed_10m"] | 0.0) + 0.5));
+      dev.vals.setStr("wx.hw.t", b);
+      // próximos dias (mesmas chaves e textos de ValueBook.weather no PC)
+      JsonArrayConst days = d["daily"]["time"];
+      for (int i = 0; i < 4 && i < (int)days.size(); i++) {
+        int y = 0, mo = 0, dd = 0; if (sscanf(days[i] | "", "%d-%d-%d", &y, &mo, &dd) != 3) continue;
+        const std::string p = "wx.d" + std::to_string(i);
+        dev.vals.setStr(p + ".lbl", i == 0 ? "Hoje" : dayShortCap(dowOf(y, mo, dd)));
+        dev.vals.setStr(p + ".kind", wxKind(d["daily"]["weather_code"][i] | 3, true));
+        dev.vals.setStr(p + ".t", degTxt(d["daily"]["temperature_2m_max"][i] | 0.0) + "/" + degTxt(d["daily"]["temperature_2m_min"][i] | 0.0));
+      }
       dev.dirty = true;
     }
   }

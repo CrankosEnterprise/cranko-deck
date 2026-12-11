@@ -20,8 +20,18 @@
       'time.hm': hm, 'time.hms': hm + ':' + p2(t.s), 'time.s': p2(t.s),
       'time.hm12': h12 + ':' + p2(t.mi), 'time.hms12': h12 + ':' + p2(t.mi) + ':' + p2(t.s), 'time.ampm': t.h < 12 ? 'AM' : 'PM',
       'time.dow': DAYS_LONG[t.dow], 'time.dm': t.d + ' de ' + MONTHS[t.mo],
-      'time.date': DAYS[t.dow] + ', ' + t.d + ' ' + MON3[t.mo]
+      'time.date': DAYS[t.dow] + ', ' + t.d + ' ' + MON3[t.mo],
+      // ângulos dos ponteiros do relógio analógico (graus, 0 = 12 horas)
+      'time.ah': (t.h % 12) * 30 + (t.mi >> 1), 'time.am': t.mi * 6 + ((t.s / 10) | 0), 'time.as': t.s * 6
     };
+  }
+  // texto do rodapé da tela sem PC (o firmware monta o mesmo em core/device.cpp)
+  function offSince(min) {
+    if (min < 1) return 'Desligado há menos de 1 min';
+    if (min < 60) return 'Desligado há ' + min + ' min';
+    const h = Math.floor(min / 60);
+    if (h < 24) { const m = min % 60; return 'Desligado há ' + h + ' h' + (m ? ' ' + m + ' min' : ''); }
+    const d = Math.floor(h / 24); return 'Desligado há ' + d + (d === 1 ? ' dia' : ' dias');
   }
   function timeValsOf(date) { return timeVals({ mo: date.getMonth(), d: date.getDate(), h: date.getHours(), mi: date.getMinutes(), s: date.getSeconds(), dow: date.getDay() }); }
 
@@ -98,6 +108,7 @@
     const d0 = w.daily && w.daily[0];
     out['wx.mm.t'] = d0 ? 'Máx ' + deg(d0.max) + ' · Mín ' + deg(d0.min) : '';
     out['wx.extra.t'] = 'Sensação ' + deg(n.feels) + ' · Umid. ' + R(n.humidity) + '% · Vento ' + R(n.wind) + ' km/h';
+    out['wx.hw.t'] = 'Umid. ' + R(n.humidity) + '% · ' + R(n.wind) + ' km/h';
     const hours = (w.hourly || []).filter((x) => new Date(x.t).getTime() >= Date.now() - 3600000).slice(0, 5);
     hours.forEach((x, i) => { out['wx.h' + i + '.lbl'] = p2(new Date(x.t).getHours()) + 'h'; out['wx.h' + i + '.kind'] = wxKind(x.code, x.isDay !== false); out['wx.h' + i + '.t'] = deg(x.temp); });
     (w.daily || []).slice(0, 4).forEach((x, i) => {
@@ -168,5 +179,5 @@
     return out;
   };
 
-  return { timeVals, timeValsOf, ValueBook, wxKind, mmss, rate, speedN, size, driveKind, pm, WX_TEXT, DAYS, DAYS_LONG, MONTHS, MON3 };
+  return { timeVals, timeValsOf, offSince, ValueBook, wxKind, mmss, rate, speedN, size, driveKind, pm, WX_TEXT, DAYS, DAYS_LONG, MONTHS, MON3 };
 });

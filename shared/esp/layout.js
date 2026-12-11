@@ -389,28 +389,137 @@
   }
 
   // ---------- tela de descanso e modo sem PC ----------
+  // relógio analógico: centro (cx,cy), raio R. o = { col (ponteiros), sec (cor do ponteiro de segundos, ou nada),
+  // dial 'full' (aro + 12 marcadores) | 'dots' (4 pontos), face (fundo do mostrador, opcional), ring, tick, mv (dx/dy) }
+  function analogClock(cx, cy, R, o) {
+    const items = []; const add = (it) => items.push(Object.assign(it, o.mv || {}));
+    const D = 2 * R + 1;
+    if (o.face) add({ k: 'r', x: cx - R, y: cy - R, w: D, h: D, r: R + 1, c: o.face });
+    if (o.dial === 'full') {
+      add({ k: 'r', x: cx - R, y: cy - R, w: D, h: D, r: R + 1, c: o.ring, o: 1, bw: 2, bc: o.ring });
+      for (let i = 0; i < 12; i++) {
+        const big = i % 3 === 0;
+        add({ k: 'h', x: cx, y: cy, an: i * 30, l0: R - (big ? Math.round(R * 0.2) : Math.round(R * 0.12)) - 4, l1: R - 6, w: big ? 3 : 2, c: big ? o.col : o.tick });
+      }
+    } else if (o.dial === 'dots') {
+      for (let i = 0; i < 4; i++) add({ k: 'h', x: cx, y: cy, an: i * 90, l0: R - 4, l1: R - 4, w: Math.max(4, Math.round(R / 14)), c: o.tick });
+    }
+    add({ k: 'h', x: cx, y: cy, v: 'time.ah', l0: -Math.round(R * 0.1), l1: Math.round(R * 0.5), w: Math.max(4, Math.round(R / 12)), c: o.col });
+    add({ k: 'h', x: cx, y: cy, v: 'time.am', l0: -Math.round(R * 0.1), l1: Math.round(R * 0.8), w: Math.max(3, Math.round(R / 18)), c: o.col });
+    if (o.sec) add({ k: 'h', x: cx, y: cy, v: 'time.as', l0: -Math.round(R * 0.2), l1: Math.round(R * 0.86), w: 2, c: o.sec });
+    const dot = Math.max(3, Math.round(R / 16));
+    add({ k: 'r', x: cx - dot, y: cy - dot, w: 2 * dot + 1, h: 2 * dot + 1, r: dot + 1, c: o.sec || o.col });
+    return items;
+  }
+  function saverColor(t, sv) {
+    if (sv.color === 'white') return '#FFFFFF';
+    if (sv.color === 'soft') return '#8B90A0';
+    if (sv.color === 'custom' && hexOk(sv.custom)) return sv.custom;
+    return t.accent;
+  }
+  // linha de baixo da tela de descanso: data e/ou temperatura (a temperatura só aparece quando existe)
+  function infoLine(x, y, w, h, f, c, date, temp, mv) {
+    const it = (v, cond) => Object.assign({ k: 't', x, y, w, h, f, c, al: 1, v }, cond, mv);
+    if (date && temp) return [it('{time.date}  ·  {wx.temp.t}', { if: 'wx.temp.t' }), it('{time.date}', { nif: 'wx.temp.t' })];
+    if (date) return [it('{time.date}', {})];
+    if (temp) return [it('{wx.temp.t}', { if: 'wx.temp.t' })];
+    return [];
+  }
   function saverPage(ctx) {
     const { t, esp } = ctx; const sv = esp.saver || {}; const items = [{ k: 'r', x: 0, y: 0, w: W, h: H, c: '#000000' }];
-    if (sv.mode === 'dim') items.push({ k: 't', x: W - 130, y: H - 30, w: 120, h: 24, f: 3, c: '#3A3D46', al: 2, v: '{time.hm}' });
-    else if (sv.mode !== 'off') {
-      items.push({ k: 't', x: 0, y: (H >> 1) - 46, w: W, h: 72, f: 7, c: t.accent, al: 1, v: '{time.hm}', dx: 'ss.dx', dy: 'ss.dy' });
-      items.push({ k: 't', x: 0, y: (H >> 1) + 26, w: W, h: 20, f: 2, c: '#8B90A0', al: 1, v: '{time.date}', dx: 'ss.dx', dy: 'ss.dy' });
+    if (sv.mode === 'dim') { items.push({ k: 't', x: W - 130, y: H - 30, w: 120, h: 24, f: 3, c: '#3A3D46', al: 2, v: sv.h24 === false ? '{time.hm12}' : '{time.hm}' }); return { items, hits: [] }; }
+    if (sv.mode === 'off') return { items, hits: [] };
+    const col = saverColor(t, sv); const muted = '#8B90A0';
+    const date = sv.date !== false; const temp = !!sv.temp; const info = date || temp;
+    const analog = sv.clock === 'analog' || sv.clock === 'minimal';
+    if (analog) {
+      // o relógio analógico é grande: anda metade do digital para não sair da tela
+      const mv = sv.move === false ? {} : { dx: 'ss.hx', dy: 'ss.hy' };
+      const R = info ? 80 : 92; const total = 2 * R + 1 + (info ? 30 : 0); const cy = ((H - total) >> 1) + R;
+      const classic = sv.clock === 'analog';
+      items.push.apply(items, analogClock(W >> 1, cy, R, { col, sec: classic ? (sv.color === 'accent' || !sv.color ? '#FF453A' : t.accent) : null, dial: classic ? 'full' : 'dots', ring: '#2A2D36', tick: '#4A4E5A', mv }));
+      items.push.apply(items, infoLine(0, cy + R + 10, W, 20, 2, muted, date, temp, mv));
+      return { items, hits: [] };
     }
+    const mv = sv.move === false ? {} : { dx: 'ss.dx', dy: 'ss.dy' };
+    const secs = sv.clock === 'seconds'; const h12 = sv.h24 === false;
+    const th = secs ? 54 : 72; const total = th + (h12 ? 22 : 0) + (info ? 26 : 0); let y = (H - total) >> 1;
+    const v = secs ? (h12 ? '{time.hms12}' : '{time.hms}') : (h12 ? '{time.hm12}' : '{time.hm}');
+    items.push(Object.assign({ k: 't', x: 0, y, w: W, h: th, f: secs ? 6 : 7, c: col, al: 1, v }, mv)); y += th;
+    if (h12) { items.push(Object.assign({ k: 't', x: 0, y, w: W, h: 20, f: 3, c: col, al: 1, v: '{time.ampm}' }, mv)); y += 22; }
+    if (info) items.push.apply(items, infoLine(0, y + 4, W, 20, 2, muted, date, temp, mv));
     return { items, hits: [] };
   }
+
   function offlinePage(ctx) {
-    const { t } = ctx; const items = [background(t)];
-    items.push({ k: 't', x: 0, y: 14, w: W, h: 72, f: 7, c: t.text, al: 1, v: '{time.hm}' });
-    items.push({ k: 't', x: 0, y: 86, w: W, h: 20, f: 2, c: t.muted, al: 1, v: '{time.date}' });
-    if (!(ctx.esp.offline && ctx.esp.offline.on === false)) {
-      items.push({ k: 'r', x: 20, y: 118, w: W - 40, h: 76, r: 14, c: t.surface, if: 'wx.temp.t' });
-      items.push(Object.assign(wxIcon(ctx, 36, 132, 48, 'wx.kind'), { if: 'wx.temp.t' }));
-      items.push({ k: 't', x: 98, y: 120, w: 110, h: 70, f: 6, c: t.text, al: 0, v: '{wx.temp.t}', if: 'wx.temp.t' });
-      items.push({ k: 't', x: 190, y: 132, w: W - 220, h: 22, f: 1, c: t.text, al: 2, v: '{wx.desc}', if: 'wx.temp.t' });
-      items.push({ k: 't', x: 190, y: 156, w: W - 220, h: 20, f: 0, c: t.muted, al: 2, v: '{wx.mm.t}', if: 'wx.temp.t' });
+    const { t, esp, icons } = ctx; const off = esp.offline || {}; const items = [background(t)]; const hits = [];
+    const wxOn = off.on !== false; const analog = off.clock === 'analog'; const fc = wxOn && off.forecast !== false;
+    const since = off.since !== false; const wake = off.wake !== false;
+    const FOOT = 186;   // rodapé: há quanto tempo o PC está desligado + botão Ligar o PC
+    const dial = (cx, cy, R, cond) => analogClock(cx, cy, R, { col: t.text, sec: t.accent, dial: 'full', face: t.surface, ring: shade(t.surface, lum(t.surface) > 0.5 ? -0.12 : 0.12), tick: t.muted }).map((it) => Object.assign(it, cond));
+    // sem clima (desligado ou ainda sem dados): relógio grande no centro
+    const big = (cond) => {
+      const out = [];
+      if (analog) {
+        const R = 66; const cy = ((FOOT - (2 * R + 1) - 26) >> 1) + R;
+        out.push.apply(out, dial(W >> 1, cy, R, cond));
+        out.push(Object.assign({ k: 't', x: 0, y: cy + R + 6, w: W, h: 20, f: 2, c: t.muted, al: 1, v: '{time.dow}, {time.dm}' }, cond));
+      } else {
+        const y = (FOOT - 100) >> 1;
+        out.push(Object.assign({ k: 't', x: 0, y, w: W, h: 72, f: 7, c: t.text, al: 1, v: '{time.hm}' }, cond));
+        out.push(Object.assign({ k: 't', x: 0, y: y + 74, w: W, h: 22, f: 3, c: t.muted, al: 1, v: '{time.dow}, {time.dm}' }, cond));
+      }
+      return out;
+    };
+    if (!wxOn) items.push.apply(items, big({}));
+    else {
+      items.push.apply(items, big({ nif: 'wx.temp.t' }));
+      const W_ = { if: 'wx.temp.t' };
+      const HH = 96; const y0 = fc ? 8 : (FOOT - HH) >> 1;
+      // relógio à esquerda
+      if (analog) {
+        const R = 44; const cx = 12 + R; const cy = y0 + (HH >> 1);
+        items.push.apply(items, dial(cx, cy, R, W_));
+        items.push(Object.assign({ k: 't', x: cx + R + 10, y: cy - 24, w: 178 - (cx + R + 10), h: 26, f: 4, c: t.text, al: 0, v: '{time.hm}' }, W_));
+        items.push(Object.assign({ k: 't', x: cx + R + 10, y: cy + 4, w: 178 - (cx + R + 10), h: 16, f: 0, c: t.muted, al: 0, v: '{time.date}' }, W_));
+      } else {
+        items.push(Object.assign({ k: 't', x: 10, y: y0 + 2, w: 170, h: 68, f: 7, c: t.text, al: 0, v: '{time.hm}' }, W_));
+        items.push(Object.assign({ k: 't', x: 12, y: y0 + 70, w: 166, h: 20, f: 2, c: t.muted, al: 0, v: '{time.date}' }, W_));
+      }
+      // clima agora à direita
+      const bx = 182; const bw = W - 8 - bx;
+      items.push(Object.assign({ k: 'r', x: bx, y: y0, w: bw, h: HH, r: 12, c: t.surface }, W_));
+      items.push(Object.assign(wxIcon(ctx, bx + 4, y0 + 2, 48, 'wx.kind'), W_));
+      items.push(Object.assign({ k: 't', x: bx + 52, y: y0 + 6, w: bw - 60, h: 40, f: 5, c: t.text, al: 2, v: '{wx.temp.t}' }, W_));
+      items.push(Object.assign({ k: 't', x: bx + 8, y: y0 + 52, w: bw - 16, h: 14, f: 0, c: t.text, al: 0, v: '{wx.desc}' }, W_));
+      items.push(Object.assign({ k: 't', x: bx + 8, y: y0 + 66, w: bw - 16, h: 14, f: 0, c: t.muted, al: 0, v: '{wx.mm.t}' }, W_));
+      items.push(Object.assign({ k: 't', x: bx + 8, y: y0 + 80, w: bw - 16, h: 14, f: 0, c: t.muted, al: 0, v: '{wx.hw.t}' }, W_));
+      // próximos 3 dias
+      if (fc) {
+        cells({ x: 8, y: y0 + HH + 8, w: W - 16, h: 70 }, 3, 1, 6).forEach((b, i) => {
+          const p = 'wx.d' + (i + 1);
+          items.push(Object.assign({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 10, c: t.surface }, W_));
+          items.push(Object.assign({ k: 't', x: b.x, y: b.y + 4, w: b.w, h: 16, f: 1, c: t.muted, al: 1, v: '{' + p + '.lbl}' }, W_));
+          items.push(Object.assign(wxIcon(ctx, b.x + 8, b.y + 28, 32, p + '.kind'), W_));
+          items.push(Object.assign({ k: 't', x: b.x + 42, y: b.y + 30, w: b.w - 48, h: 28, f: 2, c: t.text, al: 1, v: '{' + p + '.t}' }, W_));
+        });
+      }
     }
-    items.push({ k: 't', x: 0, y: H - 30, w: W, h: 20, f: 0, c: t.muted, al: 1, v: '{off.msg}' });
-    return { items, hits: [] };
+    // rodapé
+    const fy = FOOT + 6; const bw = 138; const bh = 40;
+    if (wake) {
+      const bx = W - 8 - bw; const s = 20;
+      items.push({ k: 'r', x: bx, y: fy, w: bw, h: bh, r: 12, c: t.accent });
+      items.push({ k: 'i', x: bx + 10, y: fy + ((bh - s) >> 1), id: icons.id({ k: 'g', v: 'power', c: '#FFFFFF', s }) });
+      items.push({ k: 't', x: bx + 34, y: fy, w: bw - 38, h: bh, f: 3, c: '#FFFFFF', al: 0, v: 'Ligar o PC' });
+      hits.push({ t: 'cmd', n: 'pc:wake', x: bx, y: fy, w: bw, h: bh, r: 12 });
+    }
+    const tw = wake ? W - 8 - bw - 8 - 10 : W - 20; const tx = 10; const al = wake ? 0 : 1;
+    if (since) {
+      items.push({ k: 't', x: tx, y: fy, w: tw, h: 20, f: 1, c: t.text, al, v: '{off.since}' });
+      items.push({ k: 't', x: tx, y: fy + 20, w: tw, h: 18, f: 0, c: t.muted, al, v: '{off.msg}' });
+    } else items.push({ k: 't', x: tx, y: fy + 10, w: tw, h: 20, f: 0, c: t.muted, al, v: '{off.msg}' });
+    return { items, hits };
   }
 
   const BUILDERS = { buttons: pageButtons, apps: pageButtons, clock: pageClock, weather: pageWeather, hardware: pageHardware, storage: pageStorage, media: pageMedia, discord: pageDiscord, mixer: pageMixer, net: pageNet };

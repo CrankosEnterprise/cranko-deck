@@ -81,6 +81,7 @@ bool parseItem(JsonObjectConst o, Item& it) {
   const char* k = o["k"] | "";
   if (!strcmp(k, "r")) it.k = 'r'; else if (!strcmp(k, "t")) it.k = 't'; else if (!strcmp(k, "i")) it.k = 'i';
   else if (!strcmp(k, "b")) it.k = 'b'; else if (!strcmp(k, "g")) it.k = 'g'; else if (!strcmp(k, "img")) it.k = 'm';
+  else if (!strcmp(k, "h")) it.k = 'h';
   else return false;
   it.x = num(o["x"]); it.y = num(o["y"]); it.w = num(o["w"]); it.h = num(o["h"]); it.r = num(o["r"]);
   it.c = hexColor(o["c"]); it.c2 = hexColor(o["c2"]); it.bg = hexColor(o["bg"]); it.bc = hexColor(o["bc"]);
@@ -88,6 +89,7 @@ bool parseItem(JsonObjectConst o, Item& it) {
   it.f = num(o["f"]); it.al = num(o["al"]); it.ml = num(o["ml"]); it.fa = num(o["fa"]); it.bw = num(o["bw"]);
   it.o = num(o["o"]) != 0; it.vert = num(o["vert"]) != 0;
   it.id = num(o["id"]);
+  it.l0 = num(o["l0"]); it.l1 = num(o["l1"]); it.an = num(o["an"]);
   if (o["v"].is<const char*>()) it.v = str(o["v"]);
   else if (!o["v"].isNull()) { char b[16]; snprintf(b, sizeof b, "%ld", (long)num(o["v"])); it.v = b; }   // texto numérico fixo
   it.ifk = str(o["if"]); it.nifk = str(o["nif"]); it.sk = str(o["s"]); it.dxk = str(o["dx"]); it.dyk = str(o["dy"]);

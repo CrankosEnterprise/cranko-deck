@@ -21,6 +21,7 @@ void timeVals(const TimeParts& t, Vals& o) {
   o.setStr("time.dow", DAYS_LONG[t.dow % 7]);
   snprintf(b, sizeof b, "%d de %s", t.d, MONTHS[t.mo % 12]); o.setStr("time.dm", b);
   snprintf(b, sizeof b, "%s, %d %s", DAYS[t.dow % 7], t.d, MON3[t.mo % 12]); o.setStr("time.date", b);
+  o.setNum("time.ah", (t.h % 12) * 30 + (t.mi >> 1)); o.setNum("time.am", t.mi * 6 + t.s / 10); o.setNum("time.as", t.s * 6);
 }
 
 const char* wxKind(int code, bool isDay) {
@@ -43,6 +44,16 @@ const char* wxText(int code) {
     case 95: return "Trovoada"; case 96: case 99: return "Trovoada c/ granizo";
     default: return "Tempo";
   }
+}
+
+int dowOf(int y, int m, int d) {   // Sakamoto
+  static const int T[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
+  if (m < 3) y -= 1;
+  return (y + y / 4 - y / 100 + y / 400 + T[(m - 1) % 12] + d) % 7;
+}
+const char* dayShortCap(int dow) {
+  static const char* D[] = { "Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "S\xC3\xA1" "b" };
+  return D[((dow % 7) + 7) % 7];
 }
 
 std::string degTxt(double v) { char b[16]; snprintf(b, sizeof b, "%ld\xC2\xB0", (long)floor(v + 0.5)); return b; }

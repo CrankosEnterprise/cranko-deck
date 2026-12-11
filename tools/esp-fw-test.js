@@ -29,7 +29,11 @@ function sampleEsp() {
   const b = pages[0].buttons.find(Boolean);
   if (b) { b.action2 = { type: 'media', cmd: 'next' }; b.stateFrom = 'media.playing'; b.label2 = 'Tocando'; b.icon2 = 'pause'; }
   const b2 = pages[0].buttons.filter(Boolean)[1]; if (b2) b2.confirm = true;
-  return [Object.assign(base, { pages }), Object.assign(sanitizeEsp({}), { pages: pagesG, theme: 'neon', transition: 'fade' }), Object.assign(sanitizeEsp({}), { pages: pagesB, theme: 'light', style: Object.assign({}, base.style, { radius: 0, labels: false }) })];
+  // tela de descanso e sem PC: digital no primeiro, analógico no neon, minimalista/12 h no claro
+  const s1 = sanitizeEsp({ saver: { clock: 'analog', temp: true, color: 'custom', custom: '#FFAA00' }, offline: { clock: 'analog' } });
+  const s2 = sanitizeEsp({ saver: { clock: 'seconds', h24: false, temp: true, move: false }, offline: { forecast: false, since: false } });
+  const s3 = sanitizeEsp({ saver: { clock: 'minimal', date: false }, offline: { on: false, clock: 'analog', wake: false } });
+  return [Object.assign(base, { pages, saver: s2.saver }), Object.assign(s1, { pages: pagesG, theme: 'neon', transition: 'fade' }), Object.assign(s3, { pages: pagesB, theme: 'light', style: Object.assign({}, base.style, { radius: 0, labels: false }) })];
 }
 
 function sampleVals(X) {
@@ -55,7 +59,8 @@ function sampleVals(X) {
   for (const k of Object.keys(dk)) if (k.startsWith('dk.')) V[k] = dk[k];
   for (let i = 0; i < 4; i++) Object.assign(V, { ['mx.' + i + '.on']: 1, ['mx.' + i + '.name']: ['Geral', 'Spotify', 'Discord', 'Chrome'][i], ['mx.' + i + '.p']: 250 * (i + 1) - 50, ['mx.' + i + '.vol.t']: 25 * (i + 1) - 5 + '%', ['mx.' + i + '.mute']: i === 2 ? 1 : 0 });
   Object.assign(V, { 'nt.down.n': '303', 'nt.down.u': 'Mb/s', 'nt.down.on': 0, 'nt.up.n': '87,5', 'nt.up.u': 'Mb/s', 'nt.up.on': 1, 'nt.ping.t': 'Ping  13 ms', 'nt.run': 1, 'nt.prog': 640, 'nt.state': 'Medindo o upload…' });
-  Object.assign(V, { 'link.kind': 'USB', 'ss.dx': 17, 'ss.dy': -9, 'off.msg': 'Sem conexão com o PC', alert: '' });
+  Object.assign(V, { 'link.kind': 'USB', 'ss.dx': 17, 'ss.dy': -9, 'ss.hx': 8, 'ss.hy': -4, 'off.msg': 'Sem conexão com o PC', 'off.since': X.offSince(135), alert: '' });
+  Object.assign(V, { 'wx.hw.t': 'Umid. 70% · 9 km/h' });
   return V;
 }
 
@@ -70,7 +75,7 @@ async function makeFixtures() {
       const pack = X.buildPack(fonts, icons); const P = X.parsePack(pack);
       const vals = (${sampleVals.toString()})(X);
       const pages = L.pages.map((p, i) => ({ i, id: p.id, items: p.items, hits: p.hits }));
-      pages.push({ i: 100, id: '__saver', items: L.saver.items, hits: [] }, { i: 101, id: '__offline', items: L.offline.items, hits: [] });
+      pages.push({ i: 100, id: '__saver', items: L.saver.items, hits: [] }, { i: 101, id: '__offline', items: L.offline.items, hits: L.offline.hits });
       const assets = { fonts: P.fonts, icons: P.icons, images: new Map() };
       const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
       const frames = pages.map((p) => { const F = new X.Frame(320, 240); X.drawList(F, p.items, vals, assets); return b64(new Uint8Array(F.px.buffer)); });

@@ -43,6 +43,8 @@ function str(v, max) { return typeof v === 'string' ? v.slice(0, max == null ? 5
 function oneOf(v, list, def) { return list.includes(v) ? v : def; }
 function int(v, min, max, def) { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def; }
 function num(v, min, max, def) { const n = Number(v); return Number.isFinite(n) && v !== null && v !== '' ? Math.min(max, Math.max(min, n)) : def; }
+// endereço físico da placa de rede (para ligar o PC pela rede): "AA:BB:CC:DD:EE:FF" ou ''
+function mac(v) { const s = typeof v === 'string' ? v.trim().toUpperCase().replace(/-/g, ':') : ''; return /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(s) ? s : ''; }
 function hex(v, def) { return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : def; }
 function genKey() { return crypto.randomBytes(4).toString('hex'); }
 
@@ -314,11 +316,15 @@ function sanitizeEsp(raw) {
     transition: oneOf(r.transition, ['slide', 'fade', 'none'], 'slide'),
     board: { brightness: int(bd.brightness, 5, 100, 80), ldr: bool(bd.ldr, false), led: bool(bd.led, true), click: bool(bd.click, true), volume: int(bd.volume, 0, 100, 40), rotate: bool(bd.rotate, false),
       night: { on: bool(nt.on, false), from: int(nt.from, 0, 23, 22), to: int(nt.to, 0, 23, 7), level: int(nt.level, 1, 100, 15) } },
-    saver: { on: bool(sv.on, true), after: int(sv.after, 1, 240, 5), mode: oneOf(sv.mode, ['clock', 'dim', 'off'], 'clock') },
+    saver: { on: bool(sv.on, true), after: int(sv.after, 1, 240, 5), mode: oneOf(sv.mode, ['clock', 'dim', 'off'], 'clock'),
+      clock: oneOf(sv.clock, ['digital', 'seconds', 'analog', 'minimal'], 'digital'), h24: bool(sv.h24, true),
+      color: oneOf(sv.color, ['accent', 'white', 'soft', 'custom'], 'accent'), custom: hex(sv.custom, '#22D3EE'),
+      date: bool(sv.date, true), temp: bool(sv.temp, false), move: bool(sv.move, true), level: int(sv.level, 1, 100, 40) },
     gestures,
     profiles: Array.isArray(r.profiles) ? r.profiles.slice(0, 20).map((p) => ({ exe: str(p && p.exe, 80).toLowerCase().trim(), page: str(p && p.page, 30) })).filter((p) => p.exe && p.page) : [],
     profileBack: bool(r.profileBack, true),
-    offline: { on: bool(off.on, true) },
+    offline: { on: bool(off.on, true), clock: oneOf(off.clock, ['digital', 'analog'], 'digital'), forecast: bool(off.forecast, true), since: bool(off.since, true),
+      wake: bool(off.wake, true), mac: mac(off.mac), saver: bool(off.saver, true) },
     pages: Array.isArray(r.pages) && r.pages.length ? sanitizeEspPages(r.pages, grid) : sanitizeEspPages(defaultEspPages(grid), grid)
   };
 }

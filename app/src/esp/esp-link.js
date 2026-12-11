@@ -3,6 +3,7 @@
 const EventEmitter = require('events');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const { T, encode, Decoder, json } = require('./protocol');
 const { listPorts, SerialTransport, WifiServer } = require('./transports');
 const SPEC = require('../../../shared/esp/spec');
@@ -42,12 +43,30 @@ class EspLink extends EventEmitter {
     const header = {
       n: layout.pages.length, pages: layout.pages.map((p) => ({ id: p.id, name: p.name, hidden: p.hidden ? 1 : 0 })),
       accent: layout.accent, transition: esp.transition, board: esp.board, saver: esp.saver,
-      offline: { on: esp.offline.on ? 1 : 0, lat: pos.lat == null ? null : pos.lat, lon: pos.lon == null ? null : pos.lon }, pack: packHash
+      offline: { on: esp.offline.on ? 1 : 0, lat: pos.lat == null ? null : pos.lat, lon: pos.lon == null ? null : pos.lon, saver: esp.offline.saver === false ? 0 : 1, mac: esp.offline.wake === false ? '' : (esp.offline.mac || this.pcMac()) },
+      pack: packHash
     };
     const pages = layout.pages.map((p, i) => ({ i, id: p.id, items: p.items, hits: p.hits }));
-    pages.push({ i: 100, id: '__saver', items: layout.saver.items, hits: [] }, { i: 101, id: '__offline', items: layout.offline.items, hits: [] });
+    pages.push({ i: 100, id: '__saver', items: layout.saver.items, hits: [] }, { i: 101, id: '__offline', items: layout.offline.items, hits: layout.offline.hits || [] });
     header.hash = fnv1a(Buffer.from(JSON.stringify([header, pages])));
     return { header, pages, packHash, sig, at: Date.now() };
+  }
+
+  // placa de rede deste PC (para a placa ligar o PC pela rede). Prefere a que está na mesma rede da placa,
+  // depois a com cabo (o Wake-on-LAN quase sempre só funciona no cabo)
+  pcMac() {
+    const bip = (this.state.board && this.state.board.ip) || '';
+    const list = [];
+    for (const [name, addrs] of Object.entries(os.networkInterfaces())) {
+      for (const a of addrs || []) {
+        if (a.family !== 'IPv4' || a.internal || !a.mac || a.mac === '00:00:00:00:00:00') continue;
+        if (/virtual|vmware|vbox|hyper-v|vethernet|wsl|loopback|bluetooth|tailscale|zerotier|vpn/i.test(name)) continue;
+        const same = bip && a.address.split('.').slice(0, 3).join('.') === bip.split('.').slice(0, 3).join('.');
+        list.push({ mac: a.mac.toUpperCase(), score: (same ? 2 : 0) + (/wi-?fi|wlan|wireless/i.test(name) ? 0 : 1) });
+      }
+    }
+    list.sort((a, b) => b.score - a.score);
+    return list.length ? list[0].mac : '';
   }
 
   // ---------- ciclo de conexão ----------

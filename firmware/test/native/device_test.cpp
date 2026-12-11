@@ -61,6 +61,18 @@ int main(int argc, char** argv) {
   // sem PC: nada dispara
   d.setOffline(true, "x"); H.log.clear(); d.onDown(cx, cy, t); d.onUp(cx, cy, t += 40);
   expect(H.log.empty(), "sem PC os toques não vão para o PC");
+  // sem PC: o botão Ligar o PC chama o comando local
+  if (!d.offlinePg.hits.empty()) {
+    const Hit& hw = d.offlinePg.hits[0]; H.log.clear(); d.onDown(hw.x + 4, hw.y + 4, t); d.onUp(hw.x + 4, hw.y + 4, t += 40);
+    expect(has(H, "cmd pc:wake"), "sem PC o botão Ligar o PC dispara pc:wake");
+  } else printf("(tela sem PC sem botão: pulado)\n");
+  d.tick(t += 1000, 12);
+  expect(d.local.get("off.since") != nullptr, "sem PC mostra há quanto tempo");
+  // tela de descanso também sem o PC
+  d.tick(t += 61000, 12);
+  expect(d.saver, "tela de descanso liga sem o PC");
+  d.onDown(10, 10, t); d.onUp(10, 10, t += 40);
+  expect(!d.saver, "toque acorda e volta para a tela sem PC");
   d.setOffline(false, "");
   // toque longo em botão com ação de segurar
   int lg = -1; for (size_t k = 0; k < d.cur.hits.size(); k++) if (d.cur.hits[k].lg) { lg = (int)k; break; }

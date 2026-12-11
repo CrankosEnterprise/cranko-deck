@@ -24,7 +24,10 @@
     this.page = Math.max(0, i); this.dirty = true;
   };
   Device.prototype.setVals = function (v) { Object.assign(this.vals, v); this.dirty = true; };
-  Device.prototype.setOffline = function (on) { this.offline = !!on; this.local['link.kind'] = on ? '' : 'SIM'; this.local['off.msg'] = on ? 'Sem conexão com o PC' : ''; this.dirty = true; };
+  Device.prototype.setOffline = function (on) {
+    if (on && !this.offline) { this.offAt = Date.now(); this.offMin = -1; }
+    this.offline = !!on; this.local['link.kind'] = on ? '' : 'SIM'; this.local['off.msg'] = on ? 'Sem conexão com o PC' : ''; this.dirty = true;
+  };
   Device.prototype.gotoId = function (id) { const i = this.L ? this.L.pages.findIndex((p) => p.id === id) : -1; if (i >= 0) this.go(i, i > this.page ? 1 : -1); };
   Device.prototype.showToast = function (msg, err) { this.toastMsg = msg; this.toastErr = !!err; this.toastT = Date.now() + 1800; this.dirty = true; };
   Device.prototype.currentId = function () { return this.L && this.L.pages[this.page] ? this.L.pages[this.page].id : ''; };
@@ -59,7 +62,8 @@
     const b = this.esp.board || {}; let level = b.brightness == null ? 100 : b.brightness;
     const n = b.night || {};
     if (n.on) { const h = new Date().getHours(); const inR = n.from <= n.to ? (h >= n.from && h < n.to) : (h >= n.from || h < n.to); if (inR) level = Math.min(level, n.level == null ? 20 : n.level); }
-    if (this.saver && (this.esp.saver || {}).mode === 'off') level = 0;
+    const sv = this.esp.saver || {};
+    if (this.saver) level = sv.mode === 'off' ? 0 : Math.min(level, sv.level == null ? 100 : sv.level);
     return Math.max(0, Math.min(255, Math.round((100 - level) * 2.3)));
   };
   Device.prototype.render = function () {
@@ -101,8 +105,13 @@
   };
   Device.prototype.tick = function () {
     const now = Date.now(); const sv = this.esp.saver || {};
-    if (sv.on && !this.saver && !this.offline && now - this.idleAt > Math.max(1, sv.after || 5) * 60000) { this.saver = true; this.dirty = true; }
-    if (this.saver && now - this.lastSs > 30000) { this.lastSs = now; this.local['ss.dx'] = Math.round((Math.random() - 0.5) * 120); this.local['ss.dy'] = Math.round((Math.random() - 0.5) * 90); this.dirty = true; }
+    const offSaver = (this.esp.offline || {}).saver !== false;
+    if (sv.on && !this.saver && (!this.offline || offSaver) && now - this.idleAt > Math.max(1, sv.after || 5) * 60000) { this.saver = true; this.dirty = true; }
+    if (this.saver && now - this.lastSs > 30000) {
+      this.lastSs = now; const dx = Math.round((Math.random() - 0.5) * 120); const dy = Math.round((Math.random() - 0.5) * 90);
+      Object.assign(this.local, { 'ss.dx': dx, 'ss.dy': dy, 'ss.hx': Math.trunc(dx / 2), 'ss.hy': Math.trunc(dy / 2) }); this.dirty = true;
+    }
+    if (this.offline) { const m = Math.floor((now - (this.offAt || now)) / 60000); if (m !== this.offMin) { this.offMin = m; this.local['off.since'] = X.offSince(m); this.dirty = true; } }
     const sec = Math.floor(now / 1000); if (sec !== this.lastSec) { this.lastSec = sec; this.dirty = true; }
     if (this.tr || (this.toastT && this.toastT + 50 > now)) this.dirty = true;
     if (this.dirty) { this.dirty = false; this.render(); }
@@ -127,7 +136,11 @@
   Device.prototype.onDown = function (x, y) {
     this.idleAt = Date.now();
     if (this.saver) { this.saver = false; this.dirty = true; this.down = { consumed: true }; return; }
-    if (this.offline) { this.down = { consumed: true }; return; }
+    if (this.offline) {   // sem PC: só os botões da própria tela (Ligar o PC)
+      const v = this.allVals(); const hit = this.L && (this.L.offline.hits || []).find((h) => (!h.if || X.truthy(v[h.if])) && x >= h.x && y >= h.y && x < h.x + h.w && y < h.y + h.h);
+      if (hit) { this.click(); if (this.hooks.cmd) this.hooks.cmd(hit.n, hit.a); }
+      this.down = { consumed: true }; return;
+    }
     if (this.confirm) {
       const b = X.confirmBox(W, H); const inR = (r) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
       if (inR(b.yes)) { const c = this.confirm; this.confirm = null; this.click(); c.yes(); } else if (inR(b.no)) { this.confirm = null; this.click(); }

@@ -44,12 +44,13 @@ enum : uint8_t { ALT_C = 1, ALT_C2 = 2, ALT_BC = 4, ALT_ID = 8, ALT_V = 16 };
 struct ItemAlt { uint8_t mask = 0; int32_t c = -1, c2 = -1, bc = -1; int32_t id = 0; std::string v; };
 
 struct Item {
-  char k = 0;                                   // r t i b g m(imagem)
+  char k = 0;                                   // r t i b g m(imagem) h(ponteiro)
   int16_t x = 0, y = 0, w = 0, h = 0, r = 0;
   int32_t c = -1, c2 = -1, bg = -1, bc = -1;    // -1 = ausente
   int16_t a = 255; uint8_t f = 0, al = 0, ml = 0, fa = 0; int16_t bw = 0;
   bool o = false, vert = false, hasMap = false, hasAlt = false;
   int32_t id = 0;
+  int16_t l0 = 0, l1 = 0, an = 0;               // ponteiro: raios inicial/final e ângulo fixo
   std::string v, ifk, nifk, sk, dxk, dyk;
   std::vector<std::pair<std::string, int32_t>> map;   // ícone escolhido pelo valor (ex.: clima)
   ItemAlt alt;

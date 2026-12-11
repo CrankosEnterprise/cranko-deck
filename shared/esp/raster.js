@@ -9,6 +9,7 @@
      b   barra      {x,y,w,h,r?,c,bg,v(chave, 0-1000),vert?}
      g   gráfico    {x,y,w,h,c,v(chave com lista 0-1000),fa?(alfa do preenchimento)}
      img imagem     {x,y,w,h,r?,v(chave da imagem)}
+     h   ponteiro   {x,y(centro),l0,l1(do raio l0 ao l1, negativo = rabicho),w(espessura),c,an(ângulo fixo 0-359) | v(chave com o ângulo)}
    Em qualquer item: if/nif (mostra se a chave é verdadeira/falsa), s+alt (troca campos quando a chave é verdadeira),
    dx/dy (chave com deslocamento em pixels). */
 (function (root, factory) {
@@ -215,6 +216,38 @@
     }
   }
 
+  // ---------- ponteiro (relógio analógico) ----------
+  // seno em graus inteiros (x16384), tabela fixa: o firmware usa a mesma, então não há diferença de ponto flutuante
+  const SIN = [0, 286, 572, 857, 1143, 1428, 1713, 1997, 2280, 2563, 2845, 3126, 3406, 3686, 3964, 4240, 4516, 4790, 5063, 5334, 5604, 5872, 6138, 6402, 6664, 6924, 7182, 7438, 7692, 7943, 8192, 8438, 8682, 8923, 9162, 9397, 9630, 9860, 10087, 10311, 10531, 10749, 10963, 11174, 11381, 11585, 11786, 11982, 12176, 12365, 12551, 12733, 12911, 13085, 13255, 13421, 13583, 13741, 13894, 14044, 14189, 14330, 14466, 14598, 14726, 14849, 14968, 15082, 15191, 15296, 15396, 15491, 15582, 15668, 15749, 15826, 15897, 15964, 16026, 16083, 16135, 16182, 16225, 16262, 16294, 16322, 16344, 16362, 16374, 16382, 16384];
+  function isin(d) { d = ((d % 360) + 360) % 360; if (d <= 90) return SIN[d]; if (d <= 180) return SIN[180 - d]; if (d <= 270) return -SIN[d - 180]; return -SIN[360 - d]; }
+  // segmento com pontas redondas saindo do centro (x,y) no ângulo deg (0 = 12 horas, sentido horário),
+  // do raio l0 ao l1; cobertura 4x4 como rrCov, em 1/8 de pixel
+  function hand(F, x, y, deg, l0, l1, w, col, a) {
+    if (w <= 0) return;
+    x += F.ox; y += F.oy;
+    const s = isin(deg); const c = isin(deg + 90);
+    const X0 = x * 8 + 4 + (((s * l0 * 8) / 16384) | 0); const Y0 = y * 8 + 4 - (((c * l0 * 8) / 16384) | 0);
+    const X1 = x * 8 + 4 + (((s * l1 * 8) / 16384) | 0); const Y1 = y * 8 + 4 - (((c * l1 * 8) / 16384) | 0);
+    const R = w * 4; const R2 = R * R; const dx = X1 - X0; const dy = Y1 - Y0; const L2 = dx * dx + dy * dy;
+    const px0 = Math.max(F.cx0, (Math.min(X0, X1) - R) >> 3); const px1 = Math.min(F.cx1 - 1, (Math.max(X0, X1) + R) >> 3);
+    const py0 = Math.max(F.cy0, (Math.min(Y0, Y1) - R) >> 3); const py1 = Math.min(F.cy1 - 1, (Math.max(Y0, Y1) + R) >> 3);
+    for (let py = py0; py <= py1; py++) {
+      for (let px = px0; px <= px1; px++) {
+        let n = 0;
+        for (let sy = 0; sy < 4; sy++) {
+          const Sy = py * 8 + 1 + 2 * sy;
+          for (let sx = 0; sx < 4; sx++) {
+            const Sx = px * 8 + 1 + 2 * sx; const ex = Sx - X0; const ey = Sy - Y0; const u = ex * dx + ey * dy;
+            if (u <= 0) { if (ex * ex + ey * ey <= R2) n++; }
+            else if (u >= L2) { const fx = Sx - X1; const fy = Sy - Y1; if (fx * fx + fy * fy <= R2) n++; }
+            else { const cr = ex * dy - ey * dx; if (cr * cr <= R2 * L2) n++; }
+          }
+        }
+        if (n) F.put(px, py, col, (n * 16 * a) >> 8);
+      }
+    }
+  }
+
   // ---------- lista de desenho ----------
   function resolveItem(it, vals) {
     if (it.if && !truthy(vals[it.if])) return null;
@@ -248,6 +281,7 @@
       }
       case 'g': spark(F, vals[it.v], it.x, it.y, it.w, it.h, hex888(it.c), it.fa | 0); break;
       case 'img': image(F, assets.images.get(vstr(vals[it.v])), it.x, it.y, it.w, it.h, it.r | 0); break;
+      case 'h': hand(F, it.x, it.y, it.v ? (vals[it.v] | 0) : (it.an | 0), it.l0 | 0, it.l1 | 0, it.w | 0, hex888(it.c), a); break;
       default:
     }
     F.ox = ox; F.oy = oy;

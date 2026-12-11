@@ -10,3 +10,5 @@ void timeVals(const TimeParts& t, Vals& out);
 const char* wxKind(int code, bool isDay);
 const char* wxText(int code);
 std::string degTxt(double v);                     // "21°"
+int dowOf(int y, int m, int d);                   // dia da semana (0 = domingo); m 1-12
+const char* dayShortCap(int dow);                 // "Seg", "Sáb"

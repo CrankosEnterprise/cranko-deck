@@ -68,7 +68,9 @@ A aba **Placa ESP32** transforma uma ESP32-2432S028R (320×240, toque resistivo)
 - **Páginas:** Botões, Apps (ícone real do programa), Relógio, Clima, Monitor de hardware, Armazenamento (atividade de cada disco como no Gerenciador de Tarefas: % de tempo ativo, leitura e escrita por segundo), Tocando agora (com capa), Discord, Mixer de volume por app e Rede (teste de velocidade da internet como o fast.com: download, upload e ping, em Mb/s ou MB/s). Também dá para importar uma página do celular.
 - **Personalização:** 6 temas prontos + ajustes finos (cores, cantos, tamanhos, barra de status, transição) e estilo por botão; botões com estado (ex.: muda quando o Discord está mudo).
 - **Gestos e perfis:** deslizar para cima/baixo e toque duplo com ações próprias; troca automática de página conforme o programa em foco no PC.
-- **Placa:** brilho, brilho automático pelo sensor de luz, modo noturno, tela de descanso, LED RGB de status, clique sonoro e modo **sem PC** (relógio e clima direto pelo Wi-Fi da placa).
+- **Placa:** brilho, brilho automático pelo sensor de luz, modo noturno, LED RGB de status e clique sonoro.
+- **Tela de descanso:** relógio digital, com segundos, analógico ou minimalista, formato 12/24 h, cor, data, temperatura, movimento e brilho próprio.
+- **Sem PC:** relógio (digital ou analógico) e clima com previsão de 3 dias direto pelo Wi-Fi da placa, há quanto tempo o PC está desligado, tela de descanso e botão **Ligar o PC** (Wake-on-LAN).
 - **Aplicar na placa:** envia ícones, fontes e páginas pela serial; o firmware também é gravado pelo próprio app (esptool).
 
 ---

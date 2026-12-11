@@ -189,11 +189,41 @@ static void spark(Frame& F, const Val* v, int x, int y, int w, int h, uint32_t c
   }
 }
 
+// ---------- ponteiro (relógio analógico) ----------
+static const int16_t SIN[91] = { 0, 286, 572, 857, 1143, 1428, 1713, 1997, 2280, 2563, 2845, 3126, 3406, 3686, 3964, 4240, 4516, 4790, 5063, 5334, 5604, 5872, 6138, 6402, 6664, 6924, 7182, 7438, 7692, 7943, 8192, 8438, 8682, 8923, 9162, 9397, 9630, 9860, 10087, 10311, 10531, 10749, 10963, 11174, 11381, 11585, 11786, 11982, 12176, 12365, 12551, 12733, 12911, 13085, 13255, 13421, 13583, 13741, 13894, 14044, 14189, 14330, 14466, 14598, 14726, 14849, 14968, 15082, 15191, 15296, 15396, 15491, 15582, 15668, 15749, 15826, 15897, 15964, 16026, 16083, 16135, 16182, 16225, 16262, 16294, 16322, 16344, 16362, 16374, 16382, 16384 };
+static int isin(int d) { d = ((d % 360) + 360) % 360; if (d <= 90) return SIN[d]; if (d <= 180) return SIN[180 - d]; if (d <= 270) return -SIN[d - 180]; return -SIN[360 - d]; }
+static void hand(Frame& F, int x, int y, int deg, int l0, int l1, int w, uint32_t col, int a) {
+  if (w <= 0) return;
+  x += F.ox; y += F.oy;
+  const int s = isin(deg), c = isin(deg + 90);
+  const int X0 = x * 8 + 4 + (s * l0 * 8) / 16384, Y0 = y * 8 + 4 - (c * l0 * 8) / 16384;
+  const int X1 = x * 8 + 4 + (s * l1 * 8) / 16384, Y1 = y * 8 + 4 - (c * l1 * 8) / 16384;
+  const int R = w * 4; const int64_t R2 = (int64_t)R * R; const int dx = X1 - X0, dy = Y1 - Y0; const int64_t L2 = (int64_t)dx * dx + (int64_t)dy * dy;
+  const int px0 = imax(F.cx0, (imin(X0, X1) - R) >> 3), px1 = imin(F.cx1 - 1, (imax(X0, X1) + R) >> 3);
+  const int py0 = imax(F.cy0, (imin(Y0, Y1) - R) >> 3), py1 = imin(F.cy1 - 1, (imax(Y0, Y1) + R) >> 3);
+  for (int py = py0; py <= py1; py++) {
+    for (int px = px0; px <= px1; px++) {
+      int n = 0;
+      for (int sy = 0; sy < 4; sy++) {
+        const int Sy = py * 8 + 1 + 2 * sy;
+        for (int sx = 0; sx < 4; sx++) {
+          const int Sx = px * 8 + 1 + 2 * sx; const int ex = Sx - X0, ey = Sy - Y0; const int64_t u = (int64_t)ex * dx + (int64_t)ey * dy;
+          if (u <= 0) { if ((int64_t)ex * ex + (int64_t)ey * ey <= R2) n++; }
+          else if (u >= L2) { const int fx = Sx - X1, fy = Sy - Y1; if ((int64_t)fx * fx + (int64_t)fy * fy <= R2) n++; }
+          else { const int64_t cr = (int64_t)ex * dy - (int64_t)ey * dx; if (cr * cr <= R2 * L2) n++; }
+        }
+      }
+      if (n) F.put(px, py, col, (n * 16 * a) >> 8);
+    }
+  }
+}
+
 // ---------- lista de desenho ----------
 // a faixa atual cobre y em [-oy, -oy + h): itens totalmente fora dela são pulados (texto ganha folga)
 static bool outside(const Frame& F, const Item& it, int dy) {
   const int top = -F.oy, bot = top + F.h; int y0 = it.y + dy, y1 = it.y + dy + it.h;
   if (it.k == 'i') return false;               // altura do ícone só é conhecida no pacote
+  if (it.k == 'h') { const int e = imax(iabs(it.l0), iabs(it.l1)) + it.w + 2; y0 = it.y + dy - e; y1 = it.y + dy + e; return y1 <= top || y0 >= bot; }
   if (it.k == 't') { y0 -= 64; y1 += 64; } else { y0 -= 2; y1 += 2; }
   return y1 <= top || y0 >= bot;
 }
@@ -245,6 +275,7 @@ static void drawItem(Frame& F, const Item& base, const ValView& vals, const Asse
     }
     case 'g': spark(F, vals.get(it.v), it.x, it.y, it.w, it.h, col(it.c), it.fa); break;
     case 'm': image(F, A.image(vstr(vals.get(it.v))), it.x, it.y, it.w, it.h, it.r); break;
+    case 'h': hand(F, it.x, it.y, it.v.empty() ? it.an : toInt(vals.get(it.v)), it.l0, it.l1, it.w, col(it.c), a); break;
     default: break;
   }
   F.ox = ox; F.oy = oy;
