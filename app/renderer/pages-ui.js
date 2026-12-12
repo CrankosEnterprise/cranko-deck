@@ -19,7 +19,7 @@
     nowplaying: ['Tocando agora', 'YouTube, Spotify e players, com capa e controles', 'music', '#1DB954'],
     speaker: ['Caixa de som', 'O celular toca o som do PC, com alto-falantes vibrando', 'headphones', '#FF9F0A'],
     audio: ['Visualizador de áudio', 'Barras, espelho, anel ou onda ao ritmo do som', 'headphones', '#22D3EE'],
-    discord: ['Discord', 'Mudo e surdo com um toque, ao vivo', 'chat', '#5865F2'],
+    discord: ['Discord', 'Mudo e surdo com um toque, ao vivo', 'discord', '#5865F2'],
     video: ['Vídeo do YouTube', 'Vídeo, playlist ou live tocando como fundo', 'video', '#FF2D3D']
   };
   const WIDGET_T = Object.assign({}, XD.WIDGET_LABELS || {});

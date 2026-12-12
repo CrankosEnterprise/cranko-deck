@@ -351,7 +351,7 @@
 
   function pageDiscord(ctx, page, a) {
     const { t, icons } = ctx; const items = []; const hits = []; const acc = '#5865F2';
-    items.push({ k: 'i', x: a.x + 4, y: a.y + 2, id: icons.id({ k: 'g', v: 'chat', c: acc, s: 26 }) });
+    items.push({ k: 'i', x: a.x + 4, y: a.y + 2, id: icons.id({ k: 'g', v: 'discord', c: acc, s: 26 }) });
     items.push({ k: 't', x: a.x + 38, y: a.y, w: 150, h: 30, f: 4, c: t.text, al: 0, v: 'Discord' });
     items.push({ k: 't', x: a.x + 150, y: a.y, w: a.w - 154, h: 16, f: 1, c: t.muted, al: 2, v: '{dc.status.t}' });
     items.push({ k: 't', x: a.x + 150, y: a.y + 15, w: a.w - 154, h: 16, f: 1, c: t.accent, al: 2, v: '{dc.channel}' });

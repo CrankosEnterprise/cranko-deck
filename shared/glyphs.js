@@ -3,7 +3,7 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.XD = Object.assign(root.XD || {}, factory());
 })(typeof self !== 'undefined' ? self : this, function () {
-  // s = traço (stroke), f = preenchido. Grade 24x24.
+  // s = traço (stroke), f = preenchido, n = preenchido sem contorno (logos com furos). Grade 24x24.
   const SPK = 'M4 9.8v4.4h3.4l4.6 3.8V6L7.4 9.8z';
   const GLYPHS = {
     play: { l: 'Play', f: 'M8.2 5.6v12.8c0 .8.9 1.3 1.6.9l10-6.4c.6-.4.6-1.3 0-1.7l-10-6.4c-.7-.4-1.6.1-1.6.8z' },
@@ -40,6 +40,7 @@
     bolt: { l: 'Raio', f: 'M13.2 3L5.5 13.4h5.3L9.8 21l7.7-10.4h-5.3z' },
     bell: { l: 'Notificação', s: 'M6 16v-5a6 6 0 0112 0v5l1.6 2H4.4zM10 20.6a2 2 0 004 0' },
     mail: { l: 'E-mail', s: 'M3 6h18v12H3zM3.5 7l8.5 6.5L20.5 7' },
+    discord: { l: 'Discord', n: 1, f: 'M20.32 4.37a19.8 19.8 0 00-4.89-1.52.07.07 0 00-.08.04c-.21.38-.44.87-.61 1.25a18.3 18.3 0 00-5.49 0 12.6 12.6 0 00-.62-1.25.08.08 0 00-.08-.04 19.7 19.7 0 00-4.88 1.52.07.07 0 00-.03.03C.53 9.05-.32 13.58.1 18.06a.08.08 0 00.03.06 19.9 19.9 0 005.99 3.03.08.08 0 00.08-.03c.46-.63.87-1.3 1.23-1.99a.08.08 0 00-.04-.11 13.1 13.1 0 01-1.87-.89.08.08 0 01-.01-.13l.37-.29a.07.07 0 01.08-.01c3.93 1.79 8.18 1.79 12.06 0a.07.07 0 01.08.01l.37.29a.08.08 0 01-.01.13 12.3 12.3 0 01-1.87.89.08.08 0 00-.04.11c.36.7.77 1.36 1.22 1.99a.08.08 0 00.08.03 19.8 19.8 0 006-3.03.08.08 0 00.03-.06c.5-5.18-.84-9.67-3.55-13.66a.06.06 0 00-.03-.03zM8.02 15.33c-1.18 0-2.16-1.09-2.16-2.42s.96-2.42 2.16-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.33-.96 2.42-2.16 2.42zm7.97 0c-1.18 0-2.16-1.09-2.16-2.42s.96-2.42 2.16-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.33-.95 2.42-2.16 2.42z' },
     chat: { l: 'Mensagem', s: 'M4 5h16v11H9.5L4 20z' },
     calendar: { l: 'Agenda', s: 'M4 6h16v14H4zM4 10.5h16M8 3.5v4M16 3.5v4' },
     clock: { l: 'Relógio', s: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2' },
@@ -85,7 +86,7 @@
     const g = GLYPHS[name] || GLYPHS.grid;
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
       (g.s ? '<path d="' + g.s + '"/>' : '') +
-      (g.f ? '<path d="' + g.f + '" fill="currentColor" stroke-width="1.2"/>' : '') + '</svg>';
+      (g.f ? '<path d="' + g.f + '" fill="currentColor"' + (g.n ? ' stroke="none"' : ' stroke-width="1.2"') + '/>' : '') + '</svg>';
   }
 
   // Cria o elemento visual de um botão (mesmo desenho no PC e no celular)

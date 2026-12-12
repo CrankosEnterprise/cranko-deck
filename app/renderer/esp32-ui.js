@@ -15,7 +15,7 @@
     hardware: ['Hardware', 'CPU, GPU, RAM, temperaturas e rede', 'cpu', '#30D158'],
     storage: ['Armazenamento', 'Atividade de cada disco: % de uso, leitura e escrita', 'drive', '#FFD60A'],
     media: ['Tocando agora', 'Capa, música e controles', 'music', '#1DB954'],
-    discord: ['Discord', 'Mudo e surdo com um toque', 'chat', '#5865F2'],
+    discord: ['Discord', 'Mudo e surdo com um toque', 'discord', '#5865F2'],
     mixer: ['Mixer de volume', 'Volume de cada app com barras', 'sliders', '#FF9F0A'],
     net: ['Rede', 'Teste de velocidade: download, upload e ping', 'wifi', '#22D3EE']
   };

@@ -58,7 +58,7 @@
     ctx.save(); ctx.scale(s / 24, s / 24);
     ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = color; ctx.fillStyle = color;
     if (g.s) { ctx.lineWidth = 1.9; ctx.stroke(new Path2D(g.s)); }
-    if (g.f) { ctx.lineWidth = 1.2; const p = new Path2D(g.f); ctx.fill(p); ctx.stroke(p); }
+    if (g.f) { ctx.lineWidth = 1.2; const p = new Path2D(g.f); ctx.fill(p); if (!g.n) ctx.stroke(p); }
     ctx.restore();
   }
   function cloud(ctx, x, y, w, col) {
