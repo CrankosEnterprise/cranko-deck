@@ -69,6 +69,86 @@ public static class CdAdl {
 }
 `;
 
+// uso da CPU e da GPU como no Gerenciador de Tarefas, pelos contadores de desempenho do Windows (PDH, nomes em inglês,
+// funciona em qualquer idioma, sem admin, ~2 ms por leitura). A DXGI diz qual contador (luid) é de qual placa.
+const USE_CS = `
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public class CdUse { public double cpu { get; set; } public double perf { get; set; } public Dictionary<string, double> gpu { get; set; } }
+public class CdGpuAd { public string name { get; set; } public string luid { get; set; } }
+public static class CdPdh {
+  [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern int PdhOpenQueryW(string src, IntPtr user, out IntPtr q);
+  [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern int PdhAddEnglishCounterW(IntPtr q, string path, IntPtr user, out IntPtr c);
+  [DllImport("pdh.dll")] static extern int PdhCollectQueryData(IntPtr q);
+  [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern int PdhGetFormattedCounterArrayW(IntPtr c, uint fmt, ref uint size, out uint count, IntPtr buf);
+  const uint DBL = 0x200, NOCAP = 0x8000;
+  static IntPtr q, cUtil, cPerf, cEng; static bool ok, dead;
+  static bool Init() {
+    if (ok) return true; if (dead) return false;
+    if (PdhOpenQueryW(null, IntPtr.Zero, out q) != 0) { dead = true; return false; }
+    string B = ((char)92).ToString();
+    PdhAddEnglishCounterW(q, B + "Processor Information(_Total)" + B + "% Processor Utility", IntPtr.Zero, out cUtil);
+    PdhAddEnglishCounterW(q, B + "Processor Information(_Total)" + B + "% Processor Performance", IntPtr.Zero, out cPerf);
+    PdhAddEnglishCounterW(q, B + "GPU Engine(*)" + B + "Utilization Percentage", IntPtr.Zero, out cEng);
+    PdhCollectQueryData(q); ok = true; return true;
+  }
+  static List<KeyValuePair<string, double>> Arr(IntPtr c) {
+    var r = new List<KeyValuePair<string, double>>(); if (c == IntPtr.Zero) return r;
+    uint size = 0, n; if (PdhGetFormattedCounterArrayW(c, DBL | NOCAP, ref size, out n, IntPtr.Zero) != unchecked((int)0x800007D2) || size == 0) return r;
+    IntPtr buf = Marshal.AllocHGlobal((int)size);
+    try {
+      if (PdhGetFormattedCounterArrayW(c, DBL | NOCAP, ref size, out n, buf) != 0) return r;
+      int step = IntPtr.Size + 16;
+      for (int i = 0; i < n; i++) {
+        IntPtr it = buf + i * step; string name = Marshal.PtrToStringUni(Marshal.ReadIntPtr(it));
+        int st = Marshal.ReadInt32(it, IntPtr.Size); if (st != 0 && st != 1) continue;
+        r.Add(new KeyValuePair<string, double>(name, BitConverter.Int64BitsToDouble(Marshal.ReadInt64(it, IntPtr.Size + 8))));
+      }
+    } finally { Marshal.FreeHGlobal(buf); }
+    return r;
+  }
+  public static CdUse Read() {
+    if (!Init() || PdhCollectQueryData(q) != 0) return null;
+    var u = new CdUse { cpu = -1, perf = -1, gpu = new Dictionary<string, double>() };
+    foreach (var kv in Arr(cUtil)) u.cpu = kv.Value;
+    foreach (var kv in Arr(cPerf)) u.perf = kv.Value;
+    // GPU: soma os processos em cada parte da placa (3D, vídeo, cópia...) e fica com a parte mais usada
+    var eng = new Dictionary<string, double>();
+    foreach (var kv in Arr(cEng)) {
+      string s = kv.Key; int a = s.IndexOf("luid_"), p = s.IndexOf("_phys_"), e = s.IndexOf("_eng_");
+      if (a < 0 || p < a || e < p) continue;
+      int e2 = s.IndexOf('_', e + 5); string k = s.Substring(a + 5, p - a - 5).ToUpperInvariant() + "|" + s.Substring(e + 5, (e2 < 0 ? s.Length : e2) - e - 5);
+      double v; eng.TryGetValue(k, out v); eng[k] = v + kv.Value;
+    }
+    foreach (var kv in eng) { string l = kv.Key.Substring(0, kv.Key.IndexOf('|')); double v; u.gpu.TryGetValue(l, out v); u.gpu[l] = Math.Round(Math.Min(100, Math.Max(v, kv.Value)), 1); }
+    return u;
+  }
+}
+public static class CdDxgi {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct Desc1 { [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string desc; public uint vendor, device, subsys, rev; public UIntPtr vram, sysmem, shared; public uint luidLow; public int luidHigh; public uint flags; }
+  [ComImport, Guid("29038f61-3839-4626-91fd-086879011a05"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAdapter1 { void a0(); void a1(); void a2(); void a3(); void a4(); void a5(); void a6(); [PreserveSig] int GetDesc1(out Desc1 d); }
+  [ComImport, Guid("770aae78-f26f-4dba-a829-253c83d1b387"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IFactory1 { void f0(); void f1(); void f2(); void f3(); void f4(); void f5(); void f6(); void f7(); void f8(); [PreserveSig] int EnumAdapters1(uint i, out IAdapter1 a); }
+  [DllImport("dxgi.dll")] static extern int CreateDXGIFactory1(ref Guid riid, out IFactory1 f);
+  // placas físicas (sem o adaptador de software da Microsoft) com o luid no mesmo formato dos contadores
+  public static CdGpuAd[] List() {
+    var r = new List<CdGpuAd>();
+    try {
+      Guid g = new Guid("770aae78-f26f-4dba-a829-253c83d1b387"); IFactory1 f;
+      if (CreateDXGIFactory1(ref g, out f) != 0) return r.ToArray();
+      for (uint i = 0; i < 16; i++) {
+        IAdapter1 a; if (f.EnumAdapters1(i, out a) != 0) break;
+        Desc1 d; if (a.GetDesc1(out d) == 0 && (d.flags & 2) == 0) r.Add(new CdGpuAd { name = d.desc, luid = string.Format("0x{0:X8}_0x{1:X8}", d.luidHigh, d.luidLow).ToUpperInvariant() });
+      }
+    } catch (Exception) { }
+    return r.ToArray();
+  }
+}
+`;
+
 const WORKER = `
 param([int]$Gpu = 0)
 $ErrorActionPreference = 'SilentlyContinue'
@@ -76,6 +156,10 @@ $adl = $false
 try { Add-Type -TypeDefinition @'
 ${ADL_CS}
 '@ -ErrorAction Stop; $adl = $true } catch {}
+$use = $false
+try { Add-Type -TypeDefinition @'
+${USE_CS}
+'@ -ErrorAction Stop; $use = $true } catch {}
 $i = 0
 while ($true) {
   $rx = 0; $tx = 0
@@ -84,8 +168,15 @@ while ($true) {
   }
   $o = @{ rx = $rx; tx = $tx }
   if ($i % 3 -eq 0) { $p = Get-CimInstance Win32_Processor | Select-Object -First 1; if ($p) { $o.clock = $p.CurrentClockSpeed; $o.maxclock = $p.MaxClockSpeed; $o.name = $p.Name; $script:base = $p.MaxClockSpeed } }
-  # clock real como no Gerenciador de Tarefas: % de desempenho do processador x clock base (o CurrentClockSpeed fica parado no Ryzen)
-  if ($script:base) { try { $pf = Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name='_Total'" -ErrorAction Stop; if ($pf -and $pf.PercentProcessorPerformance -gt 0) { $o.clock = [math]::Round($script:base * $pf.PercentProcessorPerformance / 100) } } catch {} }
+  # uso e clock da CPU como no Gerenciador de Tarefas: utilidade do processador e % de desempenho x clock base
+  # (o CurrentClockSpeed fica parado no Ryzen); uso de cada placa de vídeo pela parte mais usada dela
+  $u = $null; if ($use) { $u = [CdPdh]::Read() }
+  if ($u) {
+    if ($u.cpu -ge 0) { $o.cpuu = [math]::Round([math]::Min(100, $u.cpu), 1) }
+    if ($script:base -and $u.perf -gt 0) { $o.clock = [math]::Round($script:base * $u.perf / 100) }
+    $o.geng = $u.gpu
+    if ($i % 30 -eq 0) { $o.gad = @([CdDxgi]::List()) }
+  } elseif ($script:base) { try { $pf = Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name='_Total'" -ErrorAction Stop; if ($pf -and $pf.PercentProcessorPerformance -gt 0) { $o.clock = [math]::Round($script:base * $pf.PercentProcessorPerformance / 100) } } catch {} }
   if ($i % 5 -eq 0) { $t = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature | Select-Object -First 1; if ($t) { $o.temp = [math]::Round(($t.CurrentTemperature / 10) - 273.15, 1) } }
   if ($adl) { $g = @([CdAdl]::Read()); if ($g.Count) { $o.amd = $g } }
   if ($Gpu -eq 1 -and $i % 2 -eq 0) { $c = (Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage').CounterSamples | Measure-Object CookedValue -Sum; if ($c) { $o.gpu = [math]::Min(100, [math]::Round($c.Sum, 0)) } }
@@ -306,6 +397,18 @@ class HwMonitor extends EventEmitter {
     const cpus = os.cpus();
     // placas de vídeo: dedicadas primeiro (a 1ª é a "principal"), integrada por último
     let gpus = (this.nv ? this.nvAll : []).map((g) => Object.assign({ fanRpm: null, igp: false }, g)).concat(this.amd.filter((g) => !g.igp), this.amd.filter((g) => g.igp));
+    // uso de cada placa como no Gerenciador de Tarefas (contadores do Windows), achando a placa pelo nome
+    const eng = this.w.geng; const ads = (Array.isArray(this.w.gad) ? this.w.gad : this.w.gad ? [this.w.gad] : []).slice();
+    if (eng && ads.length) {
+      const norm = (n) => String(n || '').replace(TM, '').replace(/\s+/g, ' ').trim().toLowerCase();
+      gpus = gpus.map((g) => {
+        const k = ads.findIndex((a) => norm(a.name) === norm(g.name)); if (k < 0) return g;
+        const v = eng[String(ads.splice(k, 1)[0].luid).toUpperCase()];
+        return v == null ? g : Object.assign({}, g, { load: Math.round(Number(v)) });
+      });
+      // placa sem leitura própria (Intel e outras): nome e uso só pelos contadores
+      if (!gpus.length) gpus = ads.filter((a) => eng[String(a.luid).toUpperCase()] != null).map((a) => ({ name: String(a.name), load: Math.round(Number(eng[String(a.luid).toUpperCase()])), temp: null, memUsed: null, memTotal: null, power: null, powerLimit: null, clock: null, memClock: null, fan: null, fanRpm: null, igp: false }));
+    }
     if (!gpus.length && this.w.gpu != null) gpus = [{ name: 'GPU', load: this.w.gpu, temp: null, memUsed: null, memTotal: null, power: null, powerLimit: null, clock: null, memClock: null, fan: null, fanRpm: null, igp: false }];
     gpus = gpus.map((g) => Object.assign({}, g, { short: shortGpu(g.name) }));
     const cpuName = String(this.w.name || (cpus[0] && cpus[0].model) || 'CPU').trim();
@@ -316,7 +419,7 @@ class HwMonitor extends EventEmitter {
     if (temp == null && apu) { temp = apu.temp; tempSrc = 'apu'; }
     this.latest = {
       t: Date.now(),
-      cpu: { name: cpuName, short: shortCpu(cpuName), load: c.load, cores: c.cores, clock: this.w.clock || (cpus[0] && cpus[0].speed) || null, maxClock: this.w.maxclock || null, temp, tempSrc },
+      cpu: { name: cpuName, short: shortCpu(cpuName), load: this.w.cpuu != null ? Math.round(this.w.cpuu) : c.load, cores: c.cores, clock: this.w.clock || (cpus[0] && cpus[0].speed) || null, maxClock: this.w.maxclock || null, temp, tempSrc },
       ram: { total, used: total - free, pct: Math.round((1 - free / total) * 100) },
       gpu: gpus[0] || null, gpus, disks: this.disks.map((d) => Object.assign({}, d, this.dio[d.letter] || { read: null, write: null, active: null })), net: { down: Math.round(this.net.down), up: Math.round(this.net.up) }, uptime: Math.round(os.uptime())
     };
