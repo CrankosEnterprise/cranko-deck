@@ -80,6 +80,9 @@
     const deg = (m, v) => { if (v == null) put(m, '—', 0, '—', '°C'); else put(m, R(v) + '°C', pm(v, 100), String(R(v)), '°C'); };
     pct('cpu', s.cpu && s.cpu.load); pct('ram', s.ram && s.ram.pct); deg('cpuTemp', s.cpu && s.cpu.temp);
     out['hw.cpu.name'] = (s.cpu && (s.cpu.short || s.cpu.name)) || '';
+    // clock ao lado do nome: .clk sozinho, .clks já com o separador (vazio quando não há leitura)
+    const clk = (p, mhz, ghz) => { const v = Number(mhz) > 0 ? (ghz ? dec(mhz / 1000, 2) + ' GHz' : R(mhz) + ' MHz') : ''; out[p + '.clk'] = v; out[p + '.clks'] = v ? ' · ' + v : ''; };
+    clk('hw.cpu', s.cpu && s.cpu.clock, true);
     // placas de vídeo: a principal em hw.gpu/gpuTemp/vram, a segunda em hw.gpu2/gpuTemp2/vram2 (a página escolhe qual mostrar)
     const gpus = Array.isArray(s.gpus) ? s.gpus : (s.gpu ? [s.gpu] : []);
     [0, 1].forEach((i) => {
@@ -87,6 +90,7 @@
       pct('gpu' + sf, g && g.load); deg('gpuTemp' + sf, g && g.temp);
       if (g && g.memTotal) { const v = g.memUsed / g.memTotal * 100; put('vram' + sf, R(v) + '%', pm(v, 100), String(R(v)), '%'); } else pct('vram' + sf, null);
       out['hw.gpu' + sf + '.name'] = g ? (g.short || g.name || '') : '';
+      clk('hw.gpu' + sf, g && g.clock, false);
     });
     // armazenamento: atividade de cada unidade (dk.C.*), como no Gerenciador de Tarefas:
     // tempo ativo em % (lendo ou gravando) e velocidade de leitura e de escrita. A página escolhe quais letras mostrar.

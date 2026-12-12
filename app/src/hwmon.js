@@ -83,7 +83,9 @@ while ($true) {
     if ($n.OperationalStatus -eq 'Up' -and $n.NetworkInterfaceType -ne 'Loopback' -and $n.NetworkInterfaceType -ne 'Tunnel') { $s = $n.GetIPv4Statistics(); $rx += $s.BytesReceived; $tx += $s.BytesSent }
   }
   $o = @{ rx = $rx; tx = $tx }
-  if ($i % 3 -eq 0) { $p = Get-CimInstance Win32_Processor | Select-Object -First 1; if ($p) { $o.clock = $p.CurrentClockSpeed; $o.maxclock = $p.MaxClockSpeed; $o.name = $p.Name } }
+  if ($i % 3 -eq 0) { $p = Get-CimInstance Win32_Processor | Select-Object -First 1; if ($p) { $o.clock = $p.CurrentClockSpeed; $o.maxclock = $p.MaxClockSpeed; $o.name = $p.Name; $script:base = $p.MaxClockSpeed } }
+  # clock real como no Gerenciador de Tarefas: % de desempenho do processador x clock base (o CurrentClockSpeed fica parado no Ryzen)
+  if ($script:base) { try { $pf = Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name='_Total'" -ErrorAction Stop; if ($pf -and $pf.PercentProcessorPerformance -gt 0) { $o.clock = [math]::Round($script:base * $pf.PercentProcessorPerformance / 100) } } catch {} }
   if ($i % 5 -eq 0) { $t = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature | Select-Object -First 1; if ($t) { $o.temp = [math]::Round(($t.CurrentTemperature / 10) - 273.15, 1) } }
   if ($adl) { $g = @([CdAdl]::Read()); if ($g.Count) { $o.amd = $g } }
   if ($Gpu -eq 1 -and $i % 2 -eq 0) { $c = (Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage').CounterSamples | Measure-Object CookedValue -Sum; if ($c) { $o.gpu = [math]::Min(100, [math]::Round($c.Sum, 0)) } }

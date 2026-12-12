@@ -208,8 +208,8 @@
   function hwRows(o, ms) {
     const sel = o.gpu === 'both' ? 'both' : Number(o.gpu) === 1 ? 1 : 0; const rows = [];
     ms.forEach((m) => {
-      if (!HW_GPU[m]) { rows.push({ m, k: m, name: m === 'cpu' ? 'hw.cpu.name' : null, alt: false }); return; }
-      const one = (i) => ({ m, k: i ? m + '2' : m, name: m === 'gpu' || sel === 'both' ? (i ? 'hw.gpu2.name' : 'hw.gpu.name') : null, alt: !!i });
+      if (!HW_GPU[m]) { rows.push({ m, k: m, name: m === 'cpu' ? 'hw.cpu.name' : null, clk: m === 'cpu' ? 'hw.cpu' : null, alt: false }); return; }
+      const one = (i) => ({ m, k: i ? m + '2' : m, name: m === 'gpu' || sel === 'both' ? (i ? 'hw.gpu2.name' : 'hw.gpu.name') : null, clk: m === 'gpu' ? (i ? 'hw.gpu2' : 'hw.gpu') : null, alt: !!i });
       if (sel === 'both') rows.push(one(0), one(1)); else rows.push(one(sel));
     });
     return rows;
@@ -229,6 +229,8 @@
         items.push({ k: 'g', x: b.x + 4, y: b.y + 30, w: b.w - 8, h: b.h - 34, c: colOf(r), v: 'hw.' + r.k + '.h', fa: 60 });
         items.push({ k: 't', x: b.x + 8, y: b.y + 4, w: b.w - 16, h: 14, f: 0, c: t.muted, al: 0, v: HW_LABEL[r.m] });
         if (r.name) items.push({ k: 't', x: b.x + 8, y: b.y + 17, w: Math.max(20, b.w - 80), h: 12, f: 0, c: t.text, al: 0, v: '{' + r.name + '}' });
+        // clock numa linha própria, por cima do topo do gráfico (a caixa é estreita demais para ir junto do nome)
+        if (r.clk) items.push({ k: 't', x: b.x + 8, y: b.y + 30, w: b.w - 16, h: 12, f: 0, c: t.muted, al: 0, v: '{' + r.clk + '.clk}' });
         items.push({ k: 't', x: b.x + 8, y: b.y + 4, w: b.w - 16, h: 26, f: 4, c: t.text, al: 2, v: '{hw.' + r.k + '.t}' });
       });
     } else if (tmpl === 'big') {
@@ -238,6 +240,7 @@
         items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 12, c: t.surface });
         items.push({ k: 't', x: b.x, y: b.y + 14, w: b.w, h: 18, f: 2, c: t.muted, al: 1, v: HW_LABEL[r.m] });
         if (r.name) items.push({ k: 't', x: b.x + 4, y: b.y + 33, w: b.w - 8, h: 14, f: 0, c: t.text, al: 1, v: '{' + r.name + '}' });
+        if (r.clk) items.push({ k: 't', x: b.x + 4, y: b.y + 47, w: b.w - 8, h: 14, f: 0, c: t.muted, al: 1, v: '{' + r.clk + '.clk}' });
         items.push({ k: 't', x: b.x + 2, y: b.y + (b.h >> 1) - 22, w: b.w - 4, h: 44, f: list.length > 2 ? 5 : 6, c: colOf(r), al: 1, v: '{hw.' + k + '.n}' });
         items.push({ k: 't', x: b.x, y: b.y + (b.h >> 1) + 22, w: b.w, h: 18, f: 2, c: t.muted, al: 1, v: '{hw.' + k + '.u}' });
         items.push({ k: 'b', x: b.x + 12, y: b.y + b.h - 18, w: b.w - 24, h: 6, r: 3, c: colOf(r), bg: t.bg, v: 'hw.' + k + '.p' });
@@ -248,7 +251,7 @@
         const y = a.y + i * rh; const lw = HW_LW[r.m] || 60;
         items.push({ k: 't', x: a.x + 4, y, w: 110, h: rh - 8, f: 1, c: t.muted, al: 0, v: HW_LABEL[r.m] });
         // nome depois do rótulo, sem invadir o valor à direita (o firmware corta com "…" se não couber)
-        if (r.name) items.push({ k: 't', x: a.x + 8 + lw, y, w: a.w - lw - 84, h: rh - 8, f: 1, c: t.text, al: 0, v: '{' + r.name + '}' });
+        if (r.name) items.push({ k: 't', x: a.x + 8 + lw, y, w: a.w - lw - 84, h: rh - 8, f: 1, c: t.text, al: 0, v: '{' + r.name + '}' + (r.clk ? '{' + r.clk + '.clks}' : '') });
         items.push({ k: 't', x: a.x + 110, y, w: a.w - 114, h: rh - 8, f: rh > 34 ? 4 : 3, c: t.text, al: 2, v: '{hw.' + r.k + '.t}' });
         items.push({ k: 'b', x: a.x + 4, y: y + rh - 9, w: a.w - 8, h: 6, r: 3, c: colOf(r), bg: t.surface, v: 'hw.' + r.k + '.p' });
       });
