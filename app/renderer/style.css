@@ -127,6 +127,7 @@ select option { background: #2c2c2e; } textarea { resize: vertical; min-height: 
 .empty-insp { text-align: center; color: var(--text3); padding: 34px 10px; } .empty-insp svg { width: 38px; height: 38px; margin-bottom: 8px; opacity: .5; }
 .pagechips { display: flex; gap: 6px; flex-wrap: wrap; }
 .pchip { border: 0; border-radius: 8px; padding: 5px 13px; background: rgba(255,255,255,.08); cursor: default; } .pchip.on { background: var(--accent); color: #fff; }
+.pchip[draggable] { cursor: grab; } .pchip.dragging { opacity: .4; } .pchip.drop { box-shadow: inset 0 0 0 2px var(--accent); }
 
 /* Modal */
 #modal-root:empty { display: none; }

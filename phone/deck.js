@@ -289,6 +289,9 @@
     const c = await api('/api/config');
     if (!c || !c.settings || !Array.isArray(c.pages)) throw new Error('resposta que não é do Cranko Deck');   // outro programa respondendo na mesma porta
     if (bootId && c.bootId !== bootId) { location.reload(); return; }
+    // segue a página que estava na tela: se ela mudou de lugar, acompanha; se foi excluída, mostra a anterior
+    const was = cfg && cfg.pages[pageIdx];
+    if (was) { const j = c.pages.findIndex((p) => p.id === was.id); pageIdx = j >= 0 ? j : Math.max(0, Math.min(pageIdx - 1, c.pages.length - 1)); }
     bootId = c.bootId; cfg = c;
     if (!ctx) { ctx = XD.makeCtx(c.settings, c.social, {}); ctx.cmd = (name, arg) => api('/api/cmd', { name, arg }); } else { ctx.settings = c.settings; ctx.accounts = c.social; }
     applySpeaker();

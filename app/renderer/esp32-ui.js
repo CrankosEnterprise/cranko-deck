@@ -250,8 +250,8 @@
       const cv = h('canvas', { class: 'thumb', width: SPEC.W, height: SPEC.H }); E.thumbs[i] = cv;
       const el = h('div', { class: 'esp1-pg' + (i === E.page ? ' on' : '') + (p.hidden ? ' hid' : ''), draggable: 'true', title: TYPES[p.type][1], onclick: () => goPage(i) },
         cv, h('div', { class: 'nm' }, h('b', { text: p.name || 'Sem nome' }), h('small', {}, p.hidden ? h('span', { html: G('folder') }) : null, p.hidden ? 'Pasta' : TYPES[p.type][0])));
-      el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/esp-page', String(i)); el.classList.add('drag'); });
-      el.addEventListener('dragend', () => el.classList.remove('drag'));
+      el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/esp-page', String(i)); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); });
+      el.addEventListener('dragend', () => el.classList.remove('dragging'));
       el.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('text/esp-page')) { e.preventDefault(); el.classList.add('drop'); } });
       el.addEventListener('dragleave', () => el.classList.remove('drop'));
       el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('drop'); const from = Number(e.dataTransfer.getData('text/esp-page')); if (Number.isInteger(from)) movePageTo(from, i); });

@@ -189,10 +189,10 @@
   function renderEditor() {
     const v = $('view'); v.textContent = '';
     if (S.page >= S.pages.length) S.page = 0;
-    const chips = h('div', { class: 'pagechips' }, S.pages.map((p, i) => h('button', { class: 'pchip' + (i === S.page ? ' on' : ''), text: p.name, onclick: () => { S.page = i; S.sel = -1; renderEditor(); } })));
+    const chips = h('div', { class: 'pagechips' }, S.pages.map((p, i) => pageChip(p, i)));
     const special = S.pages[S.page].type && S.pages[S.page].type !== 'buttons';
     v.append(h('h1', { class: 'h1', text: 'Botões' }),
-      h('p', { class: 'sub', text: special ? 'Página animada em tela cheia: ajuste as opções ao lado e veja a prévia ao vivo.' : 'Clique para editar · arraste para trocar de lugar · solte um programa (.exe ou atalho) num espaço vazio.' }),
+      h('p', { class: 'sub', text: special ? 'Página animada em tela cheia: ajuste as opções ao lado e veja a prévia ao vivo.' : 'Clique para editar · arraste para trocar de lugar (botões e abas de página) · solte um programa (.exe ou atalho) num espaço vazio.' }),
       autoBar(),
       h('div', { class: 'topbar' }, chips, h('span', { class: 'spacer' }),
         h('button', { class: 'btn sm', text: '+ Página', onclick: addPage }),
@@ -206,6 +206,16 @@
       h('div', { class: 'editor' }, h('div', {}, h('div', { class: 'stagebox', id: 'grid-host' }), h('div', { class: 'hint', text: 'O celular mostra exatamente este desenho · deslize para o lado para trocar de página' })),
         h('aside', { class: 'inspector', id: 'insp' })));
     if (special) { $('grid-host').append(XDUI.pagePreview(S.pages[S.page])); renderPageInspector(); } else { refreshGrid(); renderInspector(); }
+  }
+  // aba de página: clique abre, arrastar e soltar sobre outra aba muda a ordem
+  function pageChip(p, i) {
+    const el = h('button', { class: 'pchip' + (i === S.page ? ' on' : ''), text: p.name, title: 'Clique para abrir · arraste para mudar a ordem', draggable: 'true', onclick: () => { S.page = i; S.sel = -1; renderEditor(); } });
+    el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/xd-page', String(i)); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); });
+    el.addEventListener('dragend', () => el.classList.remove('dragging'));
+    el.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('text/xd-page')) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; el.classList.add('drop'); } });
+    el.addEventListener('dragleave', () => el.classList.remove('drop'));
+    el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('drop'); const from = Number(e.dataTransfer.getData('text/xd-page')); if (Number.isInteger(from)) movePageTo(from, i); });
+    return el;
   }
   function renderPageInspector() { const i = $('insp'); if (!i) return; i.textContent = ''; i.append(XDUI.pageOptions(S.pages[S.page])); }
   async function addPage() {
@@ -222,6 +232,12 @@
     const id = await XDUI.pickTemplate(); if (!id) return;
     S.pages.push(XDUI.templatePage(id, S.settings.cols * S.settings.rows)); S.page = S.pages.length - 1; S.sel = -1; saveSoon(); renderEditor();
     toast(id === 'folder' ? 'Pasta criada. Use um botão "Ir para outra página" para abri-la' : 'Modelo adicionado: ajuste os nomes e ações');
+  }
+  // muda a ordem mantendo aberta a página que estava aberta
+  function movePageTo(from, to) {
+    if (from === to || from < 0 || to < 0 || from >= S.pages.length || to >= S.pages.length) return;
+    const keep = S.pages[S.page]; const [p] = S.pages.splice(from, 1); S.pages.splice(to, 0, p);
+    S.page = Math.max(0, S.pages.indexOf(keep)); saveSoon(); renderEditor();
   }
   function movePage(d) { const j = S.page + d; if (j < 0 || j >= S.pages.length) return; const [p] = S.pages.splice(S.page, 1); S.pages.splice(j, 0, p); S.page = j; saveSoon(); renderEditor(); }
   function dupPage() {
@@ -242,7 +258,8 @@
     if (S.pages.length <= 1) return toast('Mantenha pelo menos uma página', true);
     const ok = await modal({ title: 'Excluir “' + S.pages[S.page].name + '”?', text: 'Os botões dessa página serão removidos.', okText: 'Excluir', danger: true });
     if (!ok) return;
-    S.pages.splice(S.page, 1); S.page = 0; S.sel = -1; saveSoon(); renderEditor();
+    // volta para a página anterior (o celular faz o mesmo ao receber a configuração nova)
+    S.pages.splice(S.page, 1); S.page = Math.max(0, S.page - 1); S.sel = -1; saveSoon(); renderEditor();
   }
 
   function refreshGrid() {
