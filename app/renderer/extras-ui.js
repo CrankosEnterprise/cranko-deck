@@ -111,7 +111,7 @@
       const r = await inv('media:status').catch(() => null); if (!r) return;
       const m = r.media; const k = { youtube: 'YouTube', spotify: 'Spotify', browser: 'Navegador', player: 'Player' }[m.kind] || '';
       npInfo.textContent = m.title ? ('Agora: ' + k + ' — ' + m.title + (m.artist ? ' · ' + m.artist : '') + ' (' + ({ playing: 'tocando', paused: 'pausado' }[m.status] || m.status) + ')') : (m.error ? m.error : 'Nada tocando. Abra uma página “Tocando agora” no celular para o leitor ligar.');
-      const sp = r.spotify; spInfo.textContent = sp.connected ? ('Conectado' + (sp.device ? ' · dispositivo: ' + sp.device : '') + (sp.premiumNeeded ? ' · controle exige Premium' : '')) : (sp.error || (sp.hasClientId ? 'Não conectado.' : 'Informe o Client ID e conecte.'));
+      const sp = r.spotify; spInfo.textContent = sp.connected ? ('Conectado' + (sp.device ? ' · dispositivo: ' + sp.device : '') + (sp.premiumNeeded ? ' · controle exige Premium' : '') + (sp.needsReconnect ? ' · clique em Conectar de novo para liberar playlists e curtidas' : '')) : (sp.error || (sp.hasClientId ? 'Não conectado.' : 'Informe o Client ID e conecte.'));
       const dc = r.discord; dcInfo.textContent = dc.status === 'ready' ? ('Conectado' + (dc.user ? ' como ' + dc.user : '')) : (dc.error || (dc.enabled ? 'Aguardando o Discord…' : 'Desligado.'));
     };
     refreshInfo(); clearTimeout(U._rmedia); (function loop() { U._rmedia = setTimeout(() => { if (document.getElementById('view') && S.view === 'settings') { refreshInfo(); loop(); } }, 3000); })();

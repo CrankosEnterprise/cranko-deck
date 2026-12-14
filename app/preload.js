@@ -7,7 +7,7 @@ const CHANNELS = new Set([
   'win:minimize', 'win:maximize', 'win:close', 'open:external', 'system:list',
   'media:status', 'spotify:connect', 'spotify:disconnect', 'discord:secret', 'discord:connect', 'discord:forget',
   'data:get', 'weather:search', 'weather:refresh', 'social:status', 'social:save', 'social:refresh', 'lan:info', 'lan:newkey',
-  'esp:get', 'esp:save', 'esp:state', 'esp:ports', 'esp:disks', 'esp:vals', 'esp:cover', 'esp:press', 'esp:pcMac', 'esp:cmd', 'esp:gesture', 'esp:apply', 'esp:resync', 'esp:reboot', 'esp:calibrate',
+  'esp:get', 'esp:save', 'esp:state', 'esp:ports', 'esp:disks', 'esp:vals', 'esp:image', 'esp:press', 'esp:pcMac', 'esp:cmd', 'esp:gesture', 'esp:apply', 'esp:resync', 'esp:reboot', 'esp:calibrate',
   'esp:wifi', 'esp:flash', 'esp:esptool', 'esp:import-phone', 'esp:export', 'esp:import'
 ]);
 

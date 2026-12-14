@@ -16,9 +16,10 @@
     STATUS_H: 18,          // barra de status no topo
     PAD: 6, GAP: 5,        // margem da tela e espaço entre botões
     DOTS_H: 6,             // indicador de páginas (pontinhos) na base
-    FW_VERSION: 2,         // versão do protocolo/firmware esperada pelo app
+    FW_VERSION: 3,         // versão do protocolo/firmware esperada pelo app
     BAUD: 921600,
     COVER: 84,             // capa do "Tocando agora" (quadrada, em pixels)
+    IMG_SLOTS: 8,          // capas guardadas na placa ao mesmo tempo (a mais antiga sai primeiro; o PC espelha a fila)
     PACK_MAX: 1024 * 1024, // partição "assets" do firmware (fontes + ícones)
     PAGE_MAX: 12,
     GRID: { minCols: 1, maxCols: 5, minRows: 1, maxRows: 4 },

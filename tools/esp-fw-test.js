@@ -42,7 +42,7 @@ function sampleEsp() {
   const hwNew = [['bars', ['cpuClk', 'gpuClk', 'gpuPower', 'gpuFan', 'ramGb', 'cores']], ['graphs', ['cores', 'uptime', 'gpuPower', 'cpuClk']], ['big', ['cores', 'ramGb', 'uptime']]]
     .map(([template, metrics], i) => ({ id: 'h' + i, name: 'HW ' + template, type: 'hardware', opts: { template, metrics } }));
   const s4 = sanitizeEsp({ theme: 'ocean', status: { center: 'time', left: 'date' }, board: { sched: { on: true, items: [{ from: 1320, to: 420, level: 15, days: 62 }] } },
-    pages: [opener].concat(dash.map(([layout, slots], i) => ({ id: 'd' + i, name: 'Painel ' + (i + 1), type: 'dash', opts: { layout, slots } })), [folder], hwNew) });
+    pages: [opener].concat(dash.map(([layout, slots], i) => ({ id: 'd' + i, name: 'Painel ' + (i + 1), type: 'dash', opts: { layout, slots } })), [folder], hwNew, [{ id: 'sp0', name: 'Spotify', type: 'spotify', opts: {} }]) });
   return [Object.assign(base, { pages, saver: s2.saver }), Object.assign(s1, { pages: pagesG, theme: 'neon', transition: 'fade' }), Object.assign(s3, { pages: pagesB, theme: 'light', style: Object.assign({}, base.style, { radius: 0, labels: false }) }), s4];
 }
 
@@ -75,6 +75,11 @@ function sampleVals(X) {
   Object.assign(V, { 'hw.cpuClk.t': '3,70 GHz', 'hw.cpuClk.n': '3,70', 'hw.cpuClk.u': 'GHz', 'hw.gpuPower.t': '112 W', 'hw.gpuPower.n': '112', 'hw.gpuPower.u': 'W', 'hw.ramGb.t': '9,8 de 16 GB', 'hw.ramGb.n': '9,8', 'hw.ramGb.u': 'de 16 GB' });
   Object.assign(V, { 'hw.uptime.t': '3 h 12 min', 'hw.uptime.n': '3:12', 'hw.uptime.u': 'horas', 'hw.uptime.p': 0 });
   for (let i = 0; i < 8; i++) Object.assign(V, { ['hw.core.' + i + '.on']: i < 6 ? 1 : 0, ['hw.core.' + i + '.p']: 120 * i + 100 });
+  // Spotify: seção Tocando aberta, com as playlists e os aparelhos ligados por cima (exercita mais itens de uma vez)
+  Object.assign(V, { 'sp.v.np': 1, 'sp.title': 'Noite de Estrada com um nome comprido', 'sp.artist': 'Artista Exemplo', 'sp.ctx': 'Para dirigir', 'sp.playing': 1, 'sp.prog': 460, 'sp.pos.t': '1:42', 'sp.dur.t': '3:48',
+    'sp.liked': 1, 'sp.shuffle': 1, 'sp.rep': 1, 'sp.np.rep1': 1, 'sp.vol.p': 620, 'sp.vol.t': '62%', 'sp.pl.page': '1/3' });
+  for (let i = 0; i < 6; i++) Object.assign(V, { ['sp.pl.' + i + '.on']: i < 5 ? 1 : 0, ['sp.pl.' + i + '.name']: ['Curtidas', 'Para dirigir', 'Foco', 'Treino', 'Descobertas da semana'][i] || '', ['sp.pl.' + i + '.cur']: i === 1 ? 1 : 0 });
+  for (let i = 0; i < 3; i++) Object.assign(V, { ['sp.d.' + i + '.on']: i < 2 ? 1 : 0, ['sp.d.' + i + '.name']: ['Este PC', 'Celular'][i] || '', ['sp.d.' + i + '.kind']: 'computador', ['sp.d.' + i + '.cur']: i === 0 ? 1 : 0 });
   return V;
 }
 

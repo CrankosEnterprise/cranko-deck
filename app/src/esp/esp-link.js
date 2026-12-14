@@ -209,10 +209,11 @@ class EspLink extends EventEmitter {
   }
   // capa do álbum: [u8 tamanho da chave][chave][u16 w][u16 h][RGB565 LE]
   sendCover(key, w, h, rgb565) {
-    if (this.state.status !== 'connected' || this.syncing) return;
+    if (this.state.status !== 'connected' || this.syncing) return false;
     const k = Buffer.from(String(key).slice(0, 24), 'latin1'); const head = Buffer.alloc(1 + k.length + 4);
     head[0] = k.length; k.copy(head, 1); head.writeUInt16LE(w, 1 + k.length); head.writeUInt16LE(h, 3 + k.length);
     this._send(T.COVER, Buffer.concat([head, rgb565]));
+    return true;
   }
   goto(id) { if (this.state.status === 'connected') this._send(T.GOTO, { id }); }
   toast(text, err) { if (this.state.status === 'connected') this._send(T.TOAST, { text: String(text).slice(0, 80), err: err ? 1 : 0 }); }

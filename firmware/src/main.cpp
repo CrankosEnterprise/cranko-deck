@@ -166,15 +166,11 @@ static void onFrame(Via via, uint8_t t, const uint8_t* p, uint32_t n) {
       JsonDocument d; if (!json(d)) break;
       dev.vals.merge(d.as<JsonObjectConst>()); dev.dirty = true; break;
     }
-    case FR_COVER: {   // [u8 tamanho da chave][chave][u16 w][u16 h][RGB565 LE]
+    case FR_COVER: {   // capa: [u8 tamanho da chave][chave][u16 w][u16 h][RGB565 LE] (várias vagas, ver Assets::putImage)
       if (n < 1) break; const uint8_t kl = p[0]; if (n < 1u + kl + 4u) break;
       const uint16_t w = p[1 + kl] | (p[2 + kl] << 8), h = p[3 + kl] | (p[4 + kl] << 8);
       if (w > 128 || h > 128 || n < 5u + kl + (uint32_t)w * h * 2u) break;
-      static uint16_t* cover = nullptr; static uint32_t coverCap = 0;
-      if (coverCap < (uint32_t)w * h) { free(cover); cover = (uint16_t*)malloc(w * h * 2); coverCap = cover ? w * h : 0; }
-      if (!cover) break;
-      memcpy(cover, p + 5 + kl, w * h * 2);
-      assets.imgKey.assign((const char*)p + 1, kl); assets.img.w = w; assets.img.h = h; assets.img.px = cover; dev.dirty = true;
+      assets.putImage(std::string((const char*)p + 1, kl), w, h, p + 5 + kl); dev.dirty = true;
       break;
     }
     case FR_GOTO: { JsonDocument d; if (json(d)) dev.gotoId(d["id"] | "", now); break; }

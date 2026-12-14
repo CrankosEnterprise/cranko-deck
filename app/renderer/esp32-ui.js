@@ -15,6 +15,7 @@
     hardware: ['Hardware', 'CPU, GPU, RAM, temperaturas e rede', 'cpu', '#30D158'],
     storage: ['Armazenamento', 'Atividade de cada disco: % de uso, leitura e escrita', 'drive', '#FFD60A'],
     media: ['Tocando agora', 'Capa, música e controles', 'music', '#1DB954'],
+    spotify: ['Spotify', 'Playlists, curtir, fila, aparelhos e volume', 'spotify', '#1DB954'],
     discord: ['Discord', 'Mudo e surdo com um toque', 'discord', '#5865F2'],
     mixer: ['Mixer de volume', 'Volume de cada app com barras', 'sliders', '#FF9F0A'],
     net: ['Rede', 'Teste de velocidade: download, upload e ping', 'wifi', '#22D3EE'],
@@ -122,9 +123,13 @@
       E.dev.setVals(r.vals); if (!E.thumbVals) { E.thumbVals = true; drawThumbs(); }
       simAlert(r.vals);
       if (r.nav && r.nav.seq !== E.navSeq) { const first = E.navSeq === 0; E.navSeq = r.nav.seq; if (!first && E.mode === 'use') E.dev.gotoId(r.nav.id); }
-      if (r.cover && r.cover !== E.coverKey && E.assets) {
-        E.coverKey = r.cover; const c = await inv('esp:cover');
-        if (c) { const bin = atob(c.b64); const px = new Uint16Array(c.w * c.h); for (let i = 0; i < px.length; i++) px[i] = bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8); E.assets.images.set(c.key, { w: c.w, h: c.h, px }); E.dev.dirty = true; }
+      // capas (Tocando agora e Spotify): busca só as que o simulador ainda não tem
+      for (const key of (r.images || [])) {
+        if (!E.assets || E.assets.images.has(key)) continue;
+        const c = await inv('esp:image', { key }); if (!c || !E.assets) continue;
+        const bin = atob(c.b64); const px = new Uint16Array(c.w * c.h); for (let i = 0; i < px.length; i++) px[i] = bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8);
+        E.assets.images.set(c.key, { w: c.w, h: c.h, px }); if (E.assets.images.size > 80) E.assets.images.delete(E.assets.images.keys().next().value);
+        E.dev.dirty = true;
       }
     } catch (_) { /* */ }
   }
@@ -504,6 +509,7 @@
         break;
       }
       case 'media': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Mostra o que toca no Windows (YouTube, Spotify, players).' })); break;
+      case 'spotify': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Usa a conta do Spotify conectada em Ajustes › Música. Barra de baixo: Tocando, Playlists, Fila e Tocar em. Controlar a reprodução exige Premium.' })); break;
       case 'discord': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Usa a conexão do Discord de Ajustes › Discord.' })); break;
       default:
     }

@@ -5,6 +5,7 @@ const { EspLink } = require('./esp-link');
 const { Mixer } = require('./mixer');
 const { Foreground } = require('./foreground');
 const { SpeedTest } = require('./speedtest');
+const { SpotifyPage } = require('./spotify-page');
 const { Flasher } = require('./flasher');
 const { listPorts } = require('./transports');
 const { ValueBook, coverId } = require('../../../shared/esp/values');
@@ -21,7 +22,7 @@ function gpuMax(s, f) { let m = null; for (const g of (s.gpus || (s.gpu ? [s.gpu
 
 class EspService {
   constructor(o) {
-    // o: { dir, toolsDir, appDir, resourcesPath, store, hw, weather, media, discord, actions, secrets, nativeImage, runPress, obsCfg, obsRequest, log }
+    // o: { dir, toolsDir, appDir, resourcesPath, store, hw, weather, media, spotify, discord, actions, secrets, nativeImage, runPress, obsCfg, obsRequest, log }
     this.o = o; const getEsp = () => o.store.get().esp32;
     this.link = new EspLink({ dir: o.dir, getEsp, getLanKey: () => o.store.get().settings.lanKey, getWeatherPos: () => ({ lat: o.store.get().settings.weatherLat, lon: o.store.get().settings.weatherLon }) });
     this.mixer = new Mixer({ dir: o.toolsDir });
@@ -32,15 +33,18 @@ class EspService {
       toolsDir: o.toolsDir, firmwareDirs: [path.join(o.resourcesPath || '', 'firmware'), path.join(o.appDir, 'firmware-dist')]
     });
     this.book = new ValueBook(); this.simSeen = 0; this.timer = null; this.obs = { rec: 0, str: 0, at: 0 };
-    this.cover = { key: '', w: 0, h: 0, data: null, sentKey: '' };
+    this.cover = { key: '', w: 0, h: 0, data: null };
+    // capas que a placa tem: a mesma fila de vagas do firmware (Assets::putImage), para não reenviar nem achar que ainda está lá
+    this.imgSlots = []; this.imgNext = 0;
+    this.spPage = new SpotifyPage({ spotify: o.spotify, nativeImage: o.nativeImage, onChange: () => this.soon() });
     this.nav = { seq: 0, id: '' }; this.boardPage = ''; this.profile = null;
     this.alerts = {}; this.alertBeep = 0;   // estado de cada alerta (id -> { since, on, msg }) e marca do último bipe
     this.link.on('press', (m) => this.press(m.page, m.i, !!m.long).then((r) => { if (!r.ok) this.link.toast(r.error || 'Falhou', true); }));
     this.link.on('cmd', (m) => this.cmd(m.n, m.a).then((r) => { if (r && r.ok === false && r.error) this.link.toast(r.error, true); }));
     this.link.on('gesture', (m) => this.gesture(m.g));
     this.link.on('pageview', (id) => { this.boardPage = id; });
-    this.link.on('need-vals', () => { this.cover.sentKey = ''; this.tick(); });
-    this.link.on('connected', () => { this.cover.sentKey = ''; });
+    this.link.on('need-vals', () => { this.resetImages(); this.tick(); });
+    this.link.on('connected', () => { this.resetImages(); });
     this.fg.on('change', (exe) => this.onForeground(exe));
   }
   esp() { return this.o.store.get().esp32; }
@@ -59,6 +63,7 @@ class EspService {
     return {
       hw: on && (types.has('hardware') || types.has('storage') || statusUses('cpu') || statusUses('ram') || DASH_HW.some((m) => dash.has(m)) || (esp.alerts.on && esp.alerts.items.length > 0)),
       media: on && (types.has('media') || states.has('media') || dash.has('media')),
+      spotify: on && types.has('spotify'),
       discord: on && (types.has('discord') || states.has('discord') || dash.has('discord')),
       mixer: on && types.has('mixer'), obs: on && states.has('obs'),
       fg: on && esp.profiles.length > 0
@@ -70,6 +75,7 @@ class EspService {
     this.mixer.setActive(n.mixer); this.fg.setActive(n.fg);
     if (n.hw) this.o.hw.touch();
     if (n.media) this.o.media.touch();
+    if (n.spotify) this.spPage.touch();
     return n;
   }
 
@@ -92,7 +98,7 @@ class EspService {
   vals() {
     const n = this.needs(); const b = this.book; const o = this.o;
     const no = this.netOpts() || {};                  // sem página Rede: unidade padrão (Mb/s)
-    const v = Object.assign({}, b.hw(o.hw.latest), b.weather(o.weather.get()), b.media(o.media.get()), b.discord(o.discord.get()), b.mixer(this.mixer.list()), b.netTest(this.speed.snapshot(), no.unit !== 'bytes'), this.states());
+    const v = Object.assign({}, b.hw(o.hw.latest), b.weather(o.weather.get()), b.media(o.media.get()), b.discord(o.discord.get()), b.mixer(this.mixer.list()), b.netTest(this.speed.snapshot(), no.unit !== 'bytes'), this.states(), n.spotify ? this.spPage.vals() : {});
     const act = this.activeAlerts();
     v.alert = act.length ? act[0].msg : '';
     const ledA = act.find((x) => x.a.led); v['alert.led'] = ledA ? (parseInt(ledA.a.color.slice(1), 16) || 0xFF0000) : 0;
@@ -176,7 +182,7 @@ class EspService {
           }
         }
       }
-      this.cover = { key, w: C, h: C, data: out, sentKey: '' };
+      this.cover = { key, w: C, h: C, data: out };
       return this.cover;
     } catch (_) { return null; }
   }
@@ -187,10 +193,24 @@ class EspService {
     if (n.obs) this.pollObs().catch(() => { /* */ });
     this.autoSpeed();
     if (this.boardOn()) {
-      this.link.sendVals(this.vals());
-      const c = n.media ? this.coverPixels() : null;
-      if (c && c.sentKey !== c.key) { c.sentKey = c.key; this.link.sendCover(c.key, c.w, c.h, c.data); }
+      const v = this.vals(); this.link.sendVals(v);
+      for (const im of this.images(n, v)) this.sendImage(im);
     }
+  }
+  // depois de um toque ou de dados novos do Spotify: manda logo (sem esperar o próximo segundo)
+  soon() { if (this.soonT) return; this.soonT = setTimeout(() => { this.soonT = null; this.tick(); }, 30); }
+  // imagens que a tela usa agora: capa do "Tocando agora" e capas da página Spotify
+  images(n, v) {
+    const out = []; const c = n.media ? this.coverPixels() : null; if (c) out.push(c);
+    if (n.spotify) out.push(...this.spPage.images(v));
+    return out.slice(0, SPEC.IMG_SLOTS);
+  }
+  image(key) { if (this.cover.key === key && this.cover.data) return this.cover; return this.spPage.image(key); }
+  resetImages() { this.imgSlots = []; this.imgNext = 0; }
+  sendImage(im) {
+    if (this.imgSlots.includes(im.key)) return;
+    if (!this.link.sendCover(im.key, im.w, im.h, im.data)) return;
+    this.imgSlots[this.imgNext] = im.key; this.imgNext = (this.imgNext + 1) % SPEC.IMG_SLOTS;
   }
 
   // ---------- toques ----------
@@ -211,7 +231,8 @@ class EspService {
     if (name === 'mixer:set') { const a = arg || {}; return this.mixer.set(a.i | 0, Math.max(0, Math.min(100, a.v | 0))); }
     if (name === 'mixer:mute') return this.mixer.mute(arg | 0);
     if (name === 'net:test') return this.speedTest();
-    if (name === 'pc:wake') return { ok: true };   // só faz sentido na placa, com o PC desligado
+    if (name === 'pc:wake') return { ok: true };
+    if (name.startsWith('sp:')) { const r = await this.spPage.cmd(name, arg); this.soon(); return r; }   // só faz sentido na placa, com o PC desligado
     return { ok: false, error: 'Comando desconhecido' };
   }
   async gesture(g) {

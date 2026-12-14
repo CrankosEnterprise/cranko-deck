@@ -410,7 +410,7 @@ function boot() {
     deck.setPressHandler((pageId, index, opts) => runPress(store.get().pages, pageId, index, opts));
     espSvc = new EspService({
       dir: path.join(userData(), 'esp32'), toolsDir: path.join(userData(), 'tools'), appDir: ROOT, resourcesPath: process.resourcesPath,
-      store, hw, weather, media, discord, actions, secrets, nativeImage, runPress,
+      store, hw, weather, media, spotify, discord, actions, secrets, nativeImage, runPress,
       obsCfg: () => ({ host: store.get().settings.obsHost, port: store.get().settings.obsPort, password: secrets.get('obs', 'password') }),
       obsRequest: require('./src/obs').obsRequest
     });

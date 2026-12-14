@@ -56,6 +56,7 @@ Além das páginas de botões tradicionais, o Cranko Deck oferece telas dedicada
 ### 5. Integrações Nativas (OBS Studio, Spotify e Discord)
 - **OBS Studio:** Cliente WebSocket próprio (`obs-websocket v5`, porta `4455`) sem dependências externas para acionar comandos diretamente pelos botões do deck.
 - **Spotify:** Autenticação oficial via **OAuth 2.0 PKCE** local para exibir o que está tocando e controlar reprodução (play, pausa, próxima e anterior).
+  - **Página Spotify na placa ESP32:** quatro seções numa barra fixa (Tocando, Playlists, Fila e Tocar em): curtir, aleatório, repetir, suas playlists com capa (incluindo Músicas curtidas), fila e tocadas recentemente, troca de aparelho e volume do Spotify. Controlar a reprodução exige Premium; contas conectadas antes desta versão precisam clicar em **Conectar** de novo para liberar playlists e curtidas.
 - **Discord:** Comunicação local via **Discord RPC (IPC pipe)** para visualizar status de voz e alternar microfone (**Mudo**) e áudio (**Surdo**) direto pelo celular.
 
 ### 6. Execução Discreta na Bandeja do Sistema (System Tray)

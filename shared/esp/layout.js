@@ -395,6 +395,131 @@
     return { items, hits };
   }
 
+  // ---------- Spotify (API oficial): 4 seções trocadas pela barra de baixo; o PC guarda a seção aberta ----------
+  // Cada item/área de uma seção só aparece com sp.v.<seção>; as chaves por item (sp.pl.0.on etc.) já vêm com a seção embutida.
+  const SP_GREEN = '#1DB954'; const SP_DARK = '#173D27'; const SP_LIGHT = '#1ED760';
+  const SP_VIEWS = [['np', 'Tocando'], ['pl', 'Playlists'], ['q', 'Fila'], ['dev', 'Tocar em']];
+  const SP_PL = 6; const SP_Q = 4; const SP_DEV = 3;
+  function pageSpotify(ctx, page, a) {
+    const { t, icons } = ctx; const items = []; const hits = [];
+    const NH = 36; const CH = a.h - NH - 4; const ny = a.y + a.h - NH;
+    const V = (v) => 'sp.v.' + v;
+    const add = (v, it) => { if (v && !it.if) it.if = V(v); items.push(it); return it; };
+    const ic = (v, x, y, s, glyph, c, alt) => {
+      const it = { k: 'i', x, y, id: icons.id({ k: 'g', v: glyph, c, s }) };
+      if (alt) { it.s = alt[0]; it.alt = { id: icons.id({ k: 'g', v: alt[1], c: alt[2], s }) }; }
+      return add(v, it);
+    };
+    const cmd = (v, n, arg, box, cond) => { const hh = Object.assign({ t: 'cmd', n }, box, { r: 10 }); if (arg !== undefined) hh.a = arg; hh.if = cond || V(v); hits.push(hh); };
+    // botão quadrado com um ícone no meio
+    const iconBtn = (v, box, glyph, c, alt, n, arg, bg) => {
+      add(v, { k: 'r', x: box.x, y: box.y, w: box.w, h: box.h, r: 10, c: bg || t.surface });
+      const s = Math.min(22, Math.min(box.w, box.h) - 16);
+      ic(v, box.x + ((box.w - s) >> 1), box.y + ((box.h - s) >> 1), s, glyph, c, alt);
+      if (n) cmd(v, n, arg, box);
+    };
+    // setas para paginar (coluna da direita)
+    const arrows = (v, x, y, h, n, pageKey) => {
+      const bh = pageKey ? (h - 24) >> 1 : (h - 4) >> 1;
+      iconBtn(v, { x, y, w: 40, h: bh }, 'up', t.text, null, n, -1);
+      if (pageKey) add(v, { k: 't', x, y: y + bh, w: 40, h: 24, f: 0, c: t.muted, al: 1, v: '{' + pageKey + '}' });
+      iconBtn(v, { x, y: y + h - bh, w: 40, h: bh }, 'down', t.text, null, n, 1);
+    };
+
+    // --- Tocando ---
+    const C = 72;
+    add('np', { k: 'r', x: a.x, y: a.y, w: C, h: C, r: 10, c: t.surface });
+    ic('np', a.x + 18, a.y + 18, 36, 'music', t.muted);
+    add('np', { k: 'img', x: a.x, y: a.y, w: C, h: C, r: 10, v: 'sp.cover' });
+    const tx = a.x + C + 10; const tw = a.w - C - 10 - 46;
+    add('np', { k: 't', x: tx, y: a.y, w: tw, h: 13, f: 0, c: SP_GREEN, al: 0, v: '{sp.ctx}' });
+    add('np', { k: 't', x: tx, y: a.y + 14, w: tw, h: 40, f: 3, ml: 2, c: t.text, al: 0, v: '{sp.title}' });
+    add('np', { k: 't', x: tx, y: a.y + 55, w: tw, h: 16, f: 1, c: t.muted, al: 0, v: '{sp.artist}' });
+    iconBtn('np', { x: a.x + a.w - 40, y: a.y, w: 40, h: 40 }, 'hearto', t.muted, ['sp.liked', 'heart', SP_GREEN], 'sp:like');
+    const py = a.y + C + 8;
+    add('np', { k: 't', x: a.x, y: py, w: 30, h: 14, f: 0, c: t.muted, al: 0, v: '{sp.pos.t}' });
+    add('np', { k: 'b', x: a.x + 32, y: py + 5, w: a.w - 64, h: 4, r: 2, c: SP_GREEN, bg: t.surface, v: 'sp.prog' });
+    add('np', { k: 't', x: a.x + a.w - 30, y: py, w: 30, h: 14, f: 0, c: t.muted, al: 2, v: '{sp.dur.t}' });
+    const bh = Math.min(56, CH - (py + 20 - a.y)); const by = a.y + CH - bh;
+    const ws = [44, 56, 72, 56, 44]; const tot = ws.reduce((s, w) => s + w, 0) + 4 * 6; let bx = a.x + ((a.w - tot) >> 1);
+    const ctl = [
+      ['shuffle', t.muted, ['sp.shuffle', 'shuffle', SP_GREEN], 'sp:shuffle'],
+      ['prev', t.text, null, 'sp:prev'],
+      ['play', '#0E0F13', ['sp.playing', 'pause', '#0E0F13'], 'sp:playpause', SP_GREEN],
+      ['next', t.text, null, 'sp:next'],
+      ['repeat', t.muted, ['sp.rep', 'repeat', SP_GREEN], 'sp:repeat']
+    ];
+    ctl.forEach(([g, c, alt, n, bg], i) => {
+      const box = { x: bx, y: by, w: ws[i], h: bh };
+      iconBtn('np', box, g, c, alt, n, undefined, bg);
+      if (g === 'repeat') add('np', { k: 't', x: box.x + box.w - 15, y: box.y + 6, w: 10, h: 13, f: 0, c: SP_GREEN, al: 1, v: '1', if: 'sp.np.rep1' });
+      bx += ws[i] + 6;
+    });
+
+    // --- Playlists (3 x 2, com páginas) ---
+    const gw = a.w - 46;
+    cells({ x: a.x, y: a.y, w: gw, h: CH }, 3, 2, 6).forEach((b, i) => {
+      const p = 'sp.pl.' + i; const S = Math.min(58, b.w, b.h - 18); const cx = b.x + ((b.w - S) >> 1);
+      add(null, { k: 'r', x: cx - 3, y: b.y, w: S + 6, h: S + 6, r: 11, c: SP_GREEN, if: p + '.cur' });
+      add(null, { k: 'r', x: cx, y: b.y + 3, w: S, h: S, r: 8, c: t.surface, if: p + '.on' });
+      add(null, { k: 'i', x: cx + ((S - 26) >> 1), y: b.y + 3 + ((S - 26) >> 1), id: icons.id({ k: 'g', v: 'music', c: t.muted, s: 26 }), if: p + '.on' });
+      add(null, { k: 'img', x: cx, y: b.y + 3, w: S, h: S, r: 8, v: p + '.img', if: p + '.on' });
+      add(null, { k: 't', x: b.x, y: b.y + S + 7, w: b.w, h: 13, f: 0, c: t.text, al: 1, v: '{' + p + '.name}', if: p + '.on', s: p + '.cur', alt: { c: SP_LIGHT } });
+      cmd('pl', 'sp:pl', i, b, p + '.on');
+    });
+    add('pl', { k: 't', x: a.x, y: a.y + (CH >> 1) - 10, w: gw, h: 20, f: 1, c: t.muted, al: 1, v: '{sp.pl.msg}', if: 'sp.pl.msg' });
+    arrows('pl', a.x + a.w - 40, a.y, CH, 'sp:plpage', 'sp.pl.page');
+
+    // --- Fila / Recentes ---
+    cells({ x: a.x, y: a.y, w: a.w, h: 26 }, 2, 1, 4).forEach((b, i) => {
+      const k = i ? 'rec' : 'q';
+      add('q', { k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 8, c: t.surface, s: 'sp.qt.' + k, alt: { c: t.text } });
+      add('q', { k: 't', x: b.x, y: b.y, w: b.w, h: b.h, f: 1, c: t.text, al: 1, v: i ? 'Recentes' : 'Fila', s: 'sp.qt.' + k, alt: { c: t.bg } });
+      cmd('q', 'sp:qtab', k, b);
+    });
+    const ly = a.y + 32; const lh = CH - 32;
+    cells({ x: a.x, y: ly, w: gw, h: lh }, 1, SP_Q, 2).forEach((b, i) => {
+      const p = 'sp.q.' + i;
+      add(null, { k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 8, c: t.surface, if: p + '.on' });
+      add(null, { k: 'i', x: b.x + 6, y: b.y + ((b.h - 16) >> 1), id: icons.id({ k: 'g', v: 'music', c: t.muted, s: 16 }), if: p + '.on' });
+      add(null, { k: 't', x: b.x + 28, y: b.y + 1, w: b.w - 32, h: 15, f: 1, c: t.text, al: 0, v: '{' + p + '.t}', if: p + '.on' });
+      add(null, { k: 't', x: b.x + 28, y: b.y + 16, w: b.w - 32, h: 13, f: 0, c: t.muted, al: 0, v: '{' + p + '.s}', if: p + '.on' });
+      cmd('q', 'sp:q', i, b, p + '.on');
+    });
+    add('q', { k: 't', x: a.x, y: ly + (lh >> 1) - 10, w: gw, h: 20, f: 1, c: t.muted, al: 1, v: '{sp.q.msg}', if: 'sp.q.msg' });
+    arrows('q', a.x + a.w - 40, ly, lh, 'sp:qpage', null);
+
+    // --- Tocar em (aparelhos) e volume ---
+    add('dev', { k: 't', x: a.x + 2, y: a.y, w: a.w - 4, h: 18, f: 2, c: t.text, al: 0, v: 'Tocar em' });
+    for (let i = 0; i < SP_DEV; i++) {
+      const p = 'sp.d.' + i; const b = { x: a.x, y: a.y + 20 + i * 36, w: a.w, h: 32 };
+      add(null, { k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 8, c: t.surface, s: p + '.cur', alt: { c: SP_DARK }, if: p + '.on' });
+      add(null, { k: 'r', x: b.x + 9, y: b.y + 12, w: 8, h: 8, r: 4, c: t.muted, s: p + '.cur', alt: { c: SP_GREEN }, if: p + '.on' });
+      add(null, { k: 't', x: b.x + 24, y: b.y, w: b.w - 120, h: b.h, f: 1, c: t.text, al: 0, v: '{' + p + '.name}', s: p + '.cur', alt: { c: SP_LIGHT }, if: p + '.on' });
+      add(null, { k: 't', x: b.x + b.w - 96, y: b.y, w: 88, h: b.h, f: 0, c: t.muted, al: 2, v: '{' + p + '.kind}', if: p + '.on' });
+      cmd('dev', 'sp:dev', i, b, p + '.on');
+    }
+    add('dev', { k: 't', x: a.x, y: a.y + 20 + 36, w: a.w, h: 20, f: 1, c: t.muted, al: 1, v: '{sp.d.msg}', if: 'sp.d.msg' });
+    const vy = a.y + CH - 32;
+    add('dev', { k: 'r', x: a.x, y: vy, w: 40, h: 32, r: 8, c: t.surface });
+    add('dev', { k: 't', x: a.x, y: vy, w: 40, h: 32, f: 4, c: t.text, al: 1, v: '−' });
+    cmd('dev', 'sp:vol', -1, { x: a.x, y: vy, w: 40, h: 32 });
+    add('dev', { k: 'b', x: a.x + 48, y: vy + 12, w: a.w - 48 - 84, h: 8, r: 4, c: SP_GREEN, bg: t.surface, v: 'sp.vol.p' });
+    add('dev', { k: 't', x: a.x + a.w - 80, y: vy, w: 34, h: 32, f: 0, c: t.muted, al: 2, v: '{sp.vol.t}' });
+    add('dev', { k: 'r', x: a.x + a.w - 40, y: vy, w: 40, h: 32, r: 8, c: t.surface });
+    add('dev', { k: 't', x: a.x + a.w - 40, y: vy, w: 40, h: 32, f: 4, c: t.text, al: 1, v: '+' });
+    cmd('dev', 'sp:vol', 1, { x: a.x + a.w - 40, y: vy, w: 40, h: 32 });
+
+    // --- barra das seções ---
+    cells({ x: a.x, y: ny, w: a.w, h: NH }, SP_VIEWS.length, 1, 5).forEach((b, i) => {
+      const [v, label] = SP_VIEWS[i];
+      items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 10, c: t.surface, s: V(v), alt: { c: SP_DARK } });
+      items.push({ k: 't', x: b.x, y: b.y, w: b.w, h: b.h, f: 1, c: t.text, al: 1, v: label, s: V(v), alt: { c: SP_LIGHT } });
+      hits.push({ t: 'cmd', n: 'sp:view', a: v, x: b.x, y: b.y, w: b.w, h: b.h, r: 10 });
+    });
+    return { items, hits };
+  }
+
   function pageDiscord(ctx, page, a) {
     const { t, icons } = ctx; const items = []; const hits = []; const acc = '#5865F2';
     items.push({ k: 'i', x: a.x + 4, y: a.y + 2, id: icons.id({ k: 'g', v: 'discord', c: acc, s: 26 }) });
@@ -712,7 +837,7 @@
     return { items, hits };
   }
 
-  const BUILDERS = { buttons: pageButtons, apps: pageButtons, clock: pageClock, weather: pageWeather, hardware: pageHardware, storage: pageStorage, media: pageMedia, discord: pageDiscord, mixer: pageMixer, net: pageNet, dash: pageDash };
+  const BUILDERS = { buttons: pageButtons, apps: pageButtons, clock: pageClock, weather: pageWeather, hardware: pageHardware, storage: pageStorage, media: pageMedia, spotify: pageSpotify, discord: pageDiscord, mixer: pageMixer, net: pageNet, dash: pageDash };
 
   function build(esp) {
     const icons = new Icons(); const t = themeOf(esp); const ctx = { esp, t, icons };
@@ -739,5 +864,5 @@
     return cells(folderArea(page, frameArea(esp, dotsOn)), o.cols || (apps ? 4 : g.cols), o.rows || (apps ? 2 : g.rows), SPEC.GAP);
   }
 
-  return { build, themeOf, cells, slotBoxes, folderParent, dashBoxes, dashWidgets, DASH_SLOTS, WX_KINDS, LH, shade, lum, HW_LABEL };
+  return { SP: { PL: SP_PL, Q: SP_Q, DEV: SP_DEV }, build, themeOf, cells, slotBoxes, folderParent, dashBoxes, dashWidgets, DASH_SLOTS, WX_KINDS, LH, shade, lum, HW_LABEL };
 });

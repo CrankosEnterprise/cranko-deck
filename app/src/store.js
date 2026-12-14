@@ -237,7 +237,7 @@ function defaultPages(n) {
 }
 
 // ---- placa ESP32 (CYD 2.8") ----
-const ESP_PAGE_TYPES = ['buttons', 'apps', 'clock', 'weather', 'hardware', 'storage', 'media', 'discord', 'mixer', 'net', 'dash'];
+const ESP_PAGE_TYPES = ['buttons', 'apps', 'clock', 'weather', 'hardware', 'storage', 'media', 'spotify', 'discord', 'mixer', 'net', 'dash'];
 const ESP_THEMES = ['dark', 'light', 'neon', 'retro', 'ocean', 'sunset'];
 const ESP_TILES = ['auto', 'solid', 'gradient', 'outline'];
 const ESP_SIZES = ['sm', 'md', 'lg'];
