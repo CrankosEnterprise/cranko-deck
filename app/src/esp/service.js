@@ -5,14 +5,24 @@ const { EspLink } = require('./esp-link');
 const { Mixer } = require('./mixer');
 const { Foreground } = require('./foreground');
 const { SpeedTest } = require('./speedtest');
+const { SpotifyPage } = require('./spotify-page');
 const { Flasher } = require('./flasher');
 const { listPorts } = require('./transports');
 const { ValueBook, coverId } = require('../../../shared/esp/values');
 const SPEC = require('../../../shared/esp/spec');
+const { dashWidgets, folderParent } = require('../../../shared/esp/layout');
+const DASH_HW = ['cpu', 'gpu', 'ram', 'vram', 'cpuTemp', 'gpuTemp', 'netDown', 'netUp', 'cpuClk', 'gpuClk', 'gpuPower', 'gpuFan', 'ramGb', 'uptime'];
+// alertas: nome, unidade e leitura de cada medida (nas placas de vídeo vale a maior entre as duas)
+const ALERT_INFO = {
+  cpuTemp: ['Temp. CPU', '°C', (s) => s.cpu && s.cpu.temp], cpu: ['CPU', '%', (s) => s.cpu && s.cpu.load], ram: ['RAM', '%', (s) => s.ram && s.ram.pct],
+  gpuTemp: ['Temp. GPU', '°C', (s) => gpuMax(s, (g) => g.temp)], gpu: ['GPU', '%', (s) => gpuMax(s, (g) => g.load)],
+  vram: ['VRAM', '%', (s) => gpuMax(s, (g) => (g.memTotal ? g.memUsed / g.memTotal * 100 : null))], gpuPower: ['Consumo GPU', ' W', (s) => gpuMax(s, (g) => g.power)]
+};
+function gpuMax(s, f) { let m = null; for (const g of (s.gpus || (s.gpu ? [s.gpu] : []))) { const v = f(g); if (v != null && Number.isFinite(Number(v)) && (m == null || v > m)) m = Number(v); } return m; }
 
 class EspService {
   constructor(o) {
-    // o: { dir, toolsDir, appDir, resourcesPath, store, hw, weather, media, discord, actions, secrets, nativeImage, runPress, obsCfg, obsRequest, log }
+    // o: { dir, toolsDir, appDir, resourcesPath, store, hw, weather, media, spotify, discord, actions, secrets, nativeImage, runPress, obsCfg, obsRequest, log }
     this.o = o; const getEsp = () => o.store.get().esp32;
     this.link = new EspLink({ dir: o.dir, getEsp, getLanKey: () => o.store.get().settings.lanKey, getWeatherPos: () => ({ lat: o.store.get().settings.weatherLat, lon: o.store.get().settings.weatherLon }) });
     this.mixer = new Mixer({ dir: o.toolsDir });
@@ -23,14 +33,18 @@ class EspService {
       toolsDir: o.toolsDir, firmwareDirs: [path.join(o.resourcesPath || '', 'firmware'), path.join(o.appDir, 'firmware-dist')]
     });
     this.book = new ValueBook(); this.simSeen = 0; this.timer = null; this.obs = { rec: 0, str: 0, at: 0 };
-    this.cover = { key: '', w: 0, h: 0, data: null, sentKey: '' };
+    this.cover = { key: '', w: 0, h: 0, data: null };
+    // capas que a placa tem: a mesma fila de vagas do firmware (Assets::putImage), para não reenviar nem achar que ainda está lá
+    this.imgSlots = []; this.imgNext = 0;
+    this.spPage = new SpotifyPage({ spotify: o.spotify, nativeImage: o.nativeImage, onChange: () => this.soon() });
     this.nav = { seq: 0, id: '' }; this.boardPage = ''; this.profile = null;
+    this.alerts = {}; this.alertBeep = 0;   // estado de cada alerta (id -> { since, on, msg }) e marca do último bipe
     this.link.on('press', (m) => this.press(m.page, m.i, !!m.long).then((r) => { if (!r.ok) this.link.toast(r.error || 'Falhou', true); }));
     this.link.on('cmd', (m) => this.cmd(m.n, m.a).then((r) => { if (r && r.ok === false && r.error) this.link.toast(r.error, true); }));
     this.link.on('gesture', (m) => this.gesture(m.g));
     this.link.on('pageview', (id) => { this.boardPage = id; });
-    this.link.on('need-vals', () => { this.cover.sentKey = ''; this.tick(); });
-    this.link.on('connected', () => { this.cover.sentKey = ''; });
+    this.link.on('need-vals', () => { this.resetImages(); this.tick(); });
+    this.link.on('connected', () => { this.resetImages(); });
     this.fg.on('change', (exe) => this.onForeground(exe));
   }
   esp() { return this.o.store.get().esp32; }
@@ -45,10 +59,12 @@ class EspService {
     const esp = this.esp(); const on = this.active(); const types = new Set(esp.pages.map((p) => p.type));
     const states = new Set(); for (const p of esp.pages) for (const b of p.buttons || []) if (b && b.stateFrom) states.add(b.stateFrom.split('.')[0]);
     const st = esp.status || {}; const statusUses = (w) => st.on !== false && [st.left, st.center, st.right].includes(w);
+    const dash = new Set(); for (const p of esp.pages) if (p.type === 'dash') dashWidgets(p).forEach((w) => dash.add(w));
     return {
-      hw: on && (types.has('hardware') || types.has('storage') || statusUses('cpu') || statusUses('ram')),
-      media: on && (types.has('media') || states.has('media')),
-      discord: on && (types.has('discord') || states.has('discord')),
+      hw: on && (types.has('hardware') || types.has('storage') || statusUses('cpu') || statusUses('ram') || DASH_HW.some((m) => dash.has(m)) || (esp.alerts.on && esp.alerts.items.length > 0)),
+      media: on && (types.has('media') || states.has('media') || dash.has('media')),
+      spotify: on && types.has('spotify'),
+      discord: on && (types.has('discord') || states.has('discord') || dash.has('discord')),
       mixer: on && types.has('mixer'), obs: on && states.has('obs'),
       fg: on && esp.profiles.length > 0
     };
@@ -59,6 +75,7 @@ class EspService {
     this.mixer.setActive(n.mixer); this.fg.setActive(n.fg);
     if (n.hw) this.o.hw.touch();
     if (n.media) this.o.media.touch();
+    if (n.spotify) this.spPage.touch();
     return n;
   }
 
@@ -81,11 +98,44 @@ class EspService {
   vals() {
     const n = this.needs(); const b = this.book; const o = this.o;
     const no = this.netOpts() || {};                  // sem página Rede: unidade padrão (Mb/s)
-    const v = Object.assign({}, b.hw(o.hw.latest), b.weather(o.weather.get()), b.media(o.media.get()), b.discord(o.discord.get()), b.mixer(this.mixer.list()), b.netTest(this.speed.snapshot(), no.unit !== 'bytes'), this.states());
-    v.alert = '';
+    const v = Object.assign({}, b.hw(o.hw.latest), b.weather(o.weather.get()), b.media(o.media.get()), b.discord(o.discord.get()), b.mixer(this.mixer.list()), b.netTest(this.speed.snapshot(), no.unit !== 'bytes'), this.states(), n.spotify ? this.spPage.vals() : {});
+    const act = this.activeAlerts();
+    v.alert = act.length ? act[0].msg : '';
+    const ledA = act.find((x) => x.a.led); v['alert.led'] = ledA ? (parseInt(ledA.a.color.slice(1), 16) || 0xFF0000) : 0;
+    v['alert.beep'] = this.alertBeep;
     if (this.mixer.error && n.mixer) v['mx.err'] = this.mixer.error;
     return v;
   }
+
+  // ---------- alertas ----------
+  // dispara quando a medida passa do limite por "secs" segundos; só desarma quando volta com folga (evita liga-desliga)
+  checkAlerts() {
+    const al = this.esp().alerts; const s = this.o.hw.latest; const now = Date.now(); const seen = new Set();
+    if (!al.on || !s) { this.alerts = {}; return; }
+    for (const a of al.items) {
+      seen.add(a.id); const info = ALERT_INFO[a.metric]; if (!info) continue;
+      const st = this.alerts[a.id] || (this.alerts[a.id] = { since: 0, on: false, msg: '' });
+      const raw = info[2](s); const v = raw == null || !Number.isFinite(Number(raw)) ? null : Number(raw);
+      const hys = Math.max(2, Math.abs(a.value) * 0.03);
+      const over = v != null && (a.op === '<' ? v < a.value : v > a.value);
+      st.msg = info[0] + ' ' + (v == null ? '—' : Math.round(v) + info[1]);
+      if (st.on) {
+        const back = v == null || (a.op === '<' ? v >= a.value + hys : v <= a.value - hys);
+        if (back) { st.on = false; st.since = 0; }
+        continue;
+      }
+      if (!over) { st.since = 0; continue; }
+      if (!st.since) st.since = now;
+      if (now - st.since < a.secs * 1000) continue;
+      st.on = true;
+      if (a.beep) this.alertBeep = Math.floor(now / 1000) % 2000000000;   // muda a cada alerta: a placa apita
+      if (a.toast && this.boardOn()) this.link.toast(st.msg, true);
+      if (a.page && this.esp().pages.some((p) => p.id === a.page)) this.goto(a.page);
+      this.o.log && this.o.log('alerta: ' + st.msg);
+    }
+    for (const id of Object.keys(this.alerts)) if (!seen.has(id)) delete this.alerts[id];
+  }
+  activeAlerts() { const al = this.esp().alerts; if (!al.on) return []; return al.items.filter((a) => this.alerts[a.id] && this.alerts[a.id].on).map((a) => ({ a, msg: this.alerts[a.id].msg })); }
   netOpts() { const np = this.esp().pages.find((p) => p.type === 'net'); return (np && np.opts) || null; }
   // teste de velocidade: toque na placa (ou "Testar agora" no editor) liga; tocar de novo durante o teste cancela
   speedTest() {
@@ -132,26 +182,45 @@ class EspService {
           }
         }
       }
-      this.cover = { key, w: C, h: C, data: out, sentKey: '' };
+      this.cover = { key, w: C, h: C, data: out };
       return this.cover;
     } catch (_) { return null; }
   }
   tick() {
     if (!this.active()) return;
     const n = this.sync();
+    this.checkAlerts();
     if (n.obs) this.pollObs().catch(() => { /* */ });
     this.autoSpeed();
     if (this.boardOn()) {
-      this.link.sendVals(this.vals());
-      const c = n.media ? this.coverPixels() : null;
-      if (c && c.sentKey !== c.key) { c.sentKey = c.key; this.link.sendCover(c.key, c.w, c.h, c.data); }
+      const v = this.vals(); this.link.sendVals(v);
+      for (const im of this.images(n, v)) this.sendImage(im);
     }
+  }
+  // depois de um toque ou de dados novos do Spotify: manda logo (sem esperar o próximo segundo)
+  soon() { if (this.soonT) return; this.soonT = setTimeout(() => { this.soonT = null; this.tick(); }, 30); }
+  // imagens que a tela usa agora: capa do "Tocando agora" e capas da página Spotify
+  images(n, v) {
+    const out = []; const c = n.media ? this.coverPixels() : null; if (c) out.push(c);
+    if (n.spotify) out.push(...this.spPage.images(v));
+    return out.slice(0, SPEC.IMG_SLOTS);
+  }
+  image(key) { if (this.cover.key === key && this.cover.data) return this.cover; return this.spPage.image(key); }
+  resetImages() { this.imgSlots = []; this.imgNext = 0; }
+  sendImage(im) {
+    if (this.imgSlots.includes(im.key)) return;
+    if (!this.link.sendCover(im.key, im.w, im.h, im.data)) return;
+    this.imgSlots[this.imgNext] = im.key; this.imgNext = (this.imgNext + 1) % SPEC.IMG_SLOTS;
   }
 
   // ---------- toques ----------
   async press(pageId, i, long) {
-    const r = await this.o.runPress(this.esp().pages, pageId, i, { long, from: 'ESP32' });
+    const esp = this.esp();
+    const r = await this.o.runPress(esp.pages, pageId, i, { long, from: 'ESP32' });
     if (r && r.needPin) return { ok: false, error: 'Botão com PIN: use pelo celular' };
+    // pasta com "voltar sozinha": usou um botão, a placa volta para a página de onde veio
+    const pg = esp.pages.find((p) => p.id === pageId);
+    if (r && r.ok && pg && pg.hidden && pg.opts && pg.opts.autoBack) { const back = folderParent(esp, pg); if (back) this.goto(back); }
     return r;
   }
   async cmd(name, arg) {
@@ -162,7 +231,8 @@ class EspService {
     if (name === 'mixer:set') { const a = arg || {}; return this.mixer.set(a.i | 0, Math.max(0, Math.min(100, a.v | 0))); }
     if (name === 'mixer:mute') return this.mixer.mute(arg | 0);
     if (name === 'net:test') return this.speedTest();
-    if (name === 'pc:wake') return { ok: true };   // só faz sentido na placa, com o PC desligado
+    if (name === 'pc:wake') return { ok: true };
+    if (name.startsWith('sp:')) { const r = await this.spPage.cmd(name, arg); this.soon(); return r; }   // só faz sentido na placa, com o PC desligado
     return { ok: false, error: 'Comando desconhecido' };
   }
   async gesture(g) {

@@ -81,6 +81,24 @@ int main(int argc, char** argv) {
     d.onDown(hl.x + 3, hl.y + 3, t); d.tick(t += SPEC_LONG_MS + 10, 12); d.onUp(hl.x + 3, hl.y + 3, t += 20);
     expect(has(H, "press " + d.cur.id + " " + std::to_string(hl.i) + " long") && H.log.size() == 1, "segurar dispara só a ação longa");
   } else printf("(sem botão com toque longo na página 0: pulado)\n");
+
+  // agenda de brilho: o primeiro horário que valer manda; 22:00-07:00 só de segunda a sexta conta pelo dia em que começa
+  {
+    JsonDocument j; deserializeJson(j, "{\"pages\":[{\"id\":\"a\"}],\"board\":{\"brightness\":80,\"sched\":{\"on\":true,\"items\":["
+      "{\"from\":1320,\"to\":420,\"level\":15,\"days\":62},{\"from\":720,\"to\":840,\"level\":100,\"days\":127}]}}}");
+    BoardCfg s; s.parse(j.as<JsonObjectConst>()); Device e; e.cfg = s;
+    auto at = [&](int h, int m, int wd) { e.setClock(h * 60 + m, wd); return e.level(); };
+    expect(at(10, 0, 3) == 80, "agenda: fora dos horários vale o brilho normal");
+    expect(at(23, 0, 3) == 15, "agenda: quarta 23:00 escurece");
+    expect(at(6, 59, 4) == 15, "agenda: quinta 06:59 ainda escuro (começou na quarta)");
+    expect(at(7, 0, 4) == 80, "agenda: 07:00 volta ao normal");
+    expect(at(23, 0, 6) == 80, "agenda: sábado à noite não escurece");
+    expect(at(2, 0, 6) == 15, "agenda: sábado 02:00 escuro (começou na sexta)");
+    expect(at(12, 30, 0) == 100, "agenda: horário mais claro que o normal");
+    JsonDocument k; deserializeJson(k, "{\"pages\":[{\"id\":\"a\"}],\"board\":{\"brightness\":80,\"night\":{\"on\":true,\"from\":22,\"to\":7,\"level\":20}}}");
+    BoardCfg o; o.parse(k.as<JsonObjectConst>()); e.cfg = o;
+    expect(at(23, 0, 2) == 20 && at(12, 0, 2) == 80, "agenda: modo noturno antigo ainda funciona");
+  }
   printf(fails ? "%d falha(s)\n" : "tudo certo\n", fails);
   return fails ? 1 : 0;
 }

@@ -36,6 +36,8 @@ void Link::begin() {
   pWifi.onFrame = [this](uint8_t t, const uint8_t* d, uint32_t n) {
     // o cabo tem prioridade: com o USB ativo, o Wi-Fi só responde ao "hello"
     if (active == Via::Usb && millis() - lastRx < 10000 && t != FR_HELLO) return;
+    // qualquer aparelho da rede pode se anunciar como PC: sem a prova da chave, só "hello" e a própria prova passam
+    if (!wifiAuth) { if ((t == FR_HELLO || t == FR_AUTH) && onFrame) onFrame(Via::Wifi, t, d, n); return; }
     active = Via::Wifi; lastRx = millis(); if (onFrame) onFrame(Via::Wifi, t, d, n);
   };
 }
@@ -62,7 +64,7 @@ void Link::loop() {
   }
   if (!tcp.connected()) {
     if (active == Via::Wifi) active = Via::None;
-    pWifi.reset();
+    pWifi.reset(); wifiAuth = false;
     if (pcPort && now - tcpTry > 3000) { tcpTry = now; if (tcp.connect(pcIp, pcPort, 1500)) tcp.setNoDelay(true); }
     return;
   }
@@ -75,11 +77,16 @@ void Link::writeTo(Via v, const uint8_t* p, size_t n) {
   else if (v == Via::Wifi && tcp.connected()) tcp.write(p, n);
 }
 
-bool Link::send(uint8_t type, const uint8_t* data, uint32_t len) {
-  if (active == Via::None) return false;
+void Link::authWifi() {
+  wifiAuth = true;
+  if (!(active == Via::Usb && millis() - lastRx < 10000)) { active = Via::Wifi; lastRx = millis(); }   // o cabo continua com prioridade
+}
+
+bool Link::sendTo(Via v, uint8_t type, const uint8_t* data, uint32_t len) {
+  if (v == Via::None) return false;
   uint8_t h[6] = { FR_SYNC, type, (uint8_t)len, (uint8_t)(len >> 8), (uint8_t)(len >> 16), (uint8_t)(len >> 24) };
   uint16_t c = crc16(h + 1, 5); if (len) c = crc16(data, len, c);
   const uint8_t t[2] = { (uint8_t)c, (uint8_t)(c >> 8) };
-  writeTo(active, h, 6); if (len) writeTo(active, data, len); writeTo(active, t, 2);
+  writeTo(v, h, 6); if (len) writeTo(v, data, len); writeTo(v, t, 2);
   return true;
 }

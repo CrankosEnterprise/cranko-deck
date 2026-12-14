@@ -1,6 +1,7 @@
 // Cranko Deck - leitura do pacote 'CDPK' (ver shared/esp/pack.js)
 #include "assets.h"
 #include <string.h>
+#include <stdlib.h>
 
 static inline uint16_t u16(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 static inline uint32_t u32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
@@ -44,5 +45,18 @@ bool Assets::load(const uint8_t* p, uint32_t len) {
     }
   }
   ok = true;
+  return true;
+}
+
+// guarda uma capa: mesma chave reaproveita a vaga; chave nova ocupa a próxima vaga da fila (como no PC, app/src/esp/service.js)
+bool Assets::putImage(const std::string& k, uint16_t w, uint16_t h, const uint8_t* p) {
+  int at = -1;
+  for (int i = 0; i < SPEC_IMG_SLOTS; i++) if (imgs[i].key == k) { at = i; break; }
+  if (at < 0) { at = imgNext; imgNext = (uint8_t)((imgNext + 1) % SPEC_IMG_SLOTS); }
+  Slot& s = imgs[at]; const uint32_t n = (uint32_t)w * h;
+  if (s.cap < n) { free(s.buf); s.buf = (uint16_t*)malloc(n * 2); s.cap = s.buf ? n : 0; }
+  if (!s.buf) { s.key.clear(); s.im = Image(); return false; }
+  memcpy(s.buf, p, n * 2);
+  s.key = k; s.im.w = w; s.im.h = h; s.im.px = s.buf;
   return true;
 }

@@ -73,7 +73,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .stepper button { width: 26px; height: 24px; border: 0; background: transparent; border-radius: 6px; font-size: 16px; line-height: 1; color: var(--text); } .stepper button:hover { background: rgba(255,255,255,.12); }
 .stepper b { min-width: 28px; text-align: center; font-weight: 600; }
 
-input[type=text], input[type=number], input[type=password], input:not([type]), select, textarea { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1); border-radius: 8px; padding: 6px 10px; outline: none; width: 100%; user-select: text; }
+input[type=text], input[type=number], input[type=password], input[type=time], input:not([type]), select, textarea { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1); border-radius: 8px; padding: 6px 10px; outline: none; width: 100%; user-select: text; }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
 select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23999' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; padding-right: 28px; }
 select option { background: #2c2c2e; } textarea { resize: vertical; min-height: 64px; }

@@ -15,14 +15,23 @@
     hardware: ['Hardware', 'CPU, GPU, RAM, temperaturas e rede', 'cpu', '#30D158'],
     storage: ['Armazenamento', 'Atividade de cada disco: % de uso, leitura e escrita', 'drive', '#FFD60A'],
     media: ['Tocando agora', 'Capa, música e controles', 'music', '#1DB954'],
+    spotify: ['Spotify', 'Playlists, curtir, fila, aparelhos e volume', 'spotify', '#1DB954'],
     discord: ['Discord', 'Mudo e surdo com um toque', 'discord', '#5865F2'],
     mixer: ['Mixer de volume', 'Volume de cada app com barras', 'sliders', '#FF9F0A'],
-    net: ['Rede', 'Teste de velocidade: download, upload e ping', 'wifi', '#22D3EE']
+    net: ['Rede', 'Teste de velocidade: download, upload e ping', 'wifi', '#22D3EE'],
+    dash: ['Painel', 'Relógio, clima, hardware e música numa tela só', 'layers', '#BF5AF2']
   };
+  const DASH_LAYOUTS = [['quad', '2 × 2', '1fr 1fr', '1fr 1fr', null], ['left', '1 grande + 2', '1fr 1fr', '1fr 1fr', [['1', '1 / 3']]], ['top', 'Faixa + 2', '1fr 1fr', '1fr 1fr', [['1 / 3', '1']]], ['cols3', '3 colunas', '1fr 1fr 1fr', '1fr', null], ['six', '3 × 2', '1fr 1fr 1fr', '1fr 1fr', null]];
+  const DASH_WIDGETS = [['none', 'Vazio'], ['clock', 'Relógio'], ['weather', 'Clima'], ['media', 'Tocando agora'], ['discord', 'Discord (microfone)'], ['cpu', 'CPU'], ['gpu', 'GPU'], ['ram', 'RAM'], ['vram', 'VRAM'], ['cpuTemp', 'Temp. CPU'], ['gpuTemp', 'Temp. GPU'], ['netDown', 'Download'], ['netUp', 'Upload'],
+    ['cpuClk', 'Clock CPU'], ['gpuClk', 'Clock GPU'], ['gpuPower', 'Consumo GPU'], ['gpuFan', 'Ventoinha GPU'], ['ramGb', 'RAM em GB'], ['uptime', 'Tempo ligado']];
   const VIEWS = [['pages', 'Páginas', 'grid'], ['look', 'Tema', 'eye'], ['board', 'Placa', 'cpu'], ['more', 'Automação', 'bolt'], ['conn', 'Conexão', 'link']];
   const STATES = [['', 'Nenhum'], ['media.playing', 'Música tocando'], ['discord.mute', 'Discord: mudo'], ['discord.deaf', 'Discord: surdo'], ['obs.recording', 'OBS gravando'], ['obs.streaming', 'OBS ao vivo']];
   const STATUS_ITEMS = [['time', 'Hora'], ['date', 'Data'], ['page', 'Nome da página'], ['cpu', 'Uso da CPU'], ['ram', 'Uso da RAM'], ['weather', 'Clima'], ['link', 'Conexão'], ['none', 'Nada']];
-  const HW = [['cpu', 'CPU'], ['gpu', 'GPU'], ['ram', 'RAM'], ['vram', 'VRAM'], ['cpuTemp', 'Temp. CPU'], ['gpuTemp', 'Temp. GPU'], ['netDown', 'Download'], ['netUp', 'Upload']];
+  const HW = [['cpu', 'CPU'], ['gpu', 'GPU'], ['ram', 'RAM'], ['vram', 'VRAM'], ['cpuTemp', 'Temp. CPU'], ['gpuTemp', 'Temp. GPU'], ['netDown', 'Download'], ['netUp', 'Upload'],
+    ['cpuClk', 'Clock CPU'], ['gpuClk', 'Clock GPU'], ['gpuPower', 'Consumo GPU'], ['gpuFan', 'Ventoinha GPU'], ['ramGb', 'RAM em GB'], ['cores', 'Uso por núcleo'], ['uptime', 'Tempo ligado']];
+  const ALERT_METRICS = [['cpuTemp', 'Temp. CPU', '°C', 85], ['gpuTemp', 'Temp. GPU', '°C', 80], ['cpu', 'Uso da CPU', '%', 90], ['gpu', 'Uso da GPU', '%', 95], ['ram', 'Uso da RAM', '%', 90], ['vram', 'Uso da VRAM', '%', 90], ['gpuPower', 'Consumo GPU', 'W', 150]];
+  const DAYS = [['D', 'Domingo'], ['S', 'Segunda'], ['T', 'Terça'], ['Q', 'Quarta'], ['Q', 'Quinta'], ['S', 'Sexta'], ['S', 'Sábado']];
+  const ALERT_COLORS = ['#FF453A', '#FF9F0A', '#FFD60A', '#30D158', '#0A84FF', '#BF5AF2', '#FFFFFF'];
   const GESTURES = [['up', 'Deslizar para cima'], ['down', 'Deslizar para baixo'], ['double', 'Toque duplo (no fundo)']];
   const ZOOMS = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 
@@ -112,12 +121,25 @@
     try {
       const r = await inv('esp:vals'); if (!E.dev || !r) return;
       E.dev.setVals(r.vals); if (!E.thumbVals) { E.thumbVals = true; drawThumbs(); }
+      simAlert(r.vals);
       if (r.nav && r.nav.seq !== E.navSeq) { const first = E.navSeq === 0; E.navSeq = r.nav.seq; if (!first && E.mode === 'use') E.dev.gotoId(r.nav.id); }
-      if (r.cover && r.cover !== E.coverKey && E.assets) {
-        E.coverKey = r.cover; const c = await inv('esp:cover');
-        if (c) { const bin = atob(c.b64); const px = new Uint16Array(c.w * c.h); for (let i = 0; i < px.length; i++) px[i] = bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8); E.assets.images.set(c.key, { w: c.w, h: c.h, px }); E.dev.dirty = true; }
+      // capas (Tocando agora e Spotify): busca só as que o simulador ainda não tem
+      for (const key of (r.images || [])) {
+        if (!E.assets || E.assets.images.has(key)) continue;
+        const c = await inv('esp:image', { key }); if (!c || !E.assets) continue;
+        const bin = atob(c.b64); const px = new Uint16Array(c.w * c.h); for (let i = 0; i < px.length; i++) px[i] = bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8);
+        E.assets.images.set(c.key, { w: c.w, h: c.h, px }); if (E.assets.images.size > 80) E.assets.images.delete(E.assets.images.keys().next().value);
+        E.dev.dirty = true;
       }
     } catch (_) { /* */ }
+  }
+  // alerta no simulador: aviso + bipes quando a marca muda; o LED da placa virtual pisca na cor do alerta
+  function simAlert(v) {
+    E.alertLed = Number(v['alert.led']) || 0; const bc = Number(v['alert.beep']) || 0;
+    if (E.alertBeep == null) { E.alertBeep = bc; return; }
+    if (bc === E.alertBeep) return; E.alertBeep = bc; if (!bc) return;
+    if (v.alert && E.dev) E.dev.showToast(v.alert, true);
+    try { actx = actx || new AudioContext(); for (let k = 0; k < 3; k++) { const o = actx.createOscillator(); const g = actx.createGain(); o.frequency.value = 1800; g.gain.value = 0.05; o.connect(g); g.connect(actx.destination); const t0 = actx.currentTime + k * 0.26; o.start(t0); o.stop(t0 + 0.12); } } catch (_) { /* */ }
   }
   async function pollState() {
     try { E.st = await inv('esp:state'); drawConn(); if (E.view === 'conn') drawSettings(true); } catch (_) { /* */ }
@@ -238,6 +260,8 @@
   }
   function ledTick() {
     const led = $('esp-led'); if (!led || !E.st) return; const s = E.st.link.status;
+    if (E.alertLed) { const c = '#' + E.alertLed.toString(16).padStart(6, '0'); const on = (E.ledBlink = !E.ledBlink); led.className = 'led'; led.style.background = on ? c : '#333'; led.style.boxShadow = on ? '0 0 6px ' + c : 'none'; return; }
+    led.style.background = ''; led.style.boxShadow = '';
     led.className = 'led' + (s === 'connected' ? ' on' : (s === 'connecting' ? ' blue' : ''));
   }
 
@@ -406,19 +430,20 @@
         const max = o.template === 'graphs' ? 4 : o.template === 'big' ? 3 : 6;
         // com "as duas placas", cada medida de GPU ocupa duas barras
         const gsel = o.gpu === 'both' ? 'both' : Number(o.gpu) === 1 ? '1' : '0';
-        const used = m.length + (gsel === 'both' ? m.filter((x) => ['gpu', 'gpuTemp', 'vram'].includes(x)).length : 0);
+        const used = m.length + (gsel === 'both' ? m.filter((x) => ['gpu', 'gpuTemp', 'vram', 'gpuClk', 'gpuPower', 'gpuFan'].includes(x)).length : 0);
         const gbox = h('div', {}, h('div', { class: 'mini', text: 'Procurando as placas de vídeo…' }));
         body.append(sec('p-tmpl', 'Modelo', 'layers', (b) => b.append(tmpl(o.template || 'bars', (v) => { set('template', v); drawInspector(); }))),
           sec('p-hw', 'Medidas', tn, (b) => b.append(
             h('div', { class: 'chips' }, HW.map(([id, l]) => h('button', { class: 'chip' + (m.includes(id) ? ' on' : ''), text: l, onclick: () => { const k = m.indexOf(id); if (k >= 0) { if (m.length > 1) m.splice(k, 1); } else if (m.length < 6) m.push(id); save(); drawInspector(); } }))),
             used > max ? h('div', { class: 'mini', text: 'Só cabem ' + max + ' neste modelo: as últimas ficam de fora.' }) : '',
+            h('div', { class: 'mini', text: 'Nem toda placa informa tudo: sem leitura, a medida mostra "—". Placas AMD não informam a VRAM.' }),
             row('Uma cor só (destaque)', null, U.sw(!!o.mono, (v) => set('mono', v)))), { badge: Math.min(used, max) + ' de ' + max }),
           sec('p-gpu', 'Placa de vídeo', 'layers', (b) => b.append(gbox)));
         U.gpuList().then((gs) => {
           gbox.textContent = '';
           if (gs.length < 2) { gbox.append(h('div', { class: 'mini', text: gs.length ? 'Uma placa encontrada: ' + gs[0].short + '.' : 'Nenhuma placa de vídeo encontrada.' })); return; }
           gbox.append(seg([['0', gs[0].short], ['1', gs[1].short], ['both', 'As duas']], gsel, (v) => { set('gpu', v === 'both' ? 'both' : Number(v)); drawInspector(); }),
-            h('div', { class: 'mini', text: 'Com as duas, GPU, Temp. GPU e VRAM aparecem uma vez para cada placa, com o nome ao lado.' }));
+            h('div', { class: 'mini', text: 'Com as duas, as medidas de GPU (uso, temperatura, VRAM, clock, consumo e ventoinha) aparecem uma vez para cada placa.' }));
         });
         break;
       }
@@ -466,13 +491,68 @@
           h('div', { class: 'mini', text: 'Cada teste gasta algumas centenas de MB (servidores da Cloudflare). Se aparecer "Servidor limitou", espere o horário indicado.' }))));
         break;
       }
+      case 'dash': {
+        const lay = o.layout || 'quad'; const ws = X.dashWidgets(p);
+        const sl = o.slots || (o.slots = ws.slice()); while (sl.length < 6) sl.push('none');
+        // miniatura de cada modelo: o 1º espaço (destacado) é o maior quando o modelo tem um
+        const mini = (L) => {
+          const n = X.DASH_SLOTS[L[0]]; const cells = [];
+          for (let i = 0; i < n; i++) { const st = { background: i === 0 ? 'var(--accent)' : 'rgba(255,255,255,.22)', borderRadius: '2px' }; if (i === 0 && L[4]) { st.gridColumn = L[4][0][0]; st.gridRow = L[4][0][1]; } cells.push(h('i', { style: st })); }
+          return h('span', { class: 'art', style: { display: 'grid', gridTemplateColumns: L[2], gridTemplateRows: L[3], gap: '3px', padding: '4px' } }, cells);
+        };
+        body.append(sec('p-dash', 'Modelo', 'layers', (b) => b.append(h('div', { class: 'esp-tmpl' }, DASH_LAYOUTS.map((L) => h('button', { class: lay === L[0] ? 'on' : '', onclick: () => { set('layout', L[0]); drawInspector(); } }, mini(L), L[1]))))),
+          sec('p-dash-w', 'O que cada espaço mostra', tn, (b) => {
+            ws.forEach((w, i) => b.append(row('Espaço ' + (i + 1), i === 0 && (lay === 'left' || lay === 'top') ? 'O maior' : null, sel(DASH_WIDGETS, sl[i] || 'none', (v) => { sl[i] = v; save(); }))));
+            b.append(row('Tocar abre a página completa', 'Relógio, clima e hardware, se a página existir', U.sw(o.links !== false, (v) => set('links', v))),
+              h('div', { class: 'mini', text: 'Tocar em "Tocando agora" pausa ou continua a música; no Discord, liga e desliga o microfone.' }));
+          }, { badge: ws.length + ' espaços' }));
+        break;
+      }
       case 'media': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Mostra o que toca no Windows (YouTube, Spotify, players).' })); break;
+      case 'spotify': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Usa a conta do Spotify conectada em Ajustes › Música. Barra de baixo: Tocando, Playlists, Fila e Tocar em. Controlar a reprodução exige Premium.' })); break;
       case 'discord': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Usa a conexão do Discord de Ajustes › Discord.' })); break;
       default:
     }
     body.append(sec('p-page', 'Página', 'sliders', (b) => b.append(
-      row('Pasta', 'Fica fora do deslize; abre por um botão "Ir para página"', U.sw(!!p.hidden, (v) => { p.hidden = v; save(); drawRail(); })),
+      row('Pasta', 'Fica fora do deslize; abre por um botão "Ir para página"', U.sw(!!p.hidden, (v) => { p.hidden = v; save(); drawRail(); drawInspector(); })),
       row('Fundo próprio', null, color(p.bg, (c) => { p.bg = c; save(); }, true)))));
+    if (p.hidden) body.append(folderSec(p));
+  }
+  // opções de pasta: botão Voltar, voltar sozinha e quem abre a pasta
+  function openers(p) {
+    const out = []; E.esp.pages.forEach((q, i) => (q.buttons || []).forEach((b, k) => { if (q !== p && b && b.action && b.action.type === 'page' && b.action.page === p.id) out.push({ i, k, q, b }); }));
+    return out;
+  }
+  function folderSec(p) {
+    const o = p.opts || (p.opts = {}); const grid = p.type === 'buttons' || p.type === 'apps'; const from = openers(p);
+    const back = X.folderParent(E.esp, p); const backName = (E.esp.pages.find((q) => q.id === back) || {}).name;
+    return sec('p-folder', 'Pasta', 'folder', (b) => {
+      if (grid) b.append(
+        row('Botão "Voltar" no topo', backName ? 'Volta para ' + backName : null, U.sw(o.back !== false, (v) => { o.back = v; save(); overlay(); })),
+        row('Voltar sozinha', 'Depois de usar um botão da pasta', U.sw(!!o.autoBack, (v) => { o.autoBack = v; save(); })));
+      else b.append(h('div', { class: 'mini', style: { marginTop: 0 }, text: 'Para sair desta pasta, deslize para o lado.' }));
+      if (from.length) b.append(h('div', { class: 'mini', text: 'Abre por: ' + from.map((x) => '"' + (x.b.label || 'botão') + '" em ' + x.q.name).join(', ') }));
+      else b.append(h('div', { class: 'esp-note warn', style: { marginTop: '8px' }, text: 'Nenhum botão abre esta pasta ainda.' }),
+        h('button', { class: 'btn sm', style: { width: '100%', marginTop: '6px' }, text: '+ Criar botão que abre a pasta', onclick: () => addOpener(p) }));
+    }, { sum: from.length ? from.length + ' botão' + (from.length > 1 ? 'ões' : '') : 'sem botão' });
+  }
+  // põe um botão de pasta no primeiro espaço livre de uma página visível de botões
+  async function addOpener(p) {
+    const i = E.esp.pages.findIndex((q) => !q.hidden && q.type === 'buttons' && (q.buttons || []).some((b) => !b));
+    if (i < 0) return toast('Nenhuma página de botões com espaço livre', true);
+    const q = E.esp.pages[i]; const k = q.buttons.findIndex((b) => !b);
+    q.buttons[k] = Object.assign(newButton(), { label: p.name.slice(0, 20), color: '#FFD60A', icon: { type: 'glyph', value: 'folder' }, action: { type: 'page', page: p.id } });
+    await saveReload(); toast('Botão criado em ' + q.name);
+  }
+  // cria uma pasta nova e faz o botão abrir ela
+  async function newFolderFor(b) {
+    if (E.esp.pages.length >= SPEC.PAGE_MAX) return toast('Máximo de ' + SPEC.PAGE_MAX + ' páginas', true);
+    const name = (b.label && b.label !== 'Novo' ? b.label : 'Pasta').slice(0, 24);
+    const f = { id: uid('e'), name, type: 'buttons', hidden: true, bg: '', opts: { back: true, autoBack: false }, buttons: [] };
+    E.esp.pages.push(f); b.action = { type: 'page', page: f.id };
+    if (b.icon.type === 'glyph' && b.icon.value === 'star') b.icon = { type: 'glyph', value: 'folder' };
+    if (b.label === 'Novo') b.label = name;
+    await saveReload(); toast('Pasta "' + name + '" criada');
   }
 
   // botão selecionado
@@ -498,6 +578,12 @@
     body.append(sec('b-act', 'Ação', 'bolt', (x) => {
       x.append(F('Ao tocar', sel(U.ACTIONS, b.action.type, (t) => { U.initAction(b.action, t); save(); drawInspector(); })));
       U.actionFields(b).forEach((f) => x.append(f));
+      if (b.action.type === 'page') {
+        const ti = E.esp.pages.findIndex((q) => q.id === b.action.page);
+        x.append(h('div', { class: 'esp-btns', style: { marginTop: '6px' } },
+          h('button', { class: 'btn sm', onclick: () => newFolderFor(b) }, h('span', { html: G('folder') }), 'Nova pasta'),
+          ti >= 0 ? h('button', { class: 'btn sm', text: 'Editar "' + E.esp.pages[ti].name + '"', onclick: () => goPage(ti) }) : null));
+      }
       if (b.action.type !== 'none' && b.action.type !== 'page') {
         x.append(row('Pedir confirmação', 'Bom para desligar/reiniciar', U.sw(!!b.confirm, (v) => { b.confirm = v; save(); })),
           row('Liga/desliga', 'Muda de cor a cada toque', U.sw(!!b.toggle, (v) => { b.toggle = v; save(); drawInspector(); })));
@@ -591,14 +677,12 @@
 
   // ajustes da placa
   function boardTab(box) {
-    const b = E.esp.board; const n = b.night; const sv = E.esp.saver; const on = E.st && E.st.link.status === 'connected';
+    const b = E.esp.board; const sv = E.esp.saver; const on = E.st && E.st.link.status === 'connected';
     box.append(card('Tela', 'bulb', '#FFD60A',
       row('Brilho', null, range(b.brightness, 5, 100, (v) => { b.brightness = v; save(); })),
       row('Brilho automático', 'Usa o sensor de luz (LDR) da placa', U.sw(b.ldr, (v) => { b.ldr = v; save(); })),
       row('Girar 180°', 'Se a placa ficar de ponta-cabeça', U.sw(!!b.rotate, (v) => { b.rotate = v; save(); }))));
-    box.append(card('Modo noturno', 'moon', '#5E5CE6',
-      row('Escurecer à noite', null, U.sw(n.on, (v) => { n.on = v; save(); drawSettings(); })),
-      n.on ? [row('Das (hora)', null, num(n.from, 0, 23, (v) => { n.from = v; save(); })), row('Até (hora)', null, num(n.to, 0, 23, (v) => { n.to = v; save(); })), row('Brilho à noite', null, range(n.level, 1, 100, (v) => { n.level = v; save(); }))] : null));
+    box.append(schedCard(b));
     const setSv = (k, redraw) => (v) => { sv[k] = v; save(); if (redraw) drawSettings(); };
     const analog = sv.clock === 'analog' || sv.clock === 'minimal';
     box.append(card('Tela de descanso', 'clock', '#22D3EE',
@@ -651,6 +735,59 @@
       on ? null : h('div', { class: 'mini', text: 'Disponível com a placa conectada.' })));
   }
 
+  // agenda de brilho: vários horários, cada um com dias e brilho; vale o primeiro da lista que bater
+  const hhmm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  function timeIn(m, onSet) { const i = h('input', { type: 'time', value: hhmm(m), style: { width: '92px' } }); i.addEventListener('change', () => { const [H, M] = i.value.split(':').map(Number); if (Number.isFinite(H) && Number.isFinite(M)) onSet(H * 60 + M); }); return i; }
+  function daysPick(days, onSet) {
+    return h('div', { class: 'esp-days' }, DAYS.map(([l, full], i) => h('button', { class: (days >> i) & 1 ? 'on' : '', text: l, title: full, onclick: () => { const v = days ^ (1 << i); if (v) onSet(v); } })),
+      h('button', { class: 'pre', text: 'Todos', onclick: () => onSet(127) }), h('button', { class: 'pre', text: 'Seg–Sex', onclick: () => onSet(62) }), h('button', { class: 'pre', text: 'Fim de semana', onclick: () => onSet(65) }));
+  }
+  function schedCard(b) {
+    const sc = b.sched; const items = sc.items; const re = () => { save(); drawSettings(); };
+    const list = h('div', { class: 'esp-sched' });
+    items.forEach((x, i) => list.append(h('div', { class: 'it' },
+      h('div', { class: 'top' }, h('span', { class: 'n', text: String(i + 1) }), 'Das', timeIn(x.from, (v) => { x.from = v; save(); }), 'até', timeIn(x.to, (v) => { x.to = v; save(); }),
+        h('span', { class: 'spacer' }), h('button', { class: 'btn sm danger', text: '✕', title: 'Remover', onclick: () => { items.splice(i, 1); re(); } })),
+      daysPick(x.days, (v) => { x.days = v; re(); }),
+      row('Brilho', null, range(x.level, 1, 100, (v) => { x.level = v; save(); })))));
+    if (!items.length) list.append(h('div', { class: 'mini', style: { marginBottom: '8px' }, text: 'Nenhum horário ainda.' }));
+    return card('Agenda de brilho', 'moon', '#5E5CE6',
+      row('Usar a agenda', 'Fora dos horários vale o brilho da Tela', U.sw(sc.on, (v) => { sc.on = v; if (v && !items.length) items.push({ from: 1320, to: 420, level: 15, days: 127 }); re(); })),
+      sc.on ? [list,
+        h('div', { class: 'esp-btns' }, h('button', { class: 'btn sm', disabled: items.length >= 6, text: '+ Adicionar horário', onclick: () => { const last = items[items.length - 1]; items.push({ from: last ? last.to : 480, to: last ? (last.to + 240) % 1440 : 1080, level: 60, days: 127 }); re(); } })),
+        h('div', { class: 'mini', text: 'Pode ser mais claro ou mais escuro que o normal. Horário que passa da meia-noite (ex.: 22:00 até 07:00) conta para o dia em que começa. Se dois horários baterem, vale o de cima.' })] : null);
+  }
+
+  // alertas: medida passou do limite por um tempo -> LED piscando, bipe, aviso na tela e/ou abrir uma página
+  function alertsCard(e) {
+    const al = e.alerts; const items = al.items; const re = () => { save(); drawSettings(); };
+    const list = h('div', { class: 'esp-sched' });
+    items.forEach((a, i) => {
+      const M = ALERT_METRICS.find((x) => x[0] === a.metric) || ALERT_METRICS[0];
+      list.append(h('div', { class: 'it' },
+        h('div', { class: 'top' }, h('span', { class: 'n', text: String(i + 1) }),
+          sel(ALERT_METRICS.map((x) => [x[0], x[1]]), a.metric, (v) => { const N = ALERT_METRICS.find((x) => x[0] === v); a.metric = v; if (N && N[2] !== M[2]) a.value = N[3]; re(); }),
+          h('span', { class: 'spacer' }), h('button', { class: 'btn sm danger', text: '✕', title: 'Remover', onclick: () => { items.splice(i, 1); re(); } })),
+        row('Dispara quando', null, h('span', { class: 'esp-cond' }, sel([['>', 'acima de'], ['<', 'abaixo de']], a.op, (v) => { a.op = v; save(); }),
+          num(a.value, 0, 1000, (v) => { a.value = v; save(); }), h('span', { class: 'u', text: M[2] }))),
+        row('Por pelo menos', 'Segundos seguidos antes de avisar', num(a.secs, 0, 600, (v) => { a.secs = v; save(); })),
+        row('Piscar o LED', null, h('span', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+          a.led ? h('span', { class: 'esp-dots' }, ALERT_COLORS.map((c) => h('button', { class: a.color === c ? 'on' : '', style: { background: c }, title: c, onclick: () => { a.color = c; re(); } }))) : null,
+          U.sw(a.led, (v) => { a.led = v; re(); }))),
+        row('Bipe', '3 bipes pelo alto-falante', U.sw(a.beep, (v) => { a.beep = v; save(); })),
+        row('Aviso na tela', 'Também fica na barra de status enquanto durar', U.sw(a.toast, (v) => { a.toast = v; save(); })),
+        row('Abrir a página', null, sel([['', 'Não trocar']].concat(e.pages.map((p) => [p.id, p.name])), a.page, (v) => { a.page = v; save(); }))));
+    });
+    if (!items.length) list.append(h('div', { class: 'mini', style: { marginBottom: '8px' }, text: 'Nenhum alerta ainda.' }));
+    return card('Alertas', 'bell', '#FF453A',
+      h('div', { class: 'mini', style: { marginTop: '-4px', marginBottom: '10px' }, text: 'Quando uma medida passa do limite, a placa avisa. O alerta só termina quando o valor volta ao normal com uma pequena folga.' }),
+      row('Ligar os alertas', null, U.sw(al.on, (v) => { al.on = v; re(); })),
+      al.on ? [list, h('div', { class: 'esp-btns' }, h('button', { class: 'btn sm', disabled: items.length >= 8, text: '+ Novo alerta', onclick: () => {
+        const used = new Set(items.map((x) => x.metric)); const M = ALERT_METRICS.find((x) => !used.has(x[0])) || ALERT_METRICS[0];
+        items.push({ id: uid('a'), metric: M[0], op: '>', value: M[3], secs: 10, led: true, color: '#FF453A', beep: true, toast: true, page: '' }); re();
+      } }))] : null);
+  }
+
   // gestos e perfis por app
   function moreTab(box) {
     const e = E.esp;
@@ -671,7 +808,7 @@
       list, h('div', { class: 'esp-btns' },
         h('button', { class: 'btn sm', text: '+ Escolher programa…', onclick: async () => { const r = await inv('pick:app'); if (!r) return; const exe = String(r.target || r.path).split(/[\\/]/).pop().toLowerCase(); e.profiles.push({ exe, page: cur().id }); save(); drawSettings(); } }),
         h('button', { class: 'btn sm', text: '+ Digitar', onclick: () => { e.profiles.push({ exe: '', page: cur().id }); drawSettings(); } })),
-      row('Voltar ao sair do app', null, U.sw(e.profileBack, (v) => { e.profileBack = v; save(); }))));
+      row('Voltar ao sair do app', null, U.sw(e.profileBack, (v) => { e.profileBack = v; save(); }))), alertsCard(e));
   }
 
   // conexão, firmware e Wi-Fi
@@ -724,14 +861,17 @@
         h('div', { class: 'modal wide' }, h('h4', { text: 'Nova página na placa' }),
           h('div', { class: 'picker' }, Object.keys(TYPES).map((id) => h('button', { class: 'pick', onclick: () => close(id) },
             typeBadge(id),
-            h('span', { class: 'pk' }, h('b', { text: TYPES[id][0] }), h('small', { text: TYPES[id][1] }))))),
+            h('span', { class: 'pk' }, h('b', { text: TYPES[id][0] }), h('small', { text: TYPES[id][1] })))),
+          h('button', { class: 'pick', onclick: () => close('folder') }, badge('folder', '#FFD60A'),
+            h('span', { class: 'pk' }, h('b', { text: 'Pasta' }), h('small', { text: 'Botões escondidos, abertos por um botão; tem "Voltar"' })))),
           h('div', { class: 'acts' }, h('button', { class: 'btn', text: 'Cancelar', onclick: () => close(null) })))));
     });
   }
   async function addPage() {
     if (E.esp.pages.length >= SPEC.PAGE_MAX) return toast('Máximo de ' + SPEC.PAGE_MAX + ' páginas', true);
-    const type = await picker(); if (!type) return;
-    const p = { id: uid('e'), name: TYPES[type][0].split(' ')[0], type, hidden: false, bg: '', opts: {} };
+    const pick = await picker(); if (!pick) return;
+    const folder = pick === 'folder'; const type = folder ? 'buttons' : pick;
+    const p = { id: uid('e'), name: folder ? 'Pasta' : TYPES[type][0].split(' ')[0], type, hidden: folder, bg: '', opts: {} };
     if (type === 'buttons' || type === 'apps') p.buttons = [];
     E.esp.pages.push(p); E.page = E.esp.pages.length - 1; E.sel = -1; await saveReload(); goPage(E.page);
   }

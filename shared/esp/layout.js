@@ -128,12 +128,43 @@
     return { items, hit };
   }
 
+  // ---------- pastas ----------
+  // pasta = página oculta de botões ou apps. Volta para a página que tem o botão que a abre
+  // (a primeira visível que tiver; senão qualquer uma), ou para a primeira página visível.
+  function folderParent(esp, page) {
+    const pages = esp.pages || []; let any = '';
+    for (const p of pages) {
+      if (p === page || !(p.buttons || []).some((b) => b && b.action && b.action.type === 'page' && b.action.page === page.id)) continue;
+      if (!p.hidden) return p.id; if (!any) any = p.id;
+    }
+    if (any) return any;
+    const v = pages.find((p) => !p.hidden && p !== page); return v ? v.id : '';
+  }
+  const FOLDER_H = 24;
+  function hasFolderBar(page) { return !!page && page.hidden && (page.type === 'buttons' || page.type === 'apps') && (page.opts || {}).back !== false; }
+  // área dos botões de uma pasta: a faixa de cima fica para o "Voltar"
+  function folderArea(page, area) { return hasFolderBar(page) ? { x: area.x, y: area.y + FOLDER_H + SPEC.GAP, w: area.w, h: area.h - FOLDER_H - SPEC.GAP } : area; }
+  function folderBar(ctx, page, area) {
+    const { t, icons, esp } = ctx; const items = []; const hits = [];
+    const parent = folderParent(esp, page); const r = Math.min(t.radius, 12); const bw = 84; const s = 14;
+    items.push({ k: 'r', x: area.x, y: area.y, w: bw, h: FOLDER_H, r, c: t.surface });
+    items.push({ k: 'i', x: area.x + 8, y: area.y + ((FOLDER_H - s) >> 1), id: icons.id({ k: 'g', v: 'back', c: t.text, s }) });
+    items.push({ k: 't', x: area.x + 26, y: area.y, w: bw - 30, h: FOLDER_H, f: 1, c: t.text, al: 0, v: 'Voltar' });
+    // o nome só aparece aqui se a barra de status ainda não mostra o nome da página
+    const st = esp.status || {}; const shown = st.on !== false && [st.left || 'time', st.center || 'page', st.right || 'cpu'].includes('page');
+    if (!shown) items.push({ k: 't', x: area.x + bw + 8, y: area.y, w: area.w - bw - 10, h: FOLDER_H, f: 2, c: t.muted, al: 2, v: page.name });
+    if (parent) hits.push({ t: 'page', p: parent, x: area.x, y: area.y, w: bw, h: FOLDER_H, r });
+    return { items, hits };
+  }
+
   // ---------- páginas ----------
-  function pageButtons(ctx, page, area) {
+  function pageButtons(ctx, page, area0) {
     const o = page.opts || {}; const g = ctx.esp.grid || { cols: 4, rows: 3 };
     const apps = page.type === 'apps';
     const cols = o.cols || (apps ? 4 : g.cols); const rows = o.rows || (apps ? 2 : g.rows);
+    const area = folderArea(page, area0);
     const boxes = cells(area, cols, rows, SPEC.GAP); const items = []; const hits = [];
+    if (hasFolderBar(page)) { const fb = folderBar(ctx, page, area0); items.push(...fb.items); hits.push(...fb.hits); }
     const list = page.buttons || [];
     boxes.forEach((box, i) => {
       const b = list[i]; if (!b) return;
@@ -198,11 +229,20 @@
     return { items, hits: [] };
   }
 
-  const HW_LABEL = { cpu: 'CPU', gpu: 'GPU', ram: 'RAM', vram: 'VRAM', cpuTemp: 'Temp. CPU', gpuTemp: 'Temp. GPU', netDown: 'Download', netUp: 'Upload' };
-  const HW_COLOR = { cpu: '#0A84FF', gpu: '#30D158', ram: '#BF5AF2', vram: '#64D2FF', cpuTemp: '#FF9F0A', gpuTemp: '#FF375F', netDown: '#22D3EE', netUp: '#5E5CE6' };
+  const HW_LABEL = { cpu: 'CPU', gpu: 'GPU', ram: 'RAM', vram: 'VRAM', cpuTemp: 'Temp. CPU', gpuTemp: 'Temp. GPU', netDown: 'Download', netUp: 'Upload',
+    cpuClk: 'Clock CPU', gpuClk: 'Clock GPU', gpuPower: 'Consumo GPU', gpuFan: 'Ventoinha GPU', ramGb: 'RAM usada', cores: 'Núcleos', uptime: 'Ligado há' };
+  const HW_COLOR = { cpu: '#0A84FF', gpu: '#30D158', ram: '#BF5AF2', vram: '#64D2FF', cpuTemp: '#FF9F0A', gpuTemp: '#FF375F', netDown: '#22D3EE', netUp: '#5E5CE6',
+    cpuClk: '#5AC8FA', gpuClk: '#34C759', gpuPower: '#FFD60A', gpuFan: '#8E8EF5', ramGb: '#DA8FFF', cores: '#0A84FF', uptime: '#A2A9B8' };
   // largura aproximada do rótulo (fonte 1, 12 px) para o nome do processador/placa vir logo depois
-  const HW_LW = { cpu: 30, gpu: 30, ram: 32, vram: 38, cpuTemp: 66, gpuTemp: 66, netDown: 66, netUp: 50 };
-  const HW_GPU = { gpu: 1, gpuTemp: 1, vram: 1 };
+  const HW_LW = { cpu: 30, gpu: 30, ram: 32, vram: 38, cpuTemp: 66, gpuTemp: 66, netDown: 66, netUp: 50, cpuClk: 64, gpuClk: 64, gpuPower: 86, gpuFan: 94, ramGb: 66, cores: 54, uptime: 62 };
+  const HW_GPU = { gpu: 1, gpuTemp: 1, vram: 1, gpuClk: 1, gpuPower: 1, gpuFan: 1 };
+  const HW_NOBAR = { uptime: 1 };   // não é porcentagem de nada: sem barra nem gráfico
+  // uso de cada núcleo: 8 barrinhas em pé (as que o processador não tem ficam escondidas)
+  function coreBars(x, y, w, h, c, bg) {
+    const n = 8; const gap = w >= 120 ? 4 : 2; const bw = Math.max(3, Math.floor((w - gap * (n - 1)) / n)); const items = [];
+    for (let i = 0; i < n; i++) items.push({ k: 'b', x: x + i * (bw + gap), y, w: bw, h, r: Math.min(3, bw >> 1), c, bg, v: 'hw.core.' + i + '.p', vert: 1, if: 'hw.core.' + i + '.on' });
+    return items;
+  }
   // linhas da página: cada medida de placa de vídeo vira uma (principal ou segunda) ou duas ("as duas", uma em cada barra).
   // O nome aparece ao lado de CPU e GPU; com as duas placas, também nas outras medidas de GPU, para saber qual é qual.
   function hwRows(o, ms) {
@@ -226,7 +266,8 @@
       cells(a, g[0], g[1], 6).forEach((b, i) => {
         const r = list[i]; if (!r) return;
         items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 10, c: t.surface });
-        items.push({ k: 'g', x: b.x + 4, y: b.y + 30, w: b.w - 8, h: b.h - 34, c: colOf(r), v: 'hw.' + r.k + '.h', fa: 60 });
+        if (r.m === 'cores') items.push(...coreBars(b.x + 8, b.y + 32, b.w - 16, b.h - 38, colOf(r), t.bg));
+        else if (!HW_NOBAR[r.m]) items.push({ k: 'g', x: b.x + 4, y: b.y + 30, w: b.w - 8, h: b.h - 34, c: colOf(r), v: 'hw.' + r.k + '.h', fa: 60 });
         items.push({ k: 't', x: b.x + 8, y: b.y + 4, w: b.w - 16, h: 14, f: 0, c: t.muted, al: 0, v: HW_LABEL[r.m] });
         if (r.name) items.push({ k: 't', x: b.x + 8, y: b.y + 17, w: Math.max(20, b.w - 80), h: 12, f: 0, c: t.text, al: 0, v: '{' + r.name + '}' });
         // clock numa linha própria, por cima do topo do gráfico (a caixa é estreita demais para ir junto do nome)
@@ -241,9 +282,10 @@
         items.push({ k: 't', x: b.x, y: b.y + 14, w: b.w, h: 18, f: 2, c: t.muted, al: 1, v: HW_LABEL[r.m] });
         if (r.name) items.push({ k: 't', x: b.x + 4, y: b.y + 33, w: b.w - 8, h: 14, f: 0, c: t.text, al: 1, v: '{' + r.name + '}' });
         if (r.clk) items.push({ k: 't', x: b.x + 4, y: b.y + 47, w: b.w - 8, h: 14, f: 0, c: t.muted, al: 1, v: '{' + r.clk + '.clk}' });
+        if (r.m === 'cores') { items.push(...coreBars(b.x + 12, b.y + 52, b.w - 24, b.h - 66, colOf(r), t.bg)); return; }
         items.push({ k: 't', x: b.x + 2, y: b.y + (b.h >> 1) - 22, w: b.w - 4, h: 44, f: list.length > 2 ? 5 : 6, c: colOf(r), al: 1, v: '{hw.' + k + '.n}' });
         items.push({ k: 't', x: b.x, y: b.y + (b.h >> 1) + 22, w: b.w, h: 18, f: 2, c: t.muted, al: 1, v: '{hw.' + k + '.u}' });
-        items.push({ k: 'b', x: b.x + 12, y: b.y + b.h - 18, w: b.w - 24, h: 6, r: 3, c: colOf(r), bg: t.bg, v: 'hw.' + k + '.p' });
+        if (!HW_NOBAR[r.m]) items.push({ k: 'b', x: b.x + 12, y: b.y + b.h - 18, w: b.w - 24, h: 6, r: 3, c: colOf(r), bg: t.bg, v: 'hw.' + k + '.p' });
       });
     } else {
       const list = rows.slice(0, 6); const rh = Math.floor(a.h / list.length);
@@ -252,8 +294,9 @@
         items.push({ k: 't', x: a.x + 4, y, w: 110, h: rh - 8, f: 1, c: t.muted, al: 0, v: HW_LABEL[r.m] });
         // nome depois do rótulo, sem invadir o valor à direita (o firmware corta com "…" se não couber)
         if (r.name) items.push({ k: 't', x: a.x + 8 + lw, y, w: a.w - lw - 84, h: rh - 8, f: 1, c: t.text, al: 0, v: '{' + r.name + '}' + (r.clk ? '{' + r.clk + '.clks}' : '') });
+        if (r.m === 'cores') { items.push(...coreBars(a.x + 8 + lw + 8, y + 2, a.w - lw - 24, rh - 8, colOf(r), t.surface)); return; }
         items.push({ k: 't', x: a.x + 110, y, w: a.w - 114, h: rh - 8, f: rh > 34 ? 4 : 3, c: t.text, al: 2, v: '{hw.' + r.k + '.t}' });
-        items.push({ k: 'b', x: a.x + 4, y: y + rh - 9, w: a.w - 8, h: 6, r: 3, c: colOf(r), bg: t.surface, v: 'hw.' + r.k + '.p' });
+        if (!HW_NOBAR[r.m]) items.push({ k: 'b', x: a.x + 4, y: y + rh - 9, w: a.w - 8, h: 6, r: 3, c: colOf(r), bg: t.surface, v: 'hw.' + r.k + '.p' });
       });
     }
     return { items, hits: [] };
@@ -352,6 +395,131 @@
     return { items, hits };
   }
 
+  // ---------- Spotify (API oficial): 4 seções trocadas pela barra de baixo; o PC guarda a seção aberta ----------
+  // Cada item/área de uma seção só aparece com sp.v.<seção>; as chaves por item (sp.pl.0.on etc.) já vêm com a seção embutida.
+  const SP_GREEN = '#1DB954'; const SP_DARK = '#173D27'; const SP_LIGHT = '#1ED760';
+  const SP_VIEWS = [['np', 'Tocando'], ['pl', 'Playlists'], ['q', 'Fila'], ['dev', 'Tocar em']];
+  const SP_PL = 6; const SP_Q = 4; const SP_DEV = 3;
+  function pageSpotify(ctx, page, a) {
+    const { t, icons } = ctx; const items = []; const hits = [];
+    const NH = 36; const CH = a.h - NH - 4; const ny = a.y + a.h - NH;
+    const V = (v) => 'sp.v.' + v;
+    const add = (v, it) => { if (v && !it.if) it.if = V(v); items.push(it); return it; };
+    const ic = (v, x, y, s, glyph, c, alt) => {
+      const it = { k: 'i', x, y, id: icons.id({ k: 'g', v: glyph, c, s }) };
+      if (alt) { it.s = alt[0]; it.alt = { id: icons.id({ k: 'g', v: alt[1], c: alt[2], s }) }; }
+      return add(v, it);
+    };
+    const cmd = (v, n, arg, box, cond) => { const hh = Object.assign({ t: 'cmd', n }, box, { r: 10 }); if (arg !== undefined) hh.a = arg; hh.if = cond || V(v); hits.push(hh); };
+    // botão quadrado com um ícone no meio
+    const iconBtn = (v, box, glyph, c, alt, n, arg, bg) => {
+      add(v, { k: 'r', x: box.x, y: box.y, w: box.w, h: box.h, r: 10, c: bg || t.surface });
+      const s = Math.min(22, Math.min(box.w, box.h) - 16);
+      ic(v, box.x + ((box.w - s) >> 1), box.y + ((box.h - s) >> 1), s, glyph, c, alt);
+      if (n) cmd(v, n, arg, box);
+    };
+    // setas para paginar (coluna da direita)
+    const arrows = (v, x, y, h, n, pageKey) => {
+      const bh = pageKey ? (h - 24) >> 1 : (h - 4) >> 1;
+      iconBtn(v, { x, y, w: 40, h: bh }, 'up', t.text, null, n, -1);
+      if (pageKey) add(v, { k: 't', x, y: y + bh, w: 40, h: 24, f: 0, c: t.muted, al: 1, v: '{' + pageKey + '}' });
+      iconBtn(v, { x, y: y + h - bh, w: 40, h: bh }, 'down', t.text, null, n, 1);
+    };
+
+    // --- Tocando ---
+    const C = 72;
+    add('np', { k: 'r', x: a.x, y: a.y, w: C, h: C, r: 10, c: t.surface });
+    ic('np', a.x + 18, a.y + 18, 36, 'music', t.muted);
+    add('np', { k: 'img', x: a.x, y: a.y, w: C, h: C, r: 10, v: 'sp.cover' });
+    const tx = a.x + C + 10; const tw = a.w - C - 10 - 46;
+    add('np', { k: 't', x: tx, y: a.y, w: tw, h: 13, f: 0, c: SP_GREEN, al: 0, v: '{sp.ctx}' });
+    add('np', { k: 't', x: tx, y: a.y + 14, w: tw, h: 40, f: 3, ml: 2, c: t.text, al: 0, v: '{sp.title}' });
+    add('np', { k: 't', x: tx, y: a.y + 55, w: tw, h: 16, f: 1, c: t.muted, al: 0, v: '{sp.artist}' });
+    iconBtn('np', { x: a.x + a.w - 40, y: a.y, w: 40, h: 40 }, 'hearto', t.muted, ['sp.liked', 'heart', SP_GREEN], 'sp:like');
+    const py = a.y + C + 8;
+    add('np', { k: 't', x: a.x, y: py, w: 30, h: 14, f: 0, c: t.muted, al: 0, v: '{sp.pos.t}' });
+    add('np', { k: 'b', x: a.x + 32, y: py + 5, w: a.w - 64, h: 4, r: 2, c: SP_GREEN, bg: t.surface, v: 'sp.prog' });
+    add('np', { k: 't', x: a.x + a.w - 30, y: py, w: 30, h: 14, f: 0, c: t.muted, al: 2, v: '{sp.dur.t}' });
+    const bh = Math.min(56, CH - (py + 20 - a.y)); const by = a.y + CH - bh;
+    const ws = [44, 56, 72, 56, 44]; const tot = ws.reduce((s, w) => s + w, 0) + 4 * 6; let bx = a.x + ((a.w - tot) >> 1);
+    const ctl = [
+      ['shuffle', t.muted, ['sp.shuffle', 'shuffle', SP_GREEN], 'sp:shuffle'],
+      ['prev', t.text, null, 'sp:prev'],
+      ['play', '#0E0F13', ['sp.playing', 'pause', '#0E0F13'], 'sp:playpause', SP_GREEN],
+      ['next', t.text, null, 'sp:next'],
+      ['repeat', t.muted, ['sp.rep', 'repeat', SP_GREEN], 'sp:repeat']
+    ];
+    ctl.forEach(([g, c, alt, n, bg], i) => {
+      const box = { x: bx, y: by, w: ws[i], h: bh };
+      iconBtn('np', box, g, c, alt, n, undefined, bg);
+      if (g === 'repeat') add('np', { k: 't', x: box.x + box.w - 15, y: box.y + 6, w: 10, h: 13, f: 0, c: SP_GREEN, al: 1, v: '1', if: 'sp.np.rep1' });
+      bx += ws[i] + 6;
+    });
+
+    // --- Playlists (3 x 2, com páginas) ---
+    const gw = a.w - 46;
+    cells({ x: a.x, y: a.y, w: gw, h: CH }, 3, 2, 6).forEach((b, i) => {
+      const p = 'sp.pl.' + i; const S = Math.min(58, b.w, b.h - 18); const cx = b.x + ((b.w - S) >> 1);
+      add(null, { k: 'r', x: cx - 3, y: b.y, w: S + 6, h: S + 6, r: 11, c: SP_GREEN, if: p + '.cur' });
+      add(null, { k: 'r', x: cx, y: b.y + 3, w: S, h: S, r: 8, c: t.surface, if: p + '.on' });
+      add(null, { k: 'i', x: cx + ((S - 26) >> 1), y: b.y + 3 + ((S - 26) >> 1), id: icons.id({ k: 'g', v: 'music', c: t.muted, s: 26 }), if: p + '.on' });
+      add(null, { k: 'img', x: cx, y: b.y + 3, w: S, h: S, r: 8, v: p + '.img', if: p + '.on' });
+      add(null, { k: 't', x: b.x, y: b.y + S + 7, w: b.w, h: 13, f: 0, c: t.text, al: 1, v: '{' + p + '.name}', if: p + '.on', s: p + '.cur', alt: { c: SP_LIGHT } });
+      cmd('pl', 'sp:pl', i, b, p + '.on');
+    });
+    add('pl', { k: 't', x: a.x, y: a.y + (CH >> 1) - 10, w: gw, h: 20, f: 1, c: t.muted, al: 1, v: '{sp.pl.msg}', if: 'sp.pl.msg' });
+    arrows('pl', a.x + a.w - 40, a.y, CH, 'sp:plpage', 'sp.pl.page');
+
+    // --- Fila / Recentes ---
+    cells({ x: a.x, y: a.y, w: a.w, h: 26 }, 2, 1, 4).forEach((b, i) => {
+      const k = i ? 'rec' : 'q';
+      add('q', { k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 8, c: t.surface, s: 'sp.qt.' + k, alt: { c: t.text } });
+      add('q', { k: 't', x: b.x, y: b.y, w: b.w, h: b.h, f: 1, c: t.text, al: 1, v: i ? 'Recentes' : 'Fila', s: 'sp.qt.' + k, alt: { c: t.bg } });
+      cmd('q', 'sp:qtab', k, b);
+    });
+    const ly = a.y + 32; const lh = CH - 32;
+    cells({ x: a.x, y: ly, w: gw, h: lh }, 1, SP_Q, 2).forEach((b, i) => {
+      const p = 'sp.q.' + i;
+      add(null, { k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 8, c: t.surface, if: p + '.on' });
+      add(null, { k: 'i', x: b.x + 6, y: b.y + ((b.h - 16) >> 1), id: icons.id({ k: 'g', v: 'music', c: t.muted, s: 16 }), if: p + '.on' });
+      add(null, { k: 't', x: b.x + 28, y: b.y + 1, w: b.w - 32, h: 15, f: 1, c: t.text, al: 0, v: '{' + p + '.t}', if: p + '.on' });
+      add(null, { k: 't', x: b.x + 28, y: b.y + 16, w: b.w - 32, h: 13, f: 0, c: t.muted, al: 0, v: '{' + p + '.s}', if: p + '.on' });
+      cmd('q', 'sp:q', i, b, p + '.on');
+    });
+    add('q', { k: 't', x: a.x, y: ly + (lh >> 1) - 10, w: gw, h: 20, f: 1, c: t.muted, al: 1, v: '{sp.q.msg}', if: 'sp.q.msg' });
+    arrows('q', a.x + a.w - 40, ly, lh, 'sp:qpage', null);
+
+    // --- Tocar em (aparelhos) e volume ---
+    add('dev', { k: 't', x: a.x + 2, y: a.y, w: a.w - 4, h: 18, f: 2, c: t.text, al: 0, v: 'Tocar em' });
+    for (let i = 0; i < SP_DEV; i++) {
+      const p = 'sp.d.' + i; const b = { x: a.x, y: a.y + 20 + i * 36, w: a.w, h: 32 };
+      add(null, { k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 8, c: t.surface, s: p + '.cur', alt: { c: SP_DARK }, if: p + '.on' });
+      add(null, { k: 'r', x: b.x + 9, y: b.y + 12, w: 8, h: 8, r: 4, c: t.muted, s: p + '.cur', alt: { c: SP_GREEN }, if: p + '.on' });
+      add(null, { k: 't', x: b.x + 24, y: b.y, w: b.w - 120, h: b.h, f: 1, c: t.text, al: 0, v: '{' + p + '.name}', s: p + '.cur', alt: { c: SP_LIGHT }, if: p + '.on' });
+      add(null, { k: 't', x: b.x + b.w - 96, y: b.y, w: 88, h: b.h, f: 0, c: t.muted, al: 2, v: '{' + p + '.kind}', if: p + '.on' });
+      cmd('dev', 'sp:dev', i, b, p + '.on');
+    }
+    add('dev', { k: 't', x: a.x, y: a.y + 20 + 36, w: a.w, h: 20, f: 1, c: t.muted, al: 1, v: '{sp.d.msg}', if: 'sp.d.msg' });
+    const vy = a.y + CH - 32;
+    add('dev', { k: 'r', x: a.x, y: vy, w: 40, h: 32, r: 8, c: t.surface });
+    add('dev', { k: 't', x: a.x, y: vy, w: 40, h: 32, f: 4, c: t.text, al: 1, v: '−' });
+    cmd('dev', 'sp:vol', -1, { x: a.x, y: vy, w: 40, h: 32 });
+    add('dev', { k: 'b', x: a.x + 48, y: vy + 12, w: a.w - 48 - 84, h: 8, r: 4, c: SP_GREEN, bg: t.surface, v: 'sp.vol.p' });
+    add('dev', { k: 't', x: a.x + a.w - 80, y: vy, w: 34, h: 32, f: 0, c: t.muted, al: 2, v: '{sp.vol.t}' });
+    add('dev', { k: 'r', x: a.x + a.w - 40, y: vy, w: 40, h: 32, r: 8, c: t.surface });
+    add('dev', { k: 't', x: a.x + a.w - 40, y: vy, w: 40, h: 32, f: 4, c: t.text, al: 1, v: '+' });
+    cmd('dev', 'sp:vol', 1, { x: a.x + a.w - 40, y: vy, w: 40, h: 32 });
+
+    // --- barra das seções ---
+    cells({ x: a.x, y: ny, w: a.w, h: NH }, SP_VIEWS.length, 1, 5).forEach((b, i) => {
+      const [v, label] = SP_VIEWS[i];
+      items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r: 10, c: t.surface, s: V(v), alt: { c: SP_DARK } });
+      items.push({ k: 't', x: b.x, y: b.y, w: b.w, h: b.h, f: 1, c: t.text, al: 1, v: label, s: V(v), alt: { c: SP_LIGHT } });
+      hits.push({ t: 'cmd', n: 'sp:view', a: v, x: b.x, y: b.y, w: b.w, h: b.h, r: 10 });
+    });
+    return { items, hits };
+  }
+
   function pageDiscord(ctx, page, a) {
     const { t, icons } = ctx; const items = []; const hits = []; const acc = '#5865F2';
     items.push({ k: 'i', x: a.x + 4, y: a.y + 2, id: icons.id({ k: 'g', v: 'discord', c: acc, s: 26 }) });
@@ -408,6 +576,130 @@
     items.push({ k: 'r', x: a.x, y: by, w: a.w, h: bh, r: 10, c: t.accent, s: 'nt.run', alt: { c: t.surface } });
     items.push({ k: 't', x: a.x, y: by, w: a.w, h: bh, f: 3, c: '#FFFFFF', al: 1, v: 'Testar velocidade', s: 'nt.run', alt: { v: 'Parar teste', c: t.text } });
     hits.push({ t: 'cmd', n: 'net:test', x: a.x, y: by, w: a.w, h: bh, r: 10 });
+    return { items, hits };
+  }
+
+  // ---------- Painel: vários widgets numa tela só ----------
+  const DASH_SLOTS = { quad: 4, left: 3, top: 3, cols3: 3, six: 6 };
+  const DASH_DEFAULT = ['clock', 'weather', 'cpu', 'media', 'ram', 'gpu'];
+  // widgets em uso (só os espaços que o modelo mostra)
+  function dashWidgets(page) {
+    const o = (page && page.opts) || {}; const n = DASH_SLOTS[o.layout] || 4;
+    const sl = Array.isArray(o.slots) ? o.slots : DASH_DEFAULT;
+    const out = []; for (let i = 0; i < n; i++) out.push(sl[i] || DASH_DEFAULT[i] || 'none');
+    return out;
+  }
+  function dashBoxes(layout, a) {
+    const g = 6;
+    if (layout === 'left') { const c = cells(a, 2, 1, g); return [c[0]].concat(cells(c[1], 1, 2, g)); }
+    if (layout === 'top') { const c = cells(a, 1, 2, g); return [c[0]].concat(cells(c[1], 2, 1, g)); }
+    if (layout === 'cols3') return cells(a, 3, 1, g);
+    if (layout === 'six') return cells(a, 3, 2, g);
+    return cells(a, 2, 2, g);
+  }
+  const DASH_SHORT = { cpu: 'CPU', gpu: 'GPU', ram: 'RAM', vram: 'VRAM', cpuTemp: 'CPU', gpuTemp: 'GPU', netDown: '↓', netUp: '↑', cpuClk: 'CPU', gpuClk: 'GPU', gpuPower: 'GPU', gpuFan: 'Fan', ramGb: 'RAM', uptime: 'Ligado' };
+  // tela que o toque no widget abre (se existir)
+  const DASH_LINK = { clock: 'clock', weather: 'weather', cpu: 'hardware', gpu: 'hardware', ram: 'hardware', vram: 'hardware', cpuTemp: 'hardware', gpuTemp: 'hardware', netDown: 'hardware', netUp: 'hardware', cpuClk: 'hardware', gpuClk: 'hardware', gpuPower: 'hardware', gpuFan: 'hardware', ramGb: 'hardware', uptime: 'hardware' };
+
+  function dashMetric(ctx, m, b) {
+    const { t } = ctx; const items = []; const c = HW_COLOR[m]; const p = 'hw.' + m;
+    const wide = b.w >= 120; const f = b.h >= 90 && b.w >= 96 ? 6 : 5; const lh = LH[f];
+    items.push({ k: 't', x: b.x + 8, y: b.y + 5, w: b.w - 16, h: 16, f: 1, c: t.muted, al: 0, v: wide ? HW_LABEL[m] : DASH_SHORT[m] + ' {' + p + '.u}' });
+    if (wide) items.push({ k: 't', x: b.x + 8, y: b.y + 5, w: b.w - 16, h: 16, f: 1, c: t.muted, al: 2, v: '{' + p + '.u}' });
+    const ny = b.y + 20;
+    items.push({ k: 't', x: b.x + 6, y: ny, w: b.w - 12, h: lh, f, c, al: wide ? 0 : 1, v: '{' + p + '.n}' });
+    const gy = ny + lh + 2; const gh = b.y + b.h - 6 - gy;
+    if (HW_NOBAR[m]) return items;
+    if (gh >= 26) items.push({ k: 'g', x: b.x + 6, y: gy, w: b.w - 12, h: gh, c, v: p + '.h', fa: 60 });
+    else items.push({ k: 'b', x: b.x + 8, y: b.y + b.h - 12, w: b.w - 16, h: 6, r: 3, c, bg: t.bg, v: p + '.p' });
+    return items;
+  }
+  function dashClock(ctx, b) {
+    const { t } = ctx; const items = [];
+    const f = b.w >= 150 && b.h >= 110 ? 7 : (b.w >= 110 ? 6 : 5); const lh = LH[f];
+    const tall = b.h >= 110; const total = lh + (tall ? 40 : 18); const y = b.y + ((b.h - total) >> 1);
+    items.push({ k: 't', x: b.x + 2, y, w: b.w - 4, h: lh, f, c: t.text, al: 1, v: '{time.hm}' });
+    if (tall) {
+      items.push({ k: 't', x: b.x + 4, y: y + lh + 2, w: b.w - 8, h: 20, f: 3, c: t.accent, al: 1, v: '{time.dow}' });
+      items.push({ k: 't', x: b.x + 4, y: y + lh + 22, w: b.w - 8, h: 18, f: 1, c: t.muted, al: 1, v: '{time.dm}' });
+    } else items.push({ k: 't', x: b.x + 4, y: y + lh, w: b.w - 8, h: 18, f: 1, c: t.muted, al: 1, v: '{time.date}' });
+    return items;
+  }
+  function dashWeather(ctx, b) {
+    const { t } = ctx; const W_ = { if: 'wx.temp.t' }; const items = [];
+    items.push({ k: 't', x: b.x + 4, y: b.y, w: b.w - 8, h: b.h, f: 1, c: t.muted, al: 1, v: 'Sem clima', nif: 'wx.temp.t' });
+    if (b.h >= 150) {   // alto: tudo empilhado no centro
+      const s = Math.min(64, b.w - 40); const y = b.y + ((b.h - (s + 49 + 36)) >> 1);
+      items.push(Object.assign(wxIcon(ctx, b.x + ((b.w - s) >> 1), y, s, 'wx.kind'), W_));
+      items.push(Object.assign({ k: 't', x: b.x + 2, y: y + s, w: b.w - 4, h: 49, f: 6, c: t.text, al: 1, v: '{wx.temp.t}' }, W_));
+      items.push(Object.assign({ k: 't', x: b.x + 4, y: y + s + 49, w: b.w - 8, h: 18, f: 2, c: t.text, al: 1, v: '{wx.desc}' }, W_));
+      items.push(Object.assign({ k: 't', x: b.x + 4, y: y + s + 67, w: b.w - 8, h: 16, f: 0, c: t.muted, al: 1, v: '{wx.mm.t}' }, W_));
+      return items;
+    }
+    const s = Math.max(20, Math.min(48, b.h - 44, (b.w >> 1) - 8));
+    const tf = b.w >= 130 ? 5 : 4;
+    items.push(Object.assign(wxIcon(ctx, b.x + 8, b.y + 8, s, 'wx.kind'), W_));
+    items.push(Object.assign({ k: 't', x: b.x + s + 12, y: b.y + 6, w: b.w - s - 18, h: Math.max(s, LH[tf]), f: tf, c: t.text, al: 2, v: '{wx.temp.t}' }, W_));
+    items.push(Object.assign({ k: 't', x: b.x + 8, y: b.y + b.h - 34, w: b.w - 16, h: 16, f: 1, c: t.text, al: 0, v: '{wx.desc}' }, W_));
+    items.push(Object.assign({ k: 't', x: b.x + 8, y: b.y + b.h - 18, w: b.w - 16, h: 14, f: 0, c: t.muted, al: 0, v: b.w >= 130 ? '{wx.mm.t}' : '{wx.place}' }, W_));
+    return items;
+  }
+  function dashMedia(ctx, b) {
+    const { t, icons } = ctx; const items = []; const C = SPEC.COVER;
+    const cover = (x, y) => {
+      items.push({ k: 'r', x, y, w: C, h: C, r: 10, c: t.bg });
+      items.push({ k: 'i', x: x + ((C - 36) >> 1), y: y + ((C - 36) >> 1), id: icons.id({ k: 'g', v: 'music', c: t.muted, s: 36 }) });
+      items.push({ k: 'img', x, y, w: C, h: C, r: 10, v: 'media.cover' });
+    };
+    const bar = { k: 'b', x: b.x + 8, y: b.y + b.h - 10, w: b.w - 16, h: 4, r: 2, c: t.accent, bg: t.bg, v: 'media.prog' };
+    if (b.h >= C + 70) {   // alto: capa em cima
+      const x = b.x + ((b.w - C) >> 1); const y = b.y + 8; cover(x, y);
+      items.push({ k: 't', x: b.x + 6, y: y + C + 6, w: b.w - 12, h: 36, f: 2, ml: 2, c: t.text, al: 1, v: '{media.title}' });
+      items.push({ k: 't', x: b.x + 6, y: y + C + 42, w: b.w - 12, h: 16, f: 1, c: t.muted, al: 1, v: '{media.artist}' });
+      items.push(bar); return items;
+    }
+    if (b.w >= 200 && b.h >= C + 12) {   // largo: capa à esquerda
+      const y = b.y + ((b.h - C) >> 1); cover(b.x + 6, y); const tx = b.x + C + 14; const tw = b.w - C - 22;
+      items.push({ k: 't', x: tx, y: y, w: tw, h: 40, f: 3, ml: 2, c: t.text, al: 0, v: '{media.title}' });
+      items.push({ k: 't', x: tx, y: y + 42, w: tw, h: 18, f: 1, c: t.muted, al: 0, v: '{media.artist}' });
+      items.push({ k: 'b', x: tx, y: y + C - 8, w: tw, h: 4, r: 2, c: t.accent, bg: t.bg, v: 'media.prog' });
+      return items;
+    }
+    const s = 18;
+    items.push({ k: 'i', x: b.x + 8, y: b.y + 7, id: icons.id({ k: 'g', v: 'play', c: t.accent, s }), s: 'media.playing', alt: { id: icons.id({ k: 'g', v: 'pause', c: t.accent, s }) } });
+    items.push({ k: 't', x: b.x + 30, y: b.y + 6, w: b.w - 36, h: 20, f: 0, c: t.muted, al: 0, v: '{media.app}' });
+    items.push({ k: 't', x: b.x + 8, y: b.y + 28, w: b.w - 16, h: 36, f: b.w >= 130 ? 2 : 1, ml: 2, c: t.text, al: 0, v: '{media.title}' });
+    if (b.h >= 84) items.push({ k: 't', x: b.x + 8, y: b.y + 64, w: b.w - 16, h: 15, f: 0, c: t.muted, al: 0, v: '{media.artist}' });
+    items.push(bar);
+    return items;
+  }
+  function dashDiscord(ctx, b, r) {
+    const { t, icons } = ctx; const items = []; const key = 'dc.mute';
+    const s = Math.max(16, Math.min(48, b.h - 44, b.w - 24));
+    items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r, c: t.surface, s: key, alt: { c: t.bad } });
+    items.push({ k: 'i', x: b.x + ((b.w - s) >> 1), y: b.y + ((b.h - s - 22) >> 1), id: icons.id({ k: 'g', v: 'mic', c: t.text, s }), s: key, alt: { id: icons.id({ k: 'g', v: 'micoff', c: '#FFFFFF', s }) } });
+    items.push({ k: 't', x: b.x + 4, y: b.y + b.h - 26, w: b.w - 8, h: 20, f: 2, c: t.text, al: 1, v: 'Microfone', s: key, alt: { v: 'Mudo', c: '#FFFFFF' } });
+    items.push({ k: 'i', x: b.x + b.w - 22, y: b.y + 6, id: icons.id({ k: 'g', v: 'discord', c: '#5865F2', s: 16 }) });
+    return items;
+  }
+  function pageDash(ctx, page, a) {
+    const { t, esp } = ctx; const o = page.opts || {}; const items = []; const hits = [];
+    const ws = dashWidgets(page); const boxes = dashBoxes(o.layout || 'quad', a); const r = Math.min(Math.max(t.radius, 8), 14);
+    const pageOf = (type) => { const p = (esp.pages || []).find((x) => x.type === type && x !== page); return p ? p.id : ''; };
+    boxes.forEach((b, i) => {
+      const w = ws[i]; if (!w || w === 'none') return;
+      if (w !== 'discord') items.push({ k: 'r', x: b.x, y: b.y, w: b.w, h: b.h, r, c: t.surface });
+      if (w === 'clock') items.push(...dashClock(ctx, b));
+      else if (w === 'weather') items.push(...dashWeather(ctx, b));
+      else if (w === 'media') items.push(...dashMedia(ctx, b));
+      else if (w === 'discord') items.push(...dashDiscord(ctx, b, r));
+      else if (HW_COLOR[w]) items.push(...dashMetric(ctx, w, b));
+      const box = { x: b.x, y: b.y, w: b.w, h: b.h, r };
+      // música e Discord agem direto; os outros abrem a página completa, se ela existir
+      if (w === 'media') hits.push(Object.assign({ t: 'cmd', n: 'media:playpause' }, box));
+      else if (w === 'discord') hits.push(Object.assign({ t: 'cmd', n: 'discord:mute' }, box));
+      else if (o.links !== false && DASH_LINK[w]) { const id = pageOf(DASH_LINK[w]); if (id) hits.push(Object.assign({ t: 'page', p: id }, box)); }
+    });
     return { items, hits };
   }
 
@@ -545,7 +837,7 @@
     return { items, hits };
   }
 
-  const BUILDERS = { buttons: pageButtons, apps: pageButtons, clock: pageClock, weather: pageWeather, hardware: pageHardware, storage: pageStorage, media: pageMedia, discord: pageDiscord, mixer: pageMixer, net: pageNet };
+  const BUILDERS = { buttons: pageButtons, apps: pageButtons, clock: pageClock, weather: pageWeather, hardware: pageHardware, storage: pageStorage, media: pageMedia, spotify: pageSpotify, discord: pageDiscord, mixer: pageMixer, net: pageNet, dash: pageDash };
 
   function build(esp) {
     const icons = new Icons(); const t = themeOf(esp); const ctx = { esp, t, icons };
@@ -569,8 +861,8 @@
     const visible = (esp.pages || []).filter((p) => !p.hidden);
     const dotsOn = (esp.style || {}).dots !== false && visible.length > 1 && !page.hidden;
     const o = page.opts || {}; const g = esp.grid || { cols: 4, rows: 3 }; const apps = page.type === 'apps';
-    return cells(frameArea(esp, dotsOn), o.cols || (apps ? 4 : g.cols), o.rows || (apps ? 2 : g.rows), SPEC.GAP);
+    return cells(folderArea(page, frameArea(esp, dotsOn)), o.cols || (apps ? 4 : g.cols), o.rows || (apps ? 2 : g.rows), SPEC.GAP);
   }
 
-  return { build, themeOf, cells, slotBoxes, WX_KINDS, LH, shade, lum, HW_LABEL };
+  return { SP: { PL: SP_PL, Q: SP_Q, DEV: SP_DEV }, build, themeOf, cells, slotBoxes, folderParent, dashBoxes, dashWidgets, DASH_SLOTS, WX_KINDS, LH, shade, lum, HW_LABEL };
 });

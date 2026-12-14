@@ -8,9 +8,10 @@
 #define SPEC_PAD 6
 #define SPEC_GAP 5
 #define SPEC_DOTS_H 6
-#define SPEC_FW_VERSION 2
+#define SPEC_FW_VERSION 4
 #define SPEC_BAUD 921600
 #define SPEC_COVER 84
+#define SPEC_IMG_SLOTS 8
 #define SPEC_PACK_MAX 1048576
 #define SPEC_PAGE_MAX 12
 #define SPEC_LONG_MS 550
@@ -44,4 +45,5 @@
 #define FR_PONG 0x1C
 #define FR_REBOOT 0x1D
 #define FR_CALIBRATE 0x1E
+#define FR_AUTH 0x1F
 

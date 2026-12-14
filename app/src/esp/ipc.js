@@ -34,8 +34,8 @@ function wireEspIpc({ ipcMain, dialog, BrowserWindow, store, secrets, esp, onCha
   // unidades do PC para a página Armazenamento (letra, nome, tipo, modelo, espaço)
   h('esp:disks', () => { esp.o.hw.touch(); return esp.o.hw.diskList().map((d) => ({ letter: d.letter, name: d.name, label: d.label, type: d.type, model: d.model, media: d.media, bus: d.bus, total: d.total, free: d.free, pct: d.pct })); });
   // valores ao vivo para o simulador (e mantém os serviços ligados enquanto a aba está aberta)
-  h('esp:vals', () => { esp.simSeen = Date.now(); esp.sync(); return { vals: esp.vals(), nav: esp.nav, cover: esp.coverPixels() ? esp.cover.key : '' }; });
-  h('esp:cover', () => { const c = esp.coverPixels(); return c ? { key: c.key, w: c.w, h: c.h, b64: c.data.toString('base64') } : null; });
+  h('esp:vals', () => { esp.simSeen = Date.now(); const n = esp.sync(); const vals = esp.vals(); return { vals, nav: esp.nav, images: esp.images(n, vals).map((x) => x.key) }; });
+  h('esp:image', (p) => { const c = esp.image(String(p.key || '')); return c ? { key: c.key, w: c.w, h: c.h, b64: c.data.toString('base64') } : null; });
   h('esp:pcMac', () => ({ mac: esp.link.pcMac() }));
   h('esp:press', (p) => esp.press(String(p.page || ''), p.i | 0, !!p.long));
   h('esp:cmd', (p) => esp.cmd(String(p.n || ''), p.a));

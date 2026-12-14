@@ -33,14 +33,24 @@ function sampleEsp() {
   const s1 = sanitizeEsp({ saver: { clock: 'analog', temp: true, color: 'custom', custom: '#FFAA00' }, offline: { clock: 'analog' } });
   const s2 = sanitizeEsp({ saver: { clock: 'seconds', h24: false, temp: true, move: false }, offline: { forecast: false, since: false } });
   const s3 = sanitizeEsp({ saver: { clock: 'minimal', date: false }, offline: { on: false, clock: 'analog', wake: false } });
-  return [Object.assign(base, { pages, saver: s2.saver }), Object.assign(s1, { pages: pagesG, theme: 'neon', transition: 'fade' }), Object.assign(s3, { pages: pagesB, theme: 'light', style: Object.assign({}, base.style, { radius: 0, labels: false }) })];
+  // Painel (todos os modelos e widgets) e uma pasta com "Voltar", no tema Oceano
+  const dash = [['quad', ['clock', 'weather', 'cpu', 'media']], ['left', ['clock', 'netDown', 'discord']], ['top', ['media', 'gpuTemp', 'ram']],
+    ['cols3', ['weather', 'cpuTemp', 'media']], ['six', ['clock', 'weather', 'cpu', 'gpu', 'discord', 'media']]];
+  const folder = { id: 'f0', name: 'Pasta', type: 'buttons', hidden: true, bg: '', opts: { back: true }, buttons: base.pages[0].buttons.slice(0, 6) };
+  const opener = Object.assign(JSON.parse(JSON.stringify(base.pages[0])), { id: 'o0', name: 'Início' }); opener.buttons[0].action = { type: 'page', page: 'f0' };
+  // medidas novas de hardware (clock, consumo, ventoinha, RAM em GB, núcleos, tempo ligado) nos três modelos
+  const hwNew = [['bars', ['cpuClk', 'gpuClk', 'gpuPower', 'gpuFan', 'ramGb', 'cores']], ['graphs', ['cores', 'uptime', 'gpuPower', 'cpuClk']], ['big', ['cores', 'ramGb', 'uptime']]]
+    .map(([template, metrics], i) => ({ id: 'h' + i, name: 'HW ' + template, type: 'hardware', opts: { template, metrics } }));
+  const s4 = sanitizeEsp({ theme: 'ocean', status: { center: 'time', left: 'date' }, board: { sched: { on: true, items: [{ from: 1320, to: 420, level: 15, days: 62 }] } },
+    pages: [opener].concat(dash.map(([layout, slots], i) => ({ id: 'd' + i, name: 'Painel ' + (i + 1), type: 'dash', opts: { layout, slots } })), [folder], hwNew, [{ id: 'sp0', name: 'Spotify', type: 'spotify', opts: {} }]) });
+  return [Object.assign(base, { pages, saver: s2.saver }), Object.assign(s1, { pages: pagesG, theme: 'neon', transition: 'fade' }), Object.assign(s3, { pages: pagesB, theme: 'light', style: Object.assign({}, base.style, { radius: 0, labels: false }) }), s4];
 }
 
 function sampleVals(X) {
   const V = X.timeValsOf(new Date(2026, 11, 10, 21, 7, 42));
   const hist = (s) => Array.from({ length: 40 }, (_, i) => Math.round(500 + 400 * Math.sin(i / 3 + s)));
   Object.assign(V, { 'hw.cpu.name': 'Ryzen 5 3400G', 'hw.gpu.name': 'RX 580 2048SP', 'hw.gpu2.name': 'RX Vega 11' });
-  for (const m of ['cpu', 'gpu', 'ram', 'vram', 'cpuTemp', 'gpuTemp', 'netDown', 'netUp', 'gpu2', 'gpuTemp2', 'vram2']) Object.assign(V, { ['hw.' + m + '.t']: '47%', ['hw.' + m + '.p']: 470, ['hw.' + m + '.n']: '47', ['hw.' + m + '.u']: '%', ['hw.' + m + '.h']: hist(m.length) });
+  for (const m of ['cpu', 'gpu', 'ram', 'vram', 'cpuTemp', 'gpuTemp', 'netDown', 'netUp', 'gpu2', 'gpuTemp2', 'vram2', 'cpuClk', 'gpuClk', 'gpuPower', 'gpuFan', 'ramGb', 'cores']) Object.assign(V, { ['hw.' + m + '.t']: '47%', ['hw.' + m + '.p']: 470, ['hw.' + m + '.n']: '47', ['hw.' + m + '.u']: '%', ['hw.' + m + '.h']: hist(m.length) });
   Object.assign(V, { 'wx.temp.t': '23°', 'wx.kind': 'partly-n', 'wx.desc': 'Parcialmente nublado', 'wx.place': 'São Paulo', 'wx.mm.t': 'Máx 27° · Mín 18°', 'wx.extra.t': 'Sensação 24° · Umid. 70% · Vento 9 km/h' });
   const kinds = ['clear', 'rain', 'storm', 'fog', 'snow'];
   for (let i = 0; i < 5; i++) Object.assign(V, { ['wx.h' + i + '.lbl']: (22 + i) % 24 + 'h', ['wx.h' + i + '.kind']: kinds[i], ['wx.h' + i + '.t']: 20 - i + '°' });
@@ -62,6 +72,14 @@ function sampleVals(X) {
   Object.assign(V, { 'nt.down.n': '303', 'nt.down.u': 'Mb/s', 'nt.down.on': 0, 'nt.up.n': '87,5', 'nt.up.u': 'Mb/s', 'nt.up.on': 1, 'nt.ping.t': 'Ping  13 ms', 'nt.run': 1, 'nt.prog': 640, 'nt.state': 'Medindo o upload…' });
   Object.assign(V, { 'link.kind': 'USB', 'ss.dx': 17, 'ss.dy': -9, 'ss.hx': 8, 'ss.hy': -4, 'off.msg': 'Sem conexão com o PC', 'off.since': X.offSince(135), alert: '' });
   Object.assign(V, { 'wx.hw.t': 'Umid. 70% · 9 km/h' });
+  Object.assign(V, { 'hw.cpuClk.t': '3,70 GHz', 'hw.cpuClk.n': '3,70', 'hw.cpuClk.u': 'GHz', 'hw.gpuPower.t': '112 W', 'hw.gpuPower.n': '112', 'hw.gpuPower.u': 'W', 'hw.ramGb.t': '9,8 de 16 GB', 'hw.ramGb.n': '9,8', 'hw.ramGb.u': 'de 16 GB' });
+  Object.assign(V, { 'hw.uptime.t': '3 h 12 min', 'hw.uptime.n': '3:12', 'hw.uptime.u': 'horas', 'hw.uptime.p': 0 });
+  for (let i = 0; i < 8; i++) Object.assign(V, { ['hw.core.' + i + '.on']: i < 6 ? 1 : 0, ['hw.core.' + i + '.p']: 120 * i + 100 });
+  // Spotify: seção Tocando aberta, com as playlists e os aparelhos ligados por cima (exercita mais itens de uma vez)
+  Object.assign(V, { 'sp.v.np': 1, 'sp.title': 'Noite de Estrada com um nome comprido', 'sp.artist': 'Artista Exemplo', 'sp.ctx': 'Para dirigir', 'sp.playing': 1, 'sp.prog': 460, 'sp.pos.t': '1:42', 'sp.dur.t': '3:48',
+    'sp.liked': 1, 'sp.shuffle': 1, 'sp.rep': 1, 'sp.np.rep1': 1, 'sp.vol.p': 620, 'sp.vol.t': '62%', 'sp.pl.page': '1/3' });
+  for (let i = 0; i < 6; i++) Object.assign(V, { ['sp.pl.' + i + '.on']: i < 5 ? 1 : 0, ['sp.pl.' + i + '.name']: ['Curtidas', 'Para dirigir', 'Foco', 'Treino', 'Descobertas da semana'][i] || '', ['sp.pl.' + i + '.cur']: i === 1 ? 1 : 0 });
+  for (let i = 0; i < 3; i++) Object.assign(V, { ['sp.d.' + i + '.on']: i < 2 ? 1 : 0, ['sp.d.' + i + '.name']: ['Este PC', 'Celular'][i] || '', ['sp.d.' + i + '.kind']: 'computador', ['sp.d.' + i + '.cur']: i === 0 ? 1 : 0 });
   return V;
 }
 

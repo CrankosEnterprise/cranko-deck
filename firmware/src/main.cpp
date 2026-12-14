@@ -7,6 +7,7 @@
 #include <WiFiUdp.h>
 #include <ArduinoJson.h>
 #include <esp_random.h>
+#include <mbedtls/md.h>
 #include <sys/time.h>
 #include "spec.h"
 #include "hw.h"
@@ -70,8 +71,8 @@ static void clickNow() {
 }
 static void brightnessTick(uint32_t now) {
   if (now - lastLvl < 250) return; lastLvl = now;
-  struct tm t; const int hour = localTime(t) ? t.tm_hour : 12;
-  int lv = dev.level(hour);
+  struct tm t; if (localTime(t)) dev.setClock(t.tm_hour * 60 + t.tm_min, t.tm_wday);
+  int lv = dev.level();
   if (dev.cfg.ldr && lv > 0) {
     const int raw = analogRead(pin::LDR);                            // 0 = muita luz ... ~1500+ = escuro (ajuste quando a placa chegar)
     ldrAvg = ldrAvg < 0 ? raw : ldrAvg * 0.9f + raw * 0.1f;
@@ -80,6 +81,26 @@ static void brightnessTick(uint32_t now) {
   }
   const int b = lv <= 0 ? 0 : max(4, lv * 255 / 100);
   if (b != curBright) { curBright = b; lcd.setBrightness(b); }
+}
+
+// ---------- alertas do PC: "alert.led" (cor 0xRRGGBB, pisca) e "alert.beep" (muda a cada alerta novo = 3 bipes) ----------
+static int32_t lastBeep = -1; static uint8_t beepLeft = 0; static uint32_t beepAt = 0;
+static void alertTick(uint32_t now, bool pc) {
+  const Val* bv = dev.vals.get("alert.beep"); const int32_t bc = bv ? toInt(bv) : 0;
+  if (bv) {
+    if (lastBeep < 0) lastBeep = bc;                           // o primeiro valor só marca (não apita ao conectar)
+    else if (bc != lastBeep) { lastBeep = bc; if (bc > 0) { beepLeft = 3; beepAt = now; dev.wake(now); } }
+  }
+  if (beepLeft && (int32_t)(now - beepAt) >= 0) {
+    const int duty = map(max(25, constrain(dev.cfg.volume, 0, 100)), 0, 100, 0, 128);
+    ledcWriteTone(2, 1800); ledcWrite(2, duty); clickOff = now + 120; beepAt = now + 260; beepLeft--;
+  }
+  const Val* lv = dev.vals.get("alert.led"); const int32_t c = pc && lv ? toInt(lv) : 0;
+  if (c > 0) {
+    const bool on = (now / 400) % 2 == 0; uint8_t r = ((c >> 16) & 255) >= 128, g = ((c >> 8) & 255) >= 128, b = (c & 255) >= 128;
+    if (!r && !g && !b) r = 1;
+    led(on && r, on && g, on && b);
+  } else led(!pc, pc && link_.active == Via::Usb, pc && link_.active == Via::Wifi);   // vermelho sem PC, verde no cabo, azul no Wi-Fi
 }
 
 // ---------- ligar o PC pela rede (Wake-on-LAN): 6 x FF + 16 x o MAC, em broadcast UDP ----------
@@ -119,21 +140,50 @@ static void reloadConfig() {
   dev.setConfig(c);
 }
 
+// ---------- prova da chave no Wi-Fi (HMAC-SHA256): a chave nunca trafega, só a prova sobre um número de uso único ----------
+static String wifiNonce;             // desafio da placa para o PC (vale para uma única resposta)
+static String hmacHex(const String& key, const String& msg) {
+  uint8_t out[32];
+  mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), (const uint8_t*)key.c_str(), key.length(), (const uint8_t*)msg.c_str(), msg.length(), out);
+  char hex[65]; for (int i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", out[i]);
+  return String(hex);
+}
+static bool sameText(const char* a, const String& b) {   // sem sair no primeiro caractere diferente
+  const size_t n = strlen(a); if (n != b.length()) return false;
+  uint8_t x = 0; for (size_t i = 0; i < n; i++) x |= (uint8_t)a[i] ^ (uint8_t)b[i];
+  return x == 0;
+}
+
 // ---------- quadros do PC ----------
-static void hello() {
+static void hello(Via via, const char* pcNonce) {
   JsonDocument d;
   d["fw"] = SPEC_FW_VERSION; d["pack"] = assets.ok ? assets.hash : 0; d["cfg"] = dev.cfg.loaded ? dev.cfg.hash : 0;
   d["w"] = SPEC_W; d["h"] = SPEC_H; d["heap"] = ESP.getFreeHeap(); d["mac"] = WiFi.macAddress();
   if (WiFi.status() == WL_CONNECTED) { d["ip"] = WiFi.localIP().toString(); d["rssi"] = WiFi.RSSI(); }
-  d["key"] = lanKey;
-  sendJson(FR_HELLO, d);
+  if (via == Via::Wifi) {
+    char n[33]; for (int i = 0; i < 4; i++) snprintf(n + i * 8, 9, "%08x", (unsigned)esp_random());
+    wifiNonce = n; d["n"] = wifiNonce;
+    if (lanKey.length() && strlen(pcNonce) >= 16) d["a"] = hmacHex(lanKey, String("board:") + pcNonce);
+  }
+  String s; serializeJson(d, s); link_.sendTo(via, FR_HELLO, (const uint8_t*)s.c_str(), s.length());
 }
 
 static void onFrame(Via via, uint8_t t, const uint8_t* p, uint32_t n) {
   const uint32_t now = millis();
   auto json = [&](JsonDocument& d) { return !deserializeJson(d, (const char*)p, n); };
   switch (t) {
-    case FR_HELLO: hello(); dev.setLink(via == Via::Usb ? "USB" : "Wi-Fi"); break;
+    case FR_HELLO: {
+      JsonDocument d; json(d); hello(via, d["n"] | "");
+      if (via == Via::Usb) dev.setLink("USB");
+      break;
+    }
+    case FR_AUTH: {
+      if (via != Via::Wifi) break;
+      JsonDocument d; const bool ok = json(d) && lanKey.length() && wifiNonce.length() && sameText(d["a"] | "", hmacHex(lanKey, "pc:" + wifiNonce));
+      wifiNonce = "";
+      if (ok) { link_.authWifi(); dev.setLink("Wi-Fi"); }
+      break;
+    }
     case FR_PONG: break;
     case FR_PING: link_.send(FR_PONG, nullptr, 0); break;
     case FR_TIME: {
@@ -146,15 +196,11 @@ static void onFrame(Via via, uint8_t t, const uint8_t* p, uint32_t n) {
       JsonDocument d; if (!json(d)) break;
       dev.vals.merge(d.as<JsonObjectConst>()); dev.dirty = true; break;
     }
-    case FR_COVER: {   // [u8 tamanho da chave][chave][u16 w][u16 h][RGB565 LE]
+    case FR_COVER: {   // capa: [u8 tamanho da chave][chave][u16 w][u16 h][RGB565 LE] (várias vagas, ver Assets::putImage)
       if (n < 1) break; const uint8_t kl = p[0]; if (n < 1u + kl + 4u) break;
       const uint16_t w = p[1 + kl] | (p[2 + kl] << 8), h = p[3 + kl] | (p[4 + kl] << 8);
       if (w > 128 || h > 128 || n < 5u + kl + (uint32_t)w * h * 2u) break;
-      static uint16_t* cover = nullptr; static uint32_t coverCap = 0;
-      if (coverCap < (uint32_t)w * h) { free(cover); cover = (uint16_t*)malloc(w * h * 2); coverCap = cover ? w * h : 0; }
-      if (!cover) break;
-      memcpy(cover, p + 5 + kl, w * h * 2);
-      assets.imgKey.assign((const char*)p + 1, kl); assets.img.w = w; assets.img.h = h; assets.img.px = cover; dev.dirty = true;
+      assets.putImage(std::string((const char*)p + 1, kl), w, h, p + 5 + kl); dev.dirty = true;
       break;
     }
     case FR_GOTO: { JsonDocument d; if (json(d)) dev.gotoId(d["id"] | "", now); break; }
@@ -187,7 +233,8 @@ static void onFrame(Via via, uint8_t t, const uint8_t* p, uint32_t n) {
       ack(t, store.cfgPage(d["i"] | -1, p, n), "falha ao gravar"); break;
     }
     case FR_CFG_END: { const bool ok = store.cfgEnd(); receiving = false; if (ok) reloadConfig(); ack(t, ok, "falha ao trocar a configuracao"); break; }
-    case FR_WIFI: {
+    case FR_WIFI: {   // rede, senha e chave só pelo cabo: pelo Wi-Fi alguém poderia trocar a chave e tomar a placa
+      if (via != Via::Usb) break;
       JsonDocument d; if (!json(d)) break;
       const String ssid = d["ssid"] | ""; prefs.putString("ssid", ssid);
       if (!d["pass"].isNull()) prefs.putString("pass", (const char*)(d["pass"] | ""));
@@ -307,7 +354,7 @@ void loop() {
   const bool pc = link_.connected(now);
   dev.setOffline(!pc, WiFi.status() == WL_CONNECTED ? "Sem conex\xC3\xA3o com o PC" : "Sem PC e sem Wi\xE2\x80\x91" "Fi");
   if (!pc) dev.setLink("");
-  led(!pc, pc && link_.active == Via::Usb, pc && link_.active == Via::Wifi);   // vermelho sem PC, verde no cabo, azul no Wi-Fi
+  alertTick(now, pc);
   if (!pc && !timeOk && time(nullptr) > 1600000000) timeOk = true;   // hora veio do NTP
   offlineWeather(now);
 

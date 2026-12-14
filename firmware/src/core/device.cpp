@@ -13,7 +13,15 @@ bool BoardCfg::parse(JsonObjectConst h) {
   transition = h["transition"] | "slide";
   JsonObjectConst b = h["board"];
   brightness = b["brightness"] | 100; ldr = b["ldr"] | false; led = b["led"] | true; click = b["click"] | true; volume = b["volume"] | 40; rotate = b["rotate"] | false;
-  JsonObjectConst n = b["night"]; nightOn = n["on"] | false; nightFrom = n["from"] | 22; nightTo = n["to"] | 7; nightLevel = n["level"] | 20;
+  sched.clear(); schedOn = false;
+  JsonObjectConst sc = b["sched"];
+  if (!sc.isNull()) {
+    schedOn = sc["on"] | false;
+    for (JsonObjectConst x : sc["items"].as<JsonArrayConst>()) { Sched e; e.from = x["from"] | 0; e.to = x["to"] | 0; e.level = x["level"] | 100; e.days = x["days"] | 127; sched.push_back(e); }
+  } else {   // configuração antiga: modo noturno em horas
+    JsonObjectConst n = b["night"];
+    if (n["on"] | false) { schedOn = true; Sched e; e.from = (n["from"] | 22) * 60; e.to = (n["to"] | 7) * 60; e.level = n["level"] | 20; sched.push_back(e); }
+  }
   JsonObjectConst s = h["saver"]; saverOn = s["on"] | true; saverAfter = s["after"] | 5; saverMode = s["mode"] | "clock"; saverLevel = s["level"] | 100;
   JsonObjectConst o = h["offline"]; offlineOn = (o["on"] | 1) != 0; offlineSaver = (o["saver"] | 1) != 0;
   hasMac = false; const char* m = o["mac"] | "";
@@ -78,16 +86,21 @@ void Device::step(int d, uint32_t now) {
 }
 
 // ---------- desenho ----------
-int Device::level(int hour) const {
+// o horário vale agora? (igual a schedHit() de shared/esp/sim.js)
+static bool dayOn(int days, int wd) { return wd < 0 || ((days >> wd) & 1); }
+static bool schedHit(const Sched& s, int m, int wd) {
+  if (s.from == s.to) return dayOn(s.days, wd);
+  if (s.from < s.to) return m >= s.from && m < s.to && dayOn(s.days, wd);
+  if (m >= s.from) return dayOn(s.days, wd);                    // passa da meia-noite: conta o dia em que começou
+  return m < s.to && dayOn(s.days, wd < 0 ? -1 : (wd + 6) % 7);
+}
+int Device::level() const {
   int lv = cfg.brightness;
-  if (cfg.nightOn) {
-    const bool inR = cfg.nightFrom <= cfg.nightTo ? (hour >= cfg.nightFrom && hour < cfg.nightTo) : (hour >= cfg.nightFrom || hour < cfg.nightTo);
-    if (inR && cfg.nightLevel < lv) lv = cfg.nightLevel;
-  }
+  if (cfg.schedOn) for (const Sched& s : cfg.sched) if (schedHit(s, clockMin, clockDay)) { lv = s.level; break; }   // o primeiro horário que valer
   if (saver) { if (cfg.saverMode == "off") lv = 0; else if (cfg.saverLevel < lv) lv = cfg.saverLevel; }
   return lv < 0 ? 0 : (lv > 100 ? 100 : lv);
 }
-int Device::nightAlpha(int hour) const { const int a = ((100 - level(hour)) * 230 + 50) / 100; return a < 0 ? 0 : (a > 255 ? 255 : a); }
+int Device::nightAlpha() const { const int a = ((100 - level()) * 230 + 50) / 100; return a < 0 ? 0 : (a > 255 ? 255 : a); }
 
 void Device::renderStrip(Frame& F, int y0, uint16_t* tmp, uint32_t now) {
   const ValView v = view();
@@ -120,7 +133,7 @@ void Device::renderStrip(Frame& F, int y0, uint16_t* tmp, uint32_t now) {
   if (down.on && down.hit >= 0 && down.pressed && !saver && down.hit < (int)cur.hits.size()) rz::drawPressed(F, cur.hits[down.hit]);
   if (confirm.on) rz::drawConfirm(F, *A, confirm.title, cfg.accent);
   if (toastT > now) rz::drawToast(F, *A, toastMsg, toastErr);
-  if (simDim) rz::dim(F, nightAlpha(lastHour < 0 ? 12 : lastHour));
+  if (simDim) rz::dim(F, nightAlpha());
 }
 
 bool Device::tick(uint32_t now, int hour) {

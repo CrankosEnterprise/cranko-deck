@@ -56,6 +56,7 @@ Além das páginas de botões tradicionais, o Cranko Deck oferece telas dedicada
 ### 5. Integrações Nativas (OBS Studio, Spotify e Discord)
 - **OBS Studio:** Cliente WebSocket próprio (`obs-websocket v5`, porta `4455`) sem dependências externas para acionar comandos diretamente pelos botões do deck.
 - **Spotify:** Autenticação oficial via **OAuth 2.0 PKCE** local para exibir o que está tocando e controlar reprodução (play, pausa, próxima e anterior).
+  - **Página Spotify na placa ESP32:** quatro seções numa barra fixa (Tocando, Playlists, Fila e Tocar em): curtir, aleatório, repetir, suas playlists com capa (incluindo Músicas curtidas), fila e tocadas recentemente, troca de aparelho e volume do Spotify. Controlar a reprodução exige Premium; contas conectadas antes desta versão precisam clicar em **Conectar** de novo para liberar playlists e curtidas.
 - **Discord:** Comunicação local via **Discord RPC (IPC pipe)** para visualizar status de voz e alternar microfone (**Mudo**) e áudio (**Surdo**) direto pelo celular.
 
 ### 6. Execução Discreta na Bandeja do Sistema (System Tray)
@@ -65,10 +66,13 @@ Além das páginas de botões tradicionais, o Cranko Deck oferece telas dedicada
 ### 7. Tela Física ESP32 (CYD 2.8" — "placa amarela")
 A aba **Placa ESP32** transforma uma ESP32-2432S028R (320×240, toque resistivo) em um deck físico ligado ao PC pelo cabo USB ou pelo Wi-Fi.
 - **Simulador fiel:** a tela da placa aparece dentro do app com os mesmos pixels que a placa vai mostrar. No modo *Usar*, o simulador funciona como um deck de verdade (toques executam as ações no PC).
-- **Páginas:** Botões, Apps (ícone real do programa), Relógio, Clima, Monitor de hardware, Armazenamento (atividade de cada disco como no Gerenciador de Tarefas: % de tempo ativo, leitura e escrita por segundo), Tocando agora (com capa), Discord, Mixer de volume por app e Rede (teste de velocidade da internet como o fast.com: download, upload e ping, em Mb/s ou MB/s). Também dá para importar uma página do celular.
+- **Páginas:** Botões, Apps (ícone real do programa), Relógio, Clima, Monitor de hardware, Armazenamento (atividade de cada disco como no Gerenciador de Tarefas: % de tempo ativo, leitura e escrita por segundo), Tocando agora (com capa), Discord, Mixer de volume por app, Rede (teste de velocidade da internet como o fast.com: download, upload e ping, em Mb/s ou MB/s) e **Painel** (relógio, clima, música, Discord e medidas de hardware juntos numa tela, em 5 modelos de divisão). Também dá para importar uma página do celular.
+- **Pastas:** páginas de botões escondidas que abrem por um botão, com "Voltar" no topo e a opção de voltar sozinha depois de usar um botão. Dá para criar a pasta direto pelo botão ("Nova pasta").
+- **Hardware:** além de uso, temperatura, VRAM e rede, mostra clock da CPU e da GPU, consumo e ventoinha da GPU, RAM em GB, uso por núcleo (barrinhas) e há quanto tempo o PC está ligado.
 - **Personalização:** 6 temas prontos + ajustes finos (cores, cantos, tamanhos, barra de status, transição) e estilo por botão; botões com estado (ex.: muda quando o Discord está mudo).
 - **Gestos e perfis:** deslizar para cima/baixo e toque duplo com ações próprias; troca automática de página conforme o programa em foco no PC.
-- **Placa:** brilho, brilho automático pelo sensor de luz, modo noturno, LED RGB de status e clique sonoro.
+- **Placa:** brilho, brilho automático pelo sensor de luz, agenda de brilho (vários horários, com dias da semana; pode clarear ou escurecer), LED RGB de status e clique sonoro.
+- **Alertas:** temperatura, uso ou consumo passou do limite por alguns segundos? A placa pisca o LED na cor escolhida, apita, mostra o aviso na barra de status e pode abrir uma página.
 - **Tela de descanso:** relógio digital, com segundos, analógico ou minimalista, formato 12/24 h, cor, data, temperatura, movimento e brilho próprio.
 - **Sem PC:** relógio (digital ou analógico) e clima com previsão de 3 dias direto pelo Wi-Fi da placa, há quanto tempo o PC está desligado, tela de descanso e botão **Ligar o PC** (Wake-on-LAN).
 - **Aplicar na placa:** envia ícones, fontes e páginas pela serial; o firmware também é gravado pelo próprio app (esptool).

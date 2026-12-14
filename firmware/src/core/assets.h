@@ -22,12 +22,18 @@ struct Assets {
   std::vector<Icon> icons;            // índice = id
   uint32_t hash = 0, size = 0;
   bool ok = false;
-  // capa do "Tocando agora" (uma por vez)
-  std::string imgKey; Image img;
+  // capas recebidas do PC: poucas vagas, a mais antiga sai primeiro (o PC espelha a mesma fila para saber o que já está aqui)
+  struct Slot { std::string key; Image im; uint16_t* buf = nullptr; uint32_t cap = 0; };
+  Slot imgs[SPEC_IMG_SLOTS]; uint8_t imgNext = 0;
+  bool putImage(const std::string& k, uint16_t w, uint16_t h, const uint8_t* rgb565le);
 
   bool load(const uint8_t* p, uint32_t len);
   const Icon* icon(int32_t id) const { return (id > 0 && id < (int32_t)icons.size() && icons[id].data) ? &icons[id] : nullptr; }
-  const Image* image(const std::string& k) const { return (!k.empty() && k == imgKey && img.px) ? &img : nullptr; }
+  const Image* image(const std::string& k) const {
+    if (k.empty()) return nullptr;
+    for (const Slot& s : imgs) if (s.im.px && s.key == k) return &s.im;
+    return nullptr;
+  }
 };
 
 uint32_t fnv1a(const uint8_t* p, uint32_t len, uint32_t h = 0x811c9dc5u);

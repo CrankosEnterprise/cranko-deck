@@ -9,13 +9,15 @@
 #include "raster.h"
 
 struct PageInfo { std::string id, name; bool hidden = false; };
+// agenda de brilho: das "from" às "to" (minutos do dia; passa da meia-noite se from > to), nos dias marcados (bit 0 = domingo)
+struct Sched { int from = 0, to = 0, level = 100, days = 127; };
 
 struct BoardCfg {
   bool loaded = false;
   std::vector<PageInfo> pages;
   uint32_t accent = 0x0A84FF; std::string transition = "slide";
   int brightness = 100; bool ldr = false, led = true, click = true, rotate = false; int volume = 40;
-  bool nightOn = false; int nightFrom = 22, nightTo = 7, nightLevel = 20;
+  bool schedOn = false; std::vector<Sched> sched;
   bool saverOn = true; int saverAfter = 5; std::string saverMode = "clock"; int saverLevel = 100;
   bool offlineOn = true; bool hasPos = false; double lat = 0, lon = 0;
   bool offlineSaver = true;                 // tela de descanso também sem o PC
@@ -59,7 +61,8 @@ class Device {
 
   bool tick(uint32_t now, int hour);        // true = precisa redesenhar
   void renderStrip(Frame& F, int y0, uint16_t* tmp, uint32_t now);
-  int level(int hour) const;                // brilho efetivo 0-100 (noite e descanso incluídos)
+  void setClock(int minuteOfDay, int wday) { if (minuteOfDay != clockMin || wday != clockDay) { clockMin = minuteOfDay; clockDay = wday; dirty = true; } }
+  int level() const;                        // brilho efetivo 0-100 (agenda e descanso incluídos)
 
   void onDown(int x, int y, uint32_t now);
   void onMove(int x, int y, uint32_t now);
@@ -73,6 +76,7 @@ class Device {
   uint32_t idleAt = 0, lastBgTap = 0, lastSs = 0, lastSec = 0, offAt = 0;
   int offMin = -1; uint32_t lastNow = 0;
   int lastHour = -1;
+  int clockMin = 720, clockDay = -1;        // sem hora certa: meio-dia, qualquer dia
 
   ValView view() const { ValView v; v.L[0] = &local; v.L[1] = &timev; v.L[2] = &vals; return v; }
   std::vector<int> visible() const;
@@ -83,5 +87,5 @@ class Device {
   void tap(const Hit& h, uint32_t now);
   void runPress(const Hit& h);
   void doClick() { if (cfg.click && host) host->click(); }
-  int nightAlpha(int hour) const;
+  int nightAlpha() const;
 };
