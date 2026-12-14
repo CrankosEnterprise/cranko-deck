@@ -32,8 +32,12 @@ class Link {
   void begin();
   void loop();
   void startWifi(const String& ssid, const String& pass);
-  bool send(uint8_t type, const uint8_t* data, uint32_t len);
+  bool send(uint8_t type, const uint8_t* data, uint32_t len) { return sendTo(active, type, data, len); }
+  bool sendTo(Via v, uint8_t type, const uint8_t* data, uint32_t len);
   bool sendJson(uint8_t type, const String& json) { return send(type, (const uint8_t*)json.c_str(), json.length()); }
+  // Wi-Fi: o PC só vale depois de provar a chave (FR_AUTH). Antes disso a placa só responde ao "hello".
+  bool wifiAuth = false;
+  void authWifi();
   bool connected(uint32_t now) const { return active != Via::None && now - lastRx < 10000; }
 
  private:

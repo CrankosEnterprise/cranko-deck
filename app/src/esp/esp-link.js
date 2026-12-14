@@ -4,6 +4,7 @@ const EventEmitter = require('events');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const { T, encode, Decoder, json } = require('./protocol');
 const { listPorts, SerialTransport, WifiServer } = require('./transports');
 const SPEC = require('../../../shared/esp/spec');
@@ -11,6 +12,10 @@ const { fnv1a } = require('../../../shared/esp/pack');
 
 const CHUNK = 4096;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// compara a chave sem vazar pelo tempo; chave vazia nunca vale
+const keyOk = (got, want) => { const a = Buffer.from(String(got || '')); const b = Buffer.from(String(want || '')); return b.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b); };
+// prova da chave no Wi-Fi (igual a hmacHex do firmware): a chave nunca trafega, só HMAC-SHA256 sobre um número de uso único
+const proof = (key, msg) => crypto.createHmac('sha256', String(key)).update(msg).digest('hex');
 
 class EspLink extends EventEmitter {
   constructor({ dir, getEsp, getLanKey, getWeatherPos }) {
@@ -91,6 +96,8 @@ class EspLink extends EventEmitter {
   }
   _attach(t) {
     if (this.t && this.t.kind === 'usb' && t.kind === 'wifi') { t.close(); return; }   // cabo tem prioridade
+    // uma placa no Wi-Fi que está respondendo não é derrubada por outra conexão da rede (que ainda nem provou a chave)
+    if (this.t && this.t.kind === 'wifi' && t.kind === 'wifi' && this.state.status === 'connected' && Date.now() - this.state.lastSeen < 8000) { t.close(); return; }
     if (this.t) this._detach('switch');
     this.t = t; this.dec = new Decoder(); this.sentVals = {}; this.state.via = t.kind; this.state.port = t.path; this.state.status = 'connecting'; this.state.error = '';
     this.dec.on('frame', (f) => this._frame(f));
@@ -98,7 +105,8 @@ class EspLink extends EventEmitter {
     t.on('data', (d) => { this.state.lastSeen = Date.now(); this.dec.feed(d); });
     t.on('close', () => { if (this.t === t) this._detach('closed'); });
     t.on('error', () => { if (this.t === t) this._detach('error'); });
-    this._send(T.HELLO, { pc: 1, v: SPEC.FW_VERSION });
+    this.nonce = crypto.randomBytes(16).toString('hex');
+    this._send(T.HELLO, { pc: 1, v: SPEC.FW_VERSION, n: this.nonce });
     const tm = setTimeout(() => {
       if (this.t === t && this.state.status === 'connecting') {
         this._log('sem resposta em ' + t.path + ' (firmware do Cranko Deck instalado?)');
@@ -131,10 +139,18 @@ class EspLink extends EventEmitter {
   // ---------- quadros recebidos ----------
   _frame(f) {
     const p = () => json(f.payload) || {};
+    // antes do "hello" aceito (no Wi-Fi, com a chave certa) nenhum toque ou comando vale: qualquer aparelho da rede pode abrir a porta TCP
+    if (f.type !== T.HELLO && f.type !== T.PING && f.type !== T.LOG && this.state.status !== 'connected') return;
     switch (f.type) {
       case T.HELLO: {
         const h = p(); const esp = this.getEsp();
-        if (this.t && this.t.kind === 'wifi' && h.key !== this.getLanKey()) { this._log('placa no Wi-Fi com chave errada: reenvie o Wi-Fi pelo cabo'); this._detach('auth'); return; }
+        if (this.t && this.t.kind === 'wifi') {
+          // a placa prova que tem a chave; depois o PC prova o mesmo respondendo ao desafio dela (só então ela aceita comandos)
+          const key = this.getLanKey();
+          if (!key || !this.nonce || !keyOk(h.a, proof(key, 'board:' + this.nonce)) || !/^[0-9a-f]{16,64}$/.test(String(h.n || ''))) { this._log('placa no Wi-Fi com chave errada: reenvie o Wi-Fi pelo cabo'); this._detach('auth'); return; }
+          this.nonce = '';
+          this._send(T.AUTH, { a: proof(key, 'pc:' + h.n) });
+        }
         this.state.board = { fw: h.fw | 0, pack: h.pack >>> 0, cfg: h.cfg >>> 0, w: h.w, h: h.h, ip: h.ip || '', rssi: h.rssi, heap: h.heap, mac: h.mac || '' };
         this.state.fw = h.fw | 0; this.state.status = 'connected'; this.state.lastSeen = Date.now();
         if (this.t && this.t.kind === 'usb') this.noFwUntil.delete(this.t.path);

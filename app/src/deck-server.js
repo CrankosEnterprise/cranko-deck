@@ -31,7 +31,7 @@ class DeckServer extends EventEmitter {
     this.port = 0; this.host = '127.0.0.1';
     this.token = crypto.randomBytes(16).toString('hex');
     this.bootId = crypto.randomBytes(6).toString('hex');
-    this.sse = new Set(); this.pcm = new Set();
+    this.sse = new Set(); this.pcm = new Set(); this.fails = new Map();
     this.pressHandler = async () => ({ ok: false, error: 'sem manipulador' });
     this.cmdHandler = async () => ({ ok: false, error: 'sem manipulador' });
     this.server = null; this.pingTimer = null;
@@ -128,6 +128,17 @@ class DeckServer extends EventEmitter {
     const k = url.searchParams.get('k') || parseCookies(req.headers.cookie).xdk || '';
     return safeEq(k, lan.key);
   }
+  // a chave da rede é curta: quem tenta 10 chaves diferentes fica 1 minuto bloqueado (impede tentar todas).
+  // Repetir a mesma chave errada (celular com a chave antiga) não conta, para não travar quem só vai ler o QR novo.
+  _blocked(req) { const f = this.fails.get(req.socket.remoteAddress); return !!(f && f.until > Date.now()); }
+  _fail(req, url) {
+    const ip = req.socket.remoteAddress; const now = Date.now();
+    if (this.fails.size > 2000) this.fails.clear();
+    const f = this.fails.get(ip) || { keys: new Set(), until: 0 };
+    f.keys.add(String(url.searchParams.get('k') || parseCookies(req.headers.cookie).xdk || '').slice(0, 64));
+    if (f.keys.size >= 10) { f.keys.clear(); f.until = now + 60000; }
+    this.fails.set(ip, f);
+  }
   _tokenOk(req, url) {
     const t = req.headers['x-deck-token'] || url.searchParams.get('t') || '';
     return safeEq(t, this.token);
@@ -152,7 +163,9 @@ class DeckServer extends EventEmitter {
       const p = url.pathname;
       const local = this._local(req);
       if (local) { if (!this._hostOk(req)) { res.writeHead(403); return res.end('Host inválido'); } }
+      else if (this._blocked(req)) { res.writeHead(429, { 'Retry-After': '60' }); return res.end('Muitas tentativas. Espere um minuto.'); }
       else if (!this._lanOk(req, url)) {
+        this._fail(req, url);
         res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' });
         return res.end('<meta name="viewport" content="width=device-width"><body style="font:16px system-ui;background:#000;color:#fff;padding:24px"><h2>Cranko Deck</h2><p>Acesso pela rede desativado ou chave inválida. Abra o endereço exato mostrado em Ajustes › Wi‑Fi no app do PC.</p>');
       }
