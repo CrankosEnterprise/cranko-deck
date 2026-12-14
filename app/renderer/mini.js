@@ -1,4 +1,4 @@
-/* Cranko Deck Mini - lógica da janela flutuante (reutiliza 100% das ações e páginas do Hub) */
+/* Cranko Deck Mini - janela flutuante sincronizada em tempo real com o mesmo Hub do celular e do PC */
 (function () {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -9,9 +9,14 @@
   const emptyEl = $('m-empty');
   const pagesEl = $('m-pages');
   const backBtn = $('m-back');
+  const editBtn = $('m-edit');
+  const editBanner = $('m-edit-banner');
   const pinBtn = $('m-pin');
   const densBtn = $('m-density');
   const closeBtn = $('m-close');
+
+  const COLORS = ['#0A84FF', '#30D158', '#FF9F0A', '#FF375F', '#BF5AF2', '#22D3EE', '#FF453A', '#5E5CE6', '#3A3A3C'];
+  const QUICK_GLYPHS = ['grid', 'globe', 'play', 'music', 'mic', 'camera', 'folder', 'terminal', 'bolt', 'heart', 'star', 'sliders', 'monitor', 'discord', 'youtube', 'spotify', 'obs', 'lock', 'power', 'bulb', 'home'];
 
   let cfg = null;
   let pageIdx = 0;
@@ -20,7 +25,9 @@
   let ctx = null;
   let onTop = true;
   let density = 'compact';
+  let editMode = false;
   let toastT = 0;
+  let dragFrom = -1;
   const toggled = new Set();
 
   function toast(msg, err) {
@@ -39,6 +46,9 @@
     densBtn.title = density === 'compact'
       ? 'Disposição: Compacta (clique para alternar para Espaçada)'
       : 'Disposição: Espaçada (clique para alternar para Compacta)';
+    editBtn.classList.toggle('on', editMode);
+    document.body.classList.toggle('editing', editMode);
+    editBanner.classList.toggle('hidden', !editMode);
   }
 
   function applyTheme() {
@@ -55,9 +65,9 @@
 
   function updateResponsiveCols() {
     const w = gridEl.clientWidth || window.innerWidth;
-    const pad = density === 'spacious' ? 24 : 14;
-    const gap = density === 'spacious' ? 11 : 6;
-    const minTile = density === 'spacious' ? 96 : 68;
+    const pad = density === 'spacious' ? 26 : 18;
+    const gap = density === 'spacious' ? 13 : 8;
+    const minTile = density === 'spacious' ? 102 : 78;
     const avail = Math.max(120, w - pad);
     const cols = Math.max(1, Math.min(10, Math.floor((avail + gap) / (minTile + gap))));
     document.documentElement.style.setProperty('--mini-cols', String(cols));
@@ -78,6 +88,13 @@
     tile.style.setProperty('--c', on ? (b.color2 || '#30D158') : b.color);
     const lb = tile.querySelector('.lb');
     if (lb) lb.textContent = (on && b.label2) ? b.label2 : b.label;
+  }
+
+  async function saveHubPages() {
+    if (!cfg || !Array.isArray(cfg.pages)) return;
+    const r = await inv('config:save', cfg.pages);
+    if (r && Array.isArray(r.pages)) cfg.pages = r.pages;
+    render();
   }
 
   function renderTabs() {
@@ -118,17 +135,59 @@
         count++;
         const cell = document.createElement('div');
         cell.className = 'mini-cell';
+        cell.dataset.i = String(i);
         const tile = XD.makeTile(b);
         tile.dataset.i = String(i);
         if (b.toggle) {
           tile.dataset.tg = '1';
           applyToggle(tile, b, toggled.has(page.id + ':' + i));
         }
+        if (editMode) {
+          cell.draggable = true;
+          cell.addEventListener('dragstart', (e) => {
+            dragFrom = i;
+            cell.classList.add('dragging');
+            try { e.dataTransfer.setData('text/plain', String(i)); e.dataTransfer.effectAllowed = 'move'; } catch (_) { /* */ }
+          });
+          cell.addEventListener('dragend', () => {
+            dragFrom = -1;
+            cell.classList.remove('dragging');
+            gridEl.querySelectorAll('.mini-cell.drop').forEach((el) => el.classList.remove('drop'));
+          });
+          cell.addEventListener('dragover', (e) => {
+            if (dragFrom >= 0 && dragFrom !== i) { e.preventDefault(); cell.classList.add('drop'); }
+          });
+          cell.addEventListener('dragleave', () => cell.classList.remove('drop'));
+          cell.addEventListener('drop', async (e) => {
+            e.preventDefault();
+            cell.classList.remove('drop');
+            if (dragFrom < 0 || dragFrom === i) return;
+            const tmp = page.buttons[dragFrom];
+            page.buttons[dragFrom] = page.buttons[i];
+            page.buttons[i] = tmp;
+            dragFrom = -1;
+            await saveHubPages();
+            toast('Ordem sincronizada');
+          });
+        }
         cell.appendChild(tile);
         gridEl.appendChild(cell);
       }
-      gridEl.classList.toggle('hidden', count === 0);
-      emptyEl.classList.toggle('hidden', count > 0);
+
+      if (editMode) {
+        const addCell = document.createElement('div');
+        addCell.className = 'mini-cell';
+        const addBtn = document.createElement('button');
+        addBtn.className = 'mini-add-tile';
+        addBtn.innerHTML = '<b>+</b><span>Novo</span>';
+        addBtn.onclick = () => openButtonEditor(-1);
+        addCell.appendChild(addBtn);
+        gridEl.appendChild(addCell);
+      }
+
+      const showGrid = count > 0 || editMode;
+      gridEl.classList.toggle('hidden', !showGrid);
+      emptyEl.classList.toggle('hidden', showGrid);
       updateResponsiveCols();
     } else {
       gridEl.classList.add('hidden');
@@ -138,6 +197,141 @@
       mounted = XD.mountPage(viewEl, page, ctx);
     }
   }
+
+  // ---- editor rápido de botão (cria/edita/exclui no mesmo Hub compartilhado com o celular) ----
+  let edIdx = -1;
+  let edColor = COLORS[0];
+  let edGlyph = 'grid';
+  let edOriginal = null;
+
+  function actionValueFrom(a) {
+    if (!a) return '';
+    if (a.type === 'url') return a.url || '';
+    if (a.type === 'app') return a.path || '';
+    if (a.type === 'hotkey') return a.keys || '';
+    if (a.type === 'media') return a.key || 'playpause';
+    if (a.type === 'text') return a.text || '';
+    if (a.type === 'command') return a.command || '';
+    return '';
+  }
+
+  function updateActionFieldUi(type) {
+    const wrap = $('m-ed-val-wrap');
+    const lbl = $('m-ed-val-lbl');
+    const inp = $('m-ed-val');
+    const meta = {
+      url: ['Endereço (URL)', 'https://...'],
+      app: ['Caminho do programa', 'C:\\Caminho\\programa.exe'],
+      hotkey: ['Atalho de teclado', 'Ctrl+Shift+M'],
+      media: ['Tecla (playpause, next, prev, mute, volup, voldown)', 'playpause'],
+      text: ['Texto a digitar', 'Texto...'],
+      command: ['Comando', 'calc']
+    }[type];
+    if (!meta) { wrap.classList.add('hidden'); return; }
+    wrap.classList.remove('hidden');
+    lbl.textContent = meta[0];
+    inp.placeholder = meta[1];
+  }
+
+  function renderEditorPickers() {
+    const sw = $('m-ed-colors');
+    sw.textContent = '';
+    for (const c of COLORS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'm-sw' + (c.toLowerCase() === edColor.toLowerCase() ? ' on' : '');
+      b.style.background = c;
+      b.onclick = () => { edColor = c; renderEditorPickers(); };
+      sw.appendChild(b);
+    }
+    const gl = $('m-ed-glyphs');
+    gl.textContent = '';
+    const available = QUICK_GLYPHS.filter((g) => XD.GLYPHS && XD.GLYPHS[g]);
+    for (const g of available) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'm-glbtn' + (g === edGlyph && !$('m-ed-emoji').value.trim() ? ' on' : '');
+      b.title = g;
+      b.innerHTML = XD.glyphSvg(g);
+      b.onclick = () => { edGlyph = g; $('m-ed-emoji').value = ''; renderEditorPickers(); };
+      gl.appendChild(b);
+    }
+  }
+
+  function openButtonEditor(idx) {
+    const page = cfg && cfg.pages[pageIdx];
+    if (!page || page.type !== 'buttons') return;
+    edIdx = idx;
+    const isNew = idx < 0;
+    const b = isNew ? null : page.buttons[idx];
+    edOriginal = b ? JSON.parse(JSON.stringify(b)) : null;
+
+    $('m-ed-head').textContent = isNew ? 'Novo botão' : 'Editar botão';
+    $('m-ed-label').value = b ? (b.label || '') : '';
+    edColor = (b && b.color) || COLORS[0];
+    edGlyph = (b && b.icon && b.icon.type === 'glyph' && b.icon.value) || 'grid';
+    $('m-ed-emoji').value = (b && b.icon && b.icon.type === 'emoji') ? (b.icon.value || '') : '';
+
+    const aType = (b && b.action && ['url', 'app', 'hotkey', 'media', 'text', 'command', 'none'].includes(b.action.type)) ? b.action.type : (isNew ? 'url' : 'none');
+    $('m-ed-type').value = aType;
+    $('m-ed-val').value = actionValueFrom(b && b.action);
+    updateActionFieldUi(aType);
+    $('m-ed-del').classList.toggle('hidden', isNew);
+    renderEditorPickers();
+    $('m-editor').classList.remove('hidden');
+    $('m-ed-label').focus();
+  }
+
+  $('m-ed-type').onchange = () => updateActionFieldUi($('m-ed-type').value);
+  $('m-ed-cancel').onclick = () => $('m-editor').classList.add('hidden');
+  $('m-ed-del').onclick = async () => {
+    const page = cfg && cfg.pages[pageIdx];
+    if (!page || edIdx < 0) return;
+    page.buttons[edIdx] = null;
+    $('m-editor').classList.add('hidden');
+    await saveHubPages();
+    toast('Botão excluído (sincronizado)');
+  };
+  $('m-ed-save').onclick = async () => {
+    const page = cfg && cfg.pages[pageIdx];
+    if (!page || page.type !== 'buttons') return;
+    const label = $('m-ed-label').value.trim() || 'Botão';
+    const emoji = $('m-ed-emoji').value.trim();
+    const prevIcon = edOriginal && edOriginal.icon;
+    const icon = emoji
+      ? { type: 'emoji', value: emoji }
+      : (prevIcon && prevIcon.type === 'image' && edGlyph === 'grid')
+        ? prevIcon
+        : { type: 'glyph', value: edGlyph };
+
+    const t = $('m-ed-type').value;
+    const val = $('m-ed-val').value.trim();
+    let action = edOriginal && edOriginal.action ? edOriginal.action : { type: 'none' };
+    if (t === 'url') action = { type: 'url', url: val };
+    else if (t === 'app') action = { type: 'app', path: val, args: (edOriginal && edOriginal.action && edOriginal.action.args) || '' };
+    else if (t === 'hotkey') action = { type: 'hotkey', keys: val };
+    else if (t === 'media') action = { type: 'media', key: val || 'playpause' };
+    else if (t === 'text') action = { type: 'text', text: val, enter: !!(edOriginal && edOriginal.action && edOriginal.action.enter) };
+    else if (t === 'command') action = { type: 'command', command: val };
+    else if (t === 'none' && (!edOriginal || !edOriginal.action || ['url', 'app', 'hotkey', 'media', 'text', 'command', 'none'].includes(edOriginal.action.type))) action = { type: 'none' };
+
+    const nextBtn = Object.assign({
+      id: (edOriginal && edOriginal.id) || ('b' + Math.random().toString(36).slice(2, 9)),
+      showLabel: true
+    }, edOriginal || {}, { label, color: edColor, icon, action });
+
+    if (!Array.isArray(page.buttons)) page.buttons = [];
+    if (edIdx >= 0) {
+      page.buttons[edIdx] = nextBtn;
+    } else {
+      const free = page.buttons.findIndex((x) => !x);
+      if (free >= 0) page.buttons[free] = nextBtn;
+      else page.buttons.push(nextBtn);
+    }
+    $('m-editor').classList.add('hidden');
+    await saveHubPages();
+    toast(edIdx >= 0 ? 'Botão atualizado' : 'Botão criado');
+  };
 
   // ---- confirmação e PIN ----
   let pendingConfirm = null;
@@ -172,8 +366,9 @@
   }
 
   function press(tile) {
-    const page = cfg.pages[pageIdx];
     const idx = Number(tile.dataset.i);
+    if (editMode) { openButtonEditor(idx); return; }
+    const page = cfg.pages[pageIdx];
     const b = page && page.buttons && page.buttons[idx];
     if (!b) return;
     if (b.action && b.action.type === 'page') {
@@ -237,11 +432,12 @@
   gridEl.addEventListener('pointerdown', (e) => {
     const tile = e.target.closest('.tile');
     if (!tile) return;
+    if (editMode) return;
     tile.classList.add('down');
     down = { tile, id: e.pointerId, longFired: false, timer: 0 };
     const pg = cfg && cfg.pages[pageIdx];
     const b = pg && pg.buttons && pg.buttons[Number(tile.dataset.i)];
-    if (b && b.long) {
+    if (b && b.action2 && b.action2.type !== 'none') {
       const me = down;
       me.timer = setTimeout(() => {
         if (down === me) {
@@ -251,6 +447,11 @@
         }
       }, 550);
     }
+  });
+  gridEl.addEventListener('click', (e) => {
+    if (!editMode) return;
+    const tile = e.target.closest('.tile');
+    if (tile) openButtonEditor(Number(tile.dataset.i));
   });
   const release = (e, cancel) => {
     if (!down || e.pointerId !== down.id) return;
@@ -270,6 +471,22 @@
     const to = backStack.length ? backStack.pop() : (visibleIndices()[0] || 0);
     pageIdx = to;
     render();
+  };
+  editBtn.onclick = () => {
+    editMode = !editMode;
+    paintControls();
+    render();
+  };
+  $('m-edit-done').onclick = () => {
+    editMode = false;
+    paintControls();
+    render();
+  };
+  $('m-empty-add').onclick = () => {
+    editMode = true;
+    paintControls();
+    render();
+    openButtonEditor(-1);
   };
   pinBtn.onclick = async () => {
     const r = await inv('mini:toggle-ontop');
@@ -291,12 +508,10 @@
   };
   closeBtn.onclick = () => inv('mini:close');
 
-  // roda do mouse nas abas rola horizontalmente
   pagesEl.addEventListener('wheel', (e) => {
     if (Math.abs(e.deltaY) > 0) { pagesEl.scrollLeft += e.deltaY; e.preventDefault(); }
   }, { passive: false });
 
-  // redimensionamento livre: recalcula colunas automaticamente
   const ro = new ResizeObserver(() => updateResponsiveCols());
   ro.observe(gridEl);
   window.addEventListener('resize', updateResponsiveCols);
@@ -335,7 +550,6 @@
     } catch (_) { /* */ }
   }
 
-  // escuta sincronização ao vivo do processo principal
   window.api.on('mini:config', (c) => applyConfig(c));
   window.api.on('mini:state', (st) => {
     if (!st) return;

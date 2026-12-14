@@ -671,6 +671,22 @@
     window.addEventListener('dragover', (e) => e.preventDefault()); window.addEventListener('drop', (e) => e.preventDefault());
     window.addEventListener('blur', () => $('lights').classList.add('inactive')); window.addEventListener('focus', () => $('lights').classList.remove('inactive'));
     window.addEventListener('beforeunload', () => { if (saveTimer) inv('config:save', S.pages); });
+    if (window.api && window.api.on) {
+      window.api.on('hub:config', (cfg) => {
+        if (!cfg || !cfg.settings || !Array.isArray(cfg.pages)) return;
+        if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
+        S.settings = cfg.settings;
+        S.pages = cfg.pages;
+        if (cfg.social && Array.isArray(cfg.social.accounts)) S.social = cfg.social.accounts;
+        if (S.page >= S.pages.length) S.page = 0;
+        if (S.sel >= 0 && (!S.pages[S.page] || !S.pages[S.page].buttons || !S.pages[S.page].buttons[S.sel])) S.sel = -1;
+        applyAccent();
+        if (S.view === 'home') renderHome();
+        else if (S.view === 'buttons') renderEditor();
+        else if (S.view === 'look') renderLook();
+        else if (S.view === 'settings') renderSettings();
+      });
+    }
     renderNav(); chip(); render();
     setInterval(poll, 1000);
   }

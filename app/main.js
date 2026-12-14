@@ -36,7 +36,7 @@ if (!app.requestSingleInstanceLock()) {
 
 function boot() {
   app.setAppUserModelId('com.crankodeck.app');
-  let win = null; let miniWin = null; let miniSaveT = null; let tray = null; let quitting = false; let cleaned = false;
+  let win = null; let miniWin = null; let miniSaveT = null; let hubRev = 1; let tray = null; let quitting = false; let cleaned = false;
   const actionLog = []; const pushLog = (e) => { actionLog.unshift(e); if (actionLog.length > 60) actionLog.pop(); };
   const pins = { has: () => secrets.has('app', 'pin'), check: (p) => { const v = secrets.get('app', 'pin'); const [salt, hash] = v.split(':'); if (!salt || !hash) return false; const h = require('crypto').scryptSync(String(p), salt, 32).toString('hex'); return require('crypto').timingSafeEqual(Buffer.from(h), Buffer.from(hash)); }, set: (p) => { if (!p) return secrets.set('app', 'pin', ''); const salt = require('crypto').randomBytes(8).toString('hex'); return secrets.set('app', 'pin', salt + ':' + require('crypto').scryptSync(String(p), salt, 32).toString('hex')); } };
   let store; let deck; let adb; let actions; let orch; let weather; let social; let hw; let secrets; let quotes; let media; let spotify; let discord; let audio; let pcmute; let webcam; let espSvc;
@@ -75,8 +75,25 @@ function boot() {
     return net.fetch(url, Object.assign({}, opts, { signal: ctl.signal })).finally(() => clearTimeout(t));
   };
   const miniOpen = () => !!(miniWin && !miniWin.isDestroyed());
+  const winOpen = () => !!(win && !win.isDestroyed());
   const miniPush = (ch, payload) => { if (miniOpen()) { try { miniWin.webContents.send(ch, payload); } catch (_) { /* */ } } };
-  const pushConfig = () => { if (deck) deck.broadcast('config', {}); miniPush('mini:config', publicConfig()); };
+  const winPush = (ch, payload) => { if (winOpen()) { try { win.webContents.send(ch, payload); } catch (_) { /* */ } } };
+  function miniConfigPayload() {
+    const c = store.get(); const s = c.settings;
+    return {
+      rev: hubRev,
+      settings: s,
+      pages: c.pages,
+      social: c.social.accounts.map((a) => ({ id: a.id, platform: a.platform, label: a.label, color: a.color, icon: a.icon, goal: a.goal })),
+      mini: { onTop: s.miniOnTop !== false, density: s.miniDensity || 'compact' }
+    };
+  }
+  const pushConfig = (originWc) => {
+    hubRev++;
+    if (deck) deck.broadcast('config', { rev: hubRev });
+    if (!originWc || !miniOpen() || miniWin.webContents !== originWc) miniPush('mini:config', miniConfigPayload());
+    if (!originWc || !winOpen() || win.webContents !== originWc) winPush('hub:config', Object.assign({ rev: hubRev }, store.get()));
+  };
 
   function applyAutoStart(on) {
     if (!app.isPackaged) return false;
@@ -287,7 +304,14 @@ function boot() {
       settings: store.get().settings, send: orch.lastResult, hwActive: !!hw.latest, power: orch.powerState(), speaker: speakerState(), webcam: webcam ? webcam.snapshot() : null
     }));
     ipcMain.handle('config:get', () => store.get());
-    ipcMain.handle('config:save', (e, pages) => { const had = store.get().pages.some((p) => p.type === 'speaker'); store.setPages(pages); if (!had && store.get().pages.some((p) => p.type === 'speaker') && !store.get().settings.speakerOn) store.setSettings({ speakerOn: true }); rebuildTray(); syncServices(); pushConfig(); return { ok: true }; });
+    ipcMain.handle('config:save', (e, pages) => {
+      const had = store.get().pages.some((p) => p.type === 'speaker');
+      store.setPages(pages);
+      if (!had && store.get().pages.some((p) => p.type === 'speaker') && !store.get().settings.speakerOn) store.setSettings({ speakerOn: true });
+      store.saveNow();
+      rebuildTray(); syncServices(); pushConfig(e && e.sender);
+      return { ok: true, rev: hubRev, pages: store.get().pages };
+    });
     ipcMain.handle('settings:set', async (e, patch) => {
       patch = patch && typeof patch === 'object' ? patch : {};
       const prev = Object.assign({}, store.get().settings);
@@ -491,10 +515,7 @@ function boot() {
       miniPush('mini:state', { onTop: store.get().settings.miniOnTop !== false, density: next });
       return { ok: true, density: next };
     });
-    ipcMain.handle('mini:config', () => {
-      const s = store.get().settings;
-      return Object.assign({}, publicConfig(), { mini: { onTop: s.miniOnTop !== false, density: s.miniDensity || 'compact' } });
-    });
+    ipcMain.handle('mini:config', () => miniConfigPayload());
     ipcMain.handle('mini:press', (e, payload) => {
       const p = payload && typeof payload === 'object' ? payload : {};
       const index = Number(p.index);

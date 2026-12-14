@@ -13,7 +13,7 @@ const CHANNELS = new Set([
   'esp:get', 'esp:save', 'esp:state', 'esp:ports', 'esp:disks', 'esp:vals', 'esp:image', 'esp:press', 'esp:pcMac', 'esp:cmd', 'esp:gesture', 'esp:apply', 'esp:resync', 'esp:reboot', 'esp:calibrate',
   'esp:wifi', 'esp:flash', 'esp:esptool', 'esp:import-phone', 'esp:export', 'esp:import'
 ]);
-const LISTEN_CHANNELS = new Set(['mini:config', 'mini:data', 'mini:state']);
+const LISTEN_CHANNELS = new Set(['mini:config', 'mini:data', 'mini:state', 'hub:config']);
 
 contextBridge.exposeInMainWorld('api', {
   invoke: (channel, payload) => {

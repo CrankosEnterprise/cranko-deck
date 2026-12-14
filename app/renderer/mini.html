@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-src https://www.youtube-nocookie.com">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com; connect-src 'self'; font-src 'self'; frame-src https://www.youtube-nocookie.com">
   <title>Cranko Deck Mini</title>
-  <link rel="stylesheet" href="../../shared/deck.css">
-  <link rel="stylesheet" href="../../shared/pages.css">
+  <link rel="stylesheet" href="../../shared/tile.css">
+  <link rel="stylesheet" href="../../shared/pages/pages.css">
   <link rel="stylesheet" href="mini.css">
 </head>
 <body data-bg="dark" data-density="compact">
@@ -20,11 +20,14 @@
     </div>
     <nav id="m-pages" class="mini-pages" aria-label="Páginas"></nav>
     <div class="mini-ctls">
+      <button id="m-edit" class="m-ibtn" title="Editar botões (criar, editar, reordenar e excluir)">
+        <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      </button>
       <button id="m-density" class="m-ibtn" title="Alternar disposição (Compacto / Espaçado)">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
       </button>
       <button id="m-pin" class="m-ibtn on" title="Sempre no topo: ativado">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+        <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
       </button>
       <button id="m-close" class="m-ibtn close" title="Fechar janela flutuante">
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -32,10 +35,18 @@
     </div>
   </header>
 
+  <div id="m-edit-banner" class="mini-edit-banner hidden">
+    <span>Modo edição · clique para editar ou arraste para reordenar</span>
+    <button id="m-edit-done" class="m-pill-btn">Concluir</button>
+  </div>
+
   <main class="mini-body">
     <div id="m-grid" class="mini-grid"></div>
     <div id="m-view" class="mini-view hidden"></div>
-    <div id="m-empty" class="mini-empty hidden">Nenhum botão nesta página.<br>Adicione botões no Cranko Deck principal.</div>
+    <div id="m-empty" class="mini-empty hidden">
+      <div>Nenhum botão nesta página.</div>
+      <button id="m-empty-add" class="m-btn primary" style="margin-top:10px;width:auto;padding:7px 14px">+ Criar botão</button>
+    </div>
   </main>
 
   <div id="m-confirm" class="m-ov hidden">
@@ -62,10 +73,51 @@
     </div>
   </div>
 
+  <div id="m-editor" class="m-ov hidden">
+    <div class="m-card m-ed-card">
+      <div id="m-ed-head" class="m-ct">Editar botão</div>
+      <label class="m-field">
+        <span>Nome</span>
+        <input id="m-ed-label" type="text" maxlength="40" placeholder="Nome do botão">
+      </label>
+      <div class="m-field">
+        <span>Cor</span>
+        <div id="m-ed-colors" class="m-swatches"></div>
+      </div>
+      <div class="m-field">
+        <span>Ícone (ou emoji)</span>
+        <input id="m-ed-emoji" type="text" maxlength="8" placeholder="Opcional: digite um emoji (ex: 🎵)">
+        <div id="m-ed-glyphs" class="m-glyphs"></div>
+      </div>
+      <label class="m-field">
+        <span>Tipo de ação</span>
+        <select id="m-ed-type">
+          <option value="url">Abrir site (URL)</option>
+          <option value="app">Abrir programa (.exe)</option>
+          <option value="hotkey">Atalho de teclado</option>
+          <option value="media">Controle de mídia</option>
+          <option value="text">Digitar texto</option>
+          <option value="command">Comando</option>
+          <option value="none">Sem ação</option>
+        </select>
+      </label>
+      <label id="m-ed-val-wrap" class="m-field">
+        <span id="m-ed-val-lbl">Endereço</span>
+        <input id="m-ed-val" type="text" placeholder="https://...">
+      </label>
+      <div class="m-cacts">
+        <button id="m-ed-del" class="m-btn danger">Excluir</button>
+        <button id="m-ed-cancel" class="m-btn">Cancelar</button>
+        <button id="m-ed-save" class="m-btn primary">Salvar</button>
+      </div>
+    </div>
+  </div>
+
   <div id="m-toast"></div>
 
   <script src="../../shared/glyphs.js"></script>
-  <script src="../../shared/tiles.js"></script>
+  <script src="../../shared/platforms.js"></script>
+  <script src="../../shared/wx.js"></script>
   <script src="../../shared/pages/common.js"></script>
   <script src="../../shared/pages/fx.js"></script>
   <script src="../../shared/pages/clock.js"></script>
