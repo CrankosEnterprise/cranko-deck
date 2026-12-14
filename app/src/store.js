@@ -237,14 +237,20 @@ function defaultPages(n) {
 }
 
 // ---- placa ESP32 (CYD 2.8") ----
-const ESP_PAGE_TYPES = ['buttons', 'apps', 'clock', 'weather', 'hardware', 'storage', 'media', 'discord', 'mixer', 'net'];
+const ESP_PAGE_TYPES = ['buttons', 'apps', 'clock', 'weather', 'hardware', 'storage', 'media', 'discord', 'mixer', 'net', 'dash'];
 const ESP_THEMES = ['dark', 'light', 'neon', 'retro', 'ocean', 'sunset'];
 const ESP_TILES = ['auto', 'solid', 'gradient', 'outline'];
 const ESP_SIZES = ['sm', 'md', 'lg'];
 const ESP_STATUS = ['time', 'page', 'cpu', 'ram', 'link', 'weather', 'date', 'none'];
 const ESP_STATES = ['', 'discord.mute', 'discord.deaf', 'media.playing', 'obs.recording', 'obs.streaming'];
-const ESP_HW = ['cpu', 'gpu', 'ram', 'vram', 'cpuTemp', 'gpuTemp', 'netDown', 'netUp'];
+const ESP_HW = ['cpu', 'gpu', 'ram', 'vram', 'cpuTemp', 'gpuTemp', 'netDown', 'netUp', 'cpuClk', 'gpuClk', 'gpuPower', 'gpuFan', 'ramGb', 'cores', 'uptime'];
+// alertas: medidas que podem disparar (valor bruto do monitor de hardware)
+const ESP_ALERT_METRICS = ['cpuTemp', 'gpuTemp', 'cpu', 'gpu', 'ram', 'vram', 'gpuPower'];
 const ESP_GESTURES = ['up', 'down', 'double'];
+// Painel: modelos de divisão da tela e o que cada espaço mostra
+const ESP_DASH_LAYOUTS = { quad: 4, left: 3, top: 3, cols3: 3, six: 6 };
+const ESP_DASH_WIDGETS = ['none', 'clock', 'weather', 'media', 'discord', 'cpu', 'gpu', 'ram', 'vram', 'cpuTemp', 'gpuTemp', 'netDown', 'netUp', 'cpuClk', 'gpuClk', 'gpuPower', 'gpuFan', 'ramGb', 'uptime'];
+const ESP_DASH_DEFAULT = ['clock', 'weather', 'cpu', 'media', 'ram', 'gpu'];
 
 function bool(v, d) { return typeof v === 'boolean' ? v : d; }
 function sanitizeEspButton(b) {
@@ -263,8 +269,14 @@ function espSlots(p, grid) {
 function sanitizeEspOpts(type, raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
   switch (type) {
-    case 'buttons': return { cols: int(r.cols, 0, 5, 0), rows: int(r.rows, 0, 4, 0) };
-    case 'apps': return { cols: int(r.cols, 1, 5, 4), rows: int(r.rows, 1, 4, 2) };
+    // back/autoBack: só valem quando a página é uma pasta (oculta)
+    case 'buttons': return { cols: int(r.cols, 0, 5, 0), rows: int(r.rows, 0, 4, 0), back: bool(r.back, true), autoBack: bool(r.autoBack, false) };
+    case 'apps': return { cols: int(r.cols, 1, 5, 4), rows: int(r.rows, 1, 4, 2), back: bool(r.back, true), autoBack: bool(r.autoBack, false) };
+    case 'dash': {
+      const src = Array.isArray(r.slots) ? r.slots : [];
+      const slots = ESP_DASH_DEFAULT.map((d, i) => (i < src.length ? oneOf(src[i], ESP_DASH_WIDGETS, d) : d));
+      return { layout: oneOf(r.layout, Object.keys(ESP_DASH_LAYOUTS), 'quad'), slots, links: bool(r.links, true) };
+    }
     case 'clock': return { template: oneOf(r.template, ['big', 'minimal', 'weather'], 'big'), h24: bool(r.h24, true), seconds: bool(r.seconds, false), date: bool(r.date, true), color: hex(r.color, '') };
     case 'weather': return { mode: oneOf(r.mode, ['hourly', 'daily'], 'hourly') };
     case 'hardware': { const m = Array.isArray(r.metrics) ? r.metrics.filter((x) => ESP_HW.includes(x)).slice(0, 6) : []; return { template: oneOf(r.template, ['bars', 'graphs', 'big'], 'bars'), metrics: m.length ? m : ['cpu', 'gpu', 'ram', 'cpuTemp'], mono: !!r.mono, gpu: gpuSel(r.gpu) }; }
@@ -306,7 +318,11 @@ function sanitizeEsp(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const o = (k) => (r[k] && typeof r[k] === 'object' ? r[k] : {});
   const g = o('grid'); const st = o('style'); const ss = o('status'); const bd = o('board'); const nt = bd.night && typeof bd.night === 'object' ? bd.night : {};
-  const sv = o('saver'); const ge = o('gestures'); const wf = o('wifi'); const off = o('offline');
+  const sv = o('saver'); const ge = o('gestures'); const wf = o('wifi'); const off = o('offline'); const al = o('alerts');
+  // agenda de brilho: horários em minutos do dia; sem agenda salva, o antigo modo noturno vira o primeiro horário
+  const sc = bd.sched && typeof bd.sched === 'object' ? bd.sched : (nt.on ? { on: true, items: [{ from: int(nt.from, 0, 23, 22) * 60, to: int(nt.to, 0, 23, 7) * 60, level: int(nt.level, 1, 100, 15), days: 127 }] } : {});
+  const sched = { on: bool(sc.on, false), items: (Array.isArray(sc.items) ? sc.items : []).slice(0, 6).map((x) => (x && typeof x === 'object' ? x : {}))
+    .map((x) => ({ from: int(x.from, 0, 1439, 1320), to: int(x.to, 0, 1439, 420), level: int(x.level, 1, 100, 15), days: int(x.days, 1, 127, 127) })) };
   const grid = { cols: int(g.cols, 1, 5, 4), rows: int(g.rows, 1, 4, 3) };
   const gestures = {}; for (const k of ESP_GESTURES) gestures[k] = sanitizeAction(ge[k]);
   return {
@@ -316,8 +332,10 @@ function sanitizeEsp(raw) {
     style: { accent: hex(st.accent, ''), bg: hex(st.bg, ''), bg2: hex(st.bg2, ''), text: hex(st.text, ''), tile: oneOf(st.tile, ESP_TILES, 'auto'), radius: int(st.radius, -1, 24, -1), iconSize: oneOf(st.iconSize, ESP_SIZES, 'md'), labelSize: oneOf(st.labelSize, ESP_SIZES, 'md'), labels: bool(st.labels, true), dots: bool(st.dots, true) },
     status: { on: bool(ss.on, true), left: oneOf(ss.left, ESP_STATUS, 'time'), center: oneOf(ss.center, ESP_STATUS, 'page'), right: oneOf(ss.right, ESP_STATUS, 'cpu') },
     transition: oneOf(r.transition, ['slide', 'fade', 'none'], 'slide'),
-    board: { brightness: int(bd.brightness, 5, 100, 80), ldr: bool(bd.ldr, false), led: bool(bd.led, true), click: bool(bd.click, true), volume: int(bd.volume, 0, 100, 40), rotate: bool(bd.rotate, false),
-      night: { on: bool(nt.on, false), from: int(nt.from, 0, 23, 22), to: int(nt.to, 0, 23, 7), level: int(nt.level, 1, 100, 15) } },
+    board: { brightness: int(bd.brightness, 5, 100, 80), ldr: bool(bd.ldr, false), led: bool(bd.led, true), click: bool(bd.click, true), volume: int(bd.volume, 0, 100, 40), rotate: bool(bd.rotate, false), sched },
+    alerts: { on: bool(al.on, true), items: (Array.isArray(al.items) ? al.items : []).slice(0, 8).filter((x) => x && typeof x === 'object').map((x) => ({
+      id: str(x.id, 20) || uid('a'), metric: oneOf(x.metric, ESP_ALERT_METRICS, 'cpuTemp'), op: oneOf(x.op, ['>', '<'], '>'), value: int(x.value, 0, 1000, 85), secs: int(x.secs, 0, 600, 10),
+      led: bool(x.led, true), color: hex(x.color, '#FF453A') || '#FF453A', beep: bool(x.beep, true), toast: bool(x.toast, true), page: str(x.page, 30) })) },
     saver: { on: bool(sv.on, true), after: int(sv.after, 1, 240, 5), mode: oneOf(sv.mode, ['clock', 'dim', 'off'], 'clock'),
       clock: oneOf(sv.clock, ['digital', 'seconds', 'analog', 'minimal'], 'digital'), h24: bool(sv.h24, true),
       color: oneOf(sv.color, ['accent', 'white', 'soft', 'custom'], 'accent'), custom: hex(sv.custom, '#22D3EE'),
@@ -410,6 +428,6 @@ class Store {
 }
 
 module.exports = {
-  Store, sanitizeConfig, sanitizeSettings, sanitizeEsp, sanitizeEspButton, ESP_PAGE_TYPES, ESP_HW, sanitizePages, sanitizeButton, sanitizeAction, sanitizeSocial, sanitizeOpts, defaultPages, DEFAULT_SETTINGS, uid,
+  Store, sanitizeConfig, sanitizeSettings, sanitizeEsp, sanitizeEspButton, ESP_PAGE_TYPES, ESP_HW, ESP_DASH_LAYOUTS, ESP_DASH_WIDGETS, ESP_ALERT_METRICS, sanitizePages, sanitizeButton, sanitizeAction, sanitizeSocial, sanitizeOpts, defaultPages, DEFAULT_SETTINGS, uid,
   PAGE_TYPES, ICON_STYLES, SHAPES, CLOCK_TEMPLATES, HW_TEMPLATES, HW_METRICS, SOCIAL_TEMPLATES, WIDGET_TYPES, WIDGET_SIZES
 };

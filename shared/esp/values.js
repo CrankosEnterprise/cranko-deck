@@ -68,7 +68,16 @@
   const WX_TEXT = { 0: 'Céu limpo', 1: 'Quase limpo', 2: 'Parcialmente nublado', 3: 'Nublado', 45: 'Neblina', 48: 'Neblina', 51: 'Garoa fraca', 53: 'Garoa', 55: 'Garoa forte', 61: 'Chuva fraca', 63: 'Chuva', 65: 'Chuva forte', 71: 'Neve fraca', 73: 'Neve', 75: 'Neve forte', 80: 'Pancadas de chuva', 81: 'Pancadas fortes', 82: 'Pancadas violentas', 95: 'Trovoada', 96: 'Trovoada c/ granizo', 99: 'Trovoada c/ granizo' };
 
   const HIST = 40;
-  function ValueBook() { this.h = {}; this.netMax = { netDown: 1048576, netUp: 262144 }; this.last = {}; }
+  function ValueBook() { this.h = {}; this.netMax = { netDown: 1048576, netUp: 262144 }; this.max = {}; this.last = {}; }
+  // maior valor já visto (escala das barras de clock, consumo e ventoinha sem limite conhecido)
+  ValueBook.prototype.peak = function (k, v, floor) { const m = Math.max(this.max[k] || 0, Number(v) || 0, floor || 1); this.max[k] = m; return m; };
+  // "3 h 12 min" / "2 d 5 h"; n e u para os modelos de número grande
+  function upTime(sec) {
+    const m = Math.floor((Number(sec) || 0) / 60); const h = Math.floor(m / 60); const d = Math.floor(h / 24);
+    if (d) return { t: d + ' d ' + (h % 24) + ' h', n: String(d), u: d === 1 ? 'dia' : 'dias' };
+    return { t: h ? h + ' h ' + (m % 60) + ' min' : (m % 60) + ' min', n: h + ':' + p2(m % 60), u: 'horas' };
+  }
+  const CORE_BARS = 8;
   ValueBook.prototype.push = function (k, v) { const a = this.h[k] || (this.h[k] = []); a.push(v); if (a.length > HIST) a.shift(); return a.slice(); };
 
   // lê uma amostra do monitor de hardware (só quando chega uma nova)
@@ -91,7 +100,37 @@
       if (g && g.memTotal) { const v = g.memUsed / g.memTotal * 100; put('vram' + sf, R(v) + '%', pm(v, 100), String(R(v)), '%'); } else pct('vram' + sf, null);
       out['hw.gpu' + sf + '.name'] = g ? (g.short || g.name || '') : '';
       clk('hw.gpu' + sf, g && g.clock, false);
+      // clock, consumo e ventoinha da placa de vídeo como medidas próprias
+      const gc = g && Number(g.clock) > 0 ? Number(g.clock) : null;
+      if (gc == null) put('gpuClk' + sf, '—', 0, '—', 'MHz'); else put('gpuClk' + sf, R(gc) + ' MHz', pm(gc, this.peak('gpuClk' + sf, gc, 500)), String(R(gc)), 'MHz');
+      const gw = g && Number(g.power) > 0 ? Number(g.power) : null;
+      if (gw == null) put('gpuPower' + sf, '—', 0, '—', 'W'); else put('gpuPower' + sf, R(gw) + ' W', pm(gw, Number(g.powerLimit) > 0 ? Number(g.powerLimit) : this.peak('gpuPower' + sf, gw, 60)), String(R(gw)), 'W');
+      if (g && g.fan != null && Number(g.fan) >= 0) put('gpuFan' + sf, R(g.fan) + '%', pm(g.fan, 100), String(R(g.fan)), '%');
+      else if (g && Number(g.fanRpm) > 0) put('gpuFan' + sf, R(g.fanRpm) + ' RPM', pm(g.fanRpm, this.peak('gpuFan' + sf, g.fanRpm, 2000)), String(R(g.fanRpm)), 'RPM');
+      else put('gpuFan' + sf, '—', 0, '—', '%');
     });
+    // clock da CPU em GHz (a barra usa o maior clock visto: o turbo passa do clock base)
+    const cc = s.cpu && Number(s.cpu.clock) > 0 ? Number(s.cpu.clock) : null;
+    if (cc == null) put('cpuClk', '—', 0, '—', 'GHz'); else put('cpuClk', dec(cc / 1000, 2) + ' GHz', pm(cc, this.peak('cpuClk', cc, Number(s.cpu.maxClock) || 1000)), dec(cc / 1000, 2), 'GHz');
+    // RAM em GB (usado de total)
+    if (s.ram && s.ram.total) {
+      const G = 1073741824; const u = s.ram.used / G; const tot = s.ram.total / G;
+      put('ramGb', dec(u, 1) + ' de ' + R(tot) + ' GB', pm(u, tot), dec(u, 1), 'de ' + R(tot) + ' GB');
+    } else put('ramGb', '—', 0, '—', 'GB');
+    // há quanto tempo o PC está ligado
+    if (s.uptime != null) { const u = upTime(s.uptime); out['hw.uptime.t'] = u.t; out['hw.uptime.n'] = u.n; out['hw.uptime.u'] = u.u; out['hw.uptime.p'] = 0; } else Object.assign(out, { 'hw.uptime.t': '—', 'hw.uptime.n': '—', 'hw.uptime.u': '', 'hw.uptime.p': 0 });
+    // uso de cada núcleo em 8 barras (com mais de 8, cada barra é a média de um grupo)
+    const cores = (s.cpu && Array.isArray(s.cpu.cores) ? s.cpu.cores : []).map(Number);
+    const nb = Math.min(CORE_BARS, cores.length);
+    for (let i = 0; i < CORE_BARS; i++) {
+      const p = 'hw.core.' + i;
+      if (i >= nb) { out[p + '.on'] = 0; out[p + '.p'] = 0; continue; }
+      const a = Math.floor(i * cores.length / nb); const b = Math.max(a + 1, Math.floor((i + 1) * cores.length / nb));
+      let sum = 0; for (let k = a; k < b; k++) sum += cores[k] || 0;
+      out[p + '.on'] = 1; out[p + '.p'] = pm(sum / (b - a), 100);
+    }
+    out['hw.cores.t'] = s.cpu && s.cpu.load != null ? R(s.cpu.load) + '%' : '—';   // no modelo Gráficos: uso geral ao lado das barrinhas
+    out['hw.cores.n'] = String(cores.length || '—'); out['hw.cores.u'] = 'núcleos'; out['hw.cores.p'] = s.cpu ? pm(s.cpu.load, 100) : 0;
     // armazenamento: atividade de cada unidade (dk.C.*), como no Gerenciador de Tarefas:
     // tempo ativo em % (lendo ou gravando) e velocidade de leitura e de escrita. A página escolhe quais letras mostrar.
     (s.disks || []).forEach((d) => {
@@ -199,5 +238,5 @@
     return out;
   };
 
-  return { coverId, timeVals, timeValsOf, offSince, ValueBook, wxKind, mmss, rate, speedN, size, driveKind, pm, WX_TEXT, DAYS, DAYS_LONG, MONTHS, MON3 };
+  return { upTime, coverId, timeVals, timeValsOf, offSince, ValueBook, wxKind, mmss, rate, speedN, size, driveKind, pm, WX_TEXT, DAYS, DAYS_LONG, MONTHS, MON3 };
 });

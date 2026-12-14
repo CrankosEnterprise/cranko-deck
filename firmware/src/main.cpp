@@ -70,8 +70,8 @@ static void clickNow() {
 }
 static void brightnessTick(uint32_t now) {
   if (now - lastLvl < 250) return; lastLvl = now;
-  struct tm t; const int hour = localTime(t) ? t.tm_hour : 12;
-  int lv = dev.level(hour);
+  struct tm t; if (localTime(t)) dev.setClock(t.tm_hour * 60 + t.tm_min, t.tm_wday);
+  int lv = dev.level();
   if (dev.cfg.ldr && lv > 0) {
     const int raw = analogRead(pin::LDR);                            // 0 = muita luz ... ~1500+ = escuro (ajuste quando a placa chegar)
     ldrAvg = ldrAvg < 0 ? raw : ldrAvg * 0.9f + raw * 0.1f;
@@ -80,6 +80,26 @@ static void brightnessTick(uint32_t now) {
   }
   const int b = lv <= 0 ? 0 : max(4, lv * 255 / 100);
   if (b != curBright) { curBright = b; lcd.setBrightness(b); }
+}
+
+// ---------- alertas do PC: "alert.led" (cor 0xRRGGBB, pisca) e "alert.beep" (muda a cada alerta novo = 3 bipes) ----------
+static int32_t lastBeep = -1; static uint8_t beepLeft = 0; static uint32_t beepAt = 0;
+static void alertTick(uint32_t now, bool pc) {
+  const Val* bv = dev.vals.get("alert.beep"); const int32_t bc = bv ? toInt(bv) : 0;
+  if (bv) {
+    if (lastBeep < 0) lastBeep = bc;                           // o primeiro valor só marca (não apita ao conectar)
+    else if (bc != lastBeep) { lastBeep = bc; if (bc > 0) { beepLeft = 3; beepAt = now; dev.wake(now); } }
+  }
+  if (beepLeft && (int32_t)(now - beepAt) >= 0) {
+    const int duty = map(max(25, constrain(dev.cfg.volume, 0, 100)), 0, 100, 0, 128);
+    ledcWriteTone(2, 1800); ledcWrite(2, duty); clickOff = now + 120; beepAt = now + 260; beepLeft--;
+  }
+  const Val* lv = dev.vals.get("alert.led"); const int32_t c = pc && lv ? toInt(lv) : 0;
+  if (c > 0) {
+    const bool on = (now / 400) % 2 == 0; uint8_t r = ((c >> 16) & 255) >= 128, g = ((c >> 8) & 255) >= 128, b = (c & 255) >= 128;
+    if (!r && !g && !b) r = 1;
+    led(on && r, on && g, on && b);
+  } else led(!pc, pc && link_.active == Via::Usb, pc && link_.active == Via::Wifi);   // vermelho sem PC, verde no cabo, azul no Wi-Fi
 }
 
 // ---------- ligar o PC pela rede (Wake-on-LAN): 6 x FF + 16 x o MAC, em broadcast UDP ----------
@@ -307,7 +327,7 @@ void loop() {
   const bool pc = link_.connected(now);
   dev.setOffline(!pc, WiFi.status() == WL_CONNECTED ? "Sem conex\xC3\xA3o com o PC" : "Sem PC e sem Wi\xE2\x80\x91" "Fi");
   if (!pc) dev.setLink("");
-  led(!pc, pc && link_.active == Via::Usb, pc && link_.active == Via::Wifi);   // vermelho sem PC, verde no cabo, azul no Wi-Fi
+  alertTick(now, pc);
   if (!pc && !timeOk && time(nullptr) > 1600000000) timeOk = true;   // hora veio do NTP
   offlineWeather(now);
 

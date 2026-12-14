@@ -58,10 +58,19 @@
     if (this.offline && this.L) return this.L.offline.items;
     return this.L && this.L.pages[this.page] ? this.L.pages[this.page].items : [];
   };
+  // agenda de brilho (igual a schedHit() de firmware/src/core/device.cpp): m = minuto do dia, wd = dia da semana (0 = domingo)
+  function schedHit(s, m, wd) {
+    const day = (w) => ((s.days == null ? 127 : s.days) >> w) & 1;
+    if (s.from === s.to) return !!day(wd);
+    if (s.from < s.to) return m >= s.from && m < s.to && !!day(wd);
+    if (m >= s.from) return !!day(wd);
+    return m < s.to && !!day((wd + 6) % 7);
+  }
+  Device.schedHit = schedHit;
   Device.prototype.nightAlpha = function () {
     const b = this.esp.board || {}; let level = b.brightness == null ? 100 : b.brightness;
-    const n = b.night || {};
-    if (n.on) { const h = new Date().getHours(); const inR = n.from <= n.to ? (h >= n.from && h < n.to) : (h >= n.from || h < n.to); if (inR) level = Math.min(level, n.level == null ? 20 : n.level); }
+    const sc = b.sched || {}; const d = new Date(); const m = d.getHours() * 60 + d.getMinutes();
+    if (sc.on) { const hit = (sc.items || []).find((s) => schedHit(s, m, d.getDay())); if (hit) level = hit.level; }
     const sv = this.esp.saver || {};
     if (this.saver) level = sv.mode === 'off' ? 0 : Math.min(level, sv.level == null ? 100 : sv.level);
     return Math.max(0, Math.min(255, Math.round((100 - level) * 2.3)));
