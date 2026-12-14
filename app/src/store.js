@@ -40,7 +40,8 @@ const DEFAULT_SETTINGS = {
   webcamRotate: 0, webcamFlipH: false, webcamFlipV: false, webcamZoom: 100, webcamCropW: 100, webcamCropH: 100, webcamPanX: 0, webcamPanY: 0,
   pcShutdownMode: 'max_battery', autoManagePhone: true, powerSavedByApp: false, prevLowPower: '', prevLowPowerSticky: '', prevStayOn: '',
   obsHost: '127.0.0.1', obsPort: 4455, nightOn: false, nightFrom: 22, nightTo: 7, nightDim: 35,
-  autoRotate: false, rotateSec: 15, rotateFx: 'fade', rotatePauseSec: 20, rotateIdleSec: 60
+  autoRotate: false, rotateSec: 15, rotateFx: 'fade', rotatePauseSec: 20, rotateIdleSec: 60,
+  miniX: null, miniY: null, miniW: 420, miniH: 320, miniOnTop: true, miniDensity: 'compact'
 };
 
 function uid(prefix) { return prefix + crypto.randomBytes(5).toString('hex'); }
@@ -100,7 +101,11 @@ function sanitizeSettings(raw) {
     obsHost: str(r.obsHost, 80) || d.obsHost, obsPort: int(r.obsPort, 1, 65535, d.obsPort), nightOn: bool('nightOn'),
     nightFrom: int(r.nightFrom, 0, 23, d.nightFrom), nightTo: int(r.nightTo, 0, 23, d.nightTo), nightDim: int(r.nightDim, 10, 90, d.nightDim),
     autoRotate: bool('autoRotate'), rotateSec: int(r.rotateSec, 3, 3600, d.rotateSec), rotateFx: oneOf(r.rotateFx, ROTATE_FX, d.rotateFx),
-    rotatePauseSec: int(r.rotatePauseSec, 3, 600, d.rotatePauseSec), rotateIdleSec: int(r.rotateIdleSec, 0, 3600, d.rotateIdleSec)
+    rotatePauseSec: int(r.rotatePauseSec, 3, 600, d.rotatePauseSec), rotateIdleSec: int(r.rotateIdleSec, 0, 3600, d.rotateIdleSec),
+    miniX: num(r.miniX, -10000, 10000, null), miniY: num(r.miniY, -10000, 10000, null),
+    miniW: int(r.miniW, 220, 2400, d.miniW), miniH: int(r.miniH, 180, 1600, d.miniH),
+    miniOnTop: r.miniOnTop === undefined ? d.miniOnTop : bool('miniOnTop'),
+    miniDensity: oneOf(r.miniDensity, ['compact', 'spacious'], d.miniDensity)
   };
 }
 

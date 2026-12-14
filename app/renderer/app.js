@@ -124,6 +124,7 @@
     if (pw.closing) { tone = 'warn'; pill = 'Desligando…'; title = 'Desligando o painel em ' + pw.left + ' s'; msg = 'O celular mostra a contagem. Depois o navegador fecha e a tela apaga.'; acts.unshift(h('button', { class: 'btn danger', text: 'Cancelar desligamento', onclick: () => inv('deck:toggle') })); }
     else if (pw.off) { tone = 'warn'; pill = 'Painel desligado'; title = 'Painel desligado'; msg = 'Nada abre sozinho no celular enquanto estiver desligado. Clique em Ligar para acordar o celular e abrir o painel.'; acts.unshift(h('button', { class: 'btn primary', text: '⏻ Ligar painel', onclick: async () => { const r = await inv('deck:toggle'); if (r && r.ok === false && r.error) toast(r.error, true); } })); }
     else acts.push(h('button', { class: 'btn', text: '⏻ Desligar painel', title: 'Contagem na tela, fecha o navegador do celular e apaga a tela', onclick: () => inv('deck:toggle') }));
+    acts.push(h('button', { class: 'btn', text: 'Abrir janela flutuante', onclick: () => inv('mini:open') }));
     acts.push(h('button', { class: 'btn', text: 'Conectar por Wi‑Fi (QR)', onclick: () => window.XDUI && XDUI.showQr && XDUI.showQr() }));
     if (st.send && st.send.ok === false) msg += '  ⚠ ' + st.send.error;
 
@@ -145,6 +146,19 @@
     ];
     v.append(h('div', { class: 'group-title', text: 'Conexão' }),
       h('div', { class: 'group' }, rows.map((r) => h('div', { class: 'row' }, tick(r[2]), h('div', { class: 'grow t', text: r[0] }), h('div', { class: 'val', text: r[1] })))));
+
+    v.append(h('div', { class: 'group-title', text: 'Cranko Deck Mini (janela flutuante)' }),
+      h('div', { class: 'group' },
+        h('div', { class: 'row' },
+          h('div', { class: 'grow' },
+            h('div', { class: 't', text: 'Usar o Hub diretamente no Windows' }),
+            h('div', { class: 'd', text: 'Abre uma janela independente, compacta e redimensionável com todos os seus botões e páginas.' })
+          ),
+          h('button', { class: 'btn sm primary', text: 'Abrir janela flutuante', onclick: () => inv('mini:open') })
+        ),
+        rowSwitch('Manter sempre no topo', 'Mantém o Cranko Deck Mini visível sobre os demais programas do Windows', S.settings.miniOnTop !== false, async (x) => { await inv('mini:toggle-ontop', x); S.settings.miniOnTop = x; }),
+        rowSeg('Disposição dos botões', 'Compacta cabe mais botões em janelas pequenas; Espaçada deixa ícones maiores.', S.settings.miniDensity || 'compact', [['compact', 'Compacta'], ['spacious', 'Espaçada']], async (d) => { await inv('mini:set-density', d); S.settings.miniDensity = d; renderHome(); })
+      ));
 
     // caixa de som: interruptor bem à vista e o que está acontecendo com o som
     const sp = st.speaker || { on: false };

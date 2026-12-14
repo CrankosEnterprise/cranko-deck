@@ -3,7 +3,7 @@
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeImage, clipboard, net, safeStorage, powerMonitor, session, desktopCapturer } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeImage, clipboard, net, safeStorage, powerMonitor, session, desktopCapturer, screen } = require('electron');
 const pkg = require('../package.json');
 const ROOT = path.join(__dirname, '..');   // raiz do projeto (assets/, vendor/, firmware-dist/)
 const { Store } = require('./src/store');
@@ -36,7 +36,7 @@ if (!app.requestSingleInstanceLock()) {
 
 function boot() {
   app.setAppUserModelId('com.crankodeck.app');
-  let win = null; let tray = null; let quitting = false; let cleaned = false;
+  let win = null; let miniWin = null; let miniSaveT = null; let tray = null; let quitting = false; let cleaned = false;
   const actionLog = []; const pushLog = (e) => { actionLog.unshift(e); if (actionLog.length > 60) actionLog.pop(); };
   const pins = { has: () => secrets.has('app', 'pin'), check: (p) => { const v = secrets.get('app', 'pin'); const [salt, hash] = v.split(':'); if (!salt || !hash) return false; const h = require('crypto').scryptSync(String(p), salt, 32).toString('hex'); return require('crypto').timingSafeEqual(Buffer.from(h), Buffer.from(hash)); }, set: (p) => { if (!p) return secrets.set('app', 'pin', ''); const salt = require('crypto').randomBytes(8).toString('hex'); return secrets.set('app', 'pin', salt + ':' + require('crypto').scryptSync(String(p), salt, 32).toString('hex')); } };
   let store; let deck; let adb; let actions; let orch; let weather; let social; let hw; let secrets; let quotes; let media; let spotify; let discord; let audio; let pcmute; let webcam; let espSvc;
@@ -74,7 +74,9 @@ function boot() {
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
     return net.fetch(url, Object.assign({}, opts, { signal: ctl.signal })).finally(() => clearTimeout(t));
   };
-  const pushConfig = () => { if (deck) deck.broadcast('config', {}); };
+  const miniOpen = () => !!(miniWin && !miniWin.isDestroyed());
+  const miniPush = (ch, payload) => { if (miniOpen()) { try { miniWin.webContents.send(ch, payload); } catch (_) { /* */ } } };
+  const pushConfig = () => { if (deck) deck.broadcast('config', {}); miniPush('mini:config', publicConfig()); };
 
   function applyAutoStart(on) {
     if (!app.isPackaged) return false;
@@ -105,6 +107,74 @@ function boot() {
       if (orch) orch.onWindowsShutdown().catch(() => { /* */ });
     });
     win.on('closed', () => { win = null; });
+  }
+
+  function applyMiniOnTop(on) {
+    store.setSettings({ miniOnTop: !!on });
+    if (miniOpen()) {
+      if (on) miniWin.setAlwaysOnTop(true, 'screen-saver');
+      else miniWin.setAlwaysOnTop(false);
+      miniPush('mini:state', { onTop: !!on, density: store.get().settings.miniDensity || 'compact' });
+    }
+  }
+
+  function validMiniPos(x, y, w, h) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    try {
+      const ok = screen.getAllDisplays().some((d) => {
+        const wa = d.workArea;
+        return x + w > wa.x + 60 && x < wa.x + wa.width - 60 && y + h > wa.y + 40 && y < wa.y + wa.height - 40;
+      });
+      return ok ? { x: Math.round(x), y: Math.round(y) } : null;
+    } catch (_) { return null; }
+  }
+
+  function openMiniWindow() {
+    if (miniOpen()) {
+      if (miniWin.isMinimized()) miniWin.restore();
+      miniWin.show();
+      miniWin.focus();
+      return { ok: true, existing: true };
+    }
+    const s = store.get().settings;
+    const width = Math.max(220, Math.min(2400, s.miniW || 420));
+    const height = Math.max(180, Math.min(1600, s.miniH || 320));
+    const pos = validMiniPos(s.miniX, s.miniY, width, height);
+    const onTop = s.miniOnTop !== false;
+    const opts = {
+      width, height, minWidth: 220, minHeight: 180,
+      show: false, frame: false, resizable: true, maximizable: false,
+      backgroundColor: '#111114', title: 'Cranko Deck Mini', icon: asset('icon.ico'),
+      alwaysOnTop: onTop,
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
+    };
+    if (pos) { opts.x = pos.x; opts.y = pos.y; }
+    miniWin = new BrowserWindow(opts);
+    if (onTop) miniWin.setAlwaysOnTop(true, 'screen-saver');
+    miniWin.removeMenu();
+    miniWin.loadFile(path.join(__dirname, 'renderer', 'mini.html'));
+    miniWin.once('ready-to-show', () => { if (miniOpen()) miniWin.show(); });
+    miniWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    miniWin.webContents.on('will-navigate', (e) => e.preventDefault());
+
+    const saveBounds = (immediate) => {
+      if (!miniOpen() || miniWin.isMinimized()) return;
+      const b = miniWin.getBounds();
+      const write = () => {
+        store.setSettings({ miniX: b.x, miniY: b.y, miniW: b.width, miniH: b.height });
+        if (immediate) store.saveNow();
+      };
+      clearTimeout(miniSaveT);
+      if (immediate) write();
+      else miniSaveT = setTimeout(write, 400);
+    };
+    miniWin.on('move', () => saveBounds(false));
+    miniWin.on('resize', () => saveBounds(false));
+    miniWin.on('close', () => saveBounds(true));
+    miniWin.on('closed', () => { clearTimeout(miniSaveT); miniWin = null; syncServices(); rebuildTray(); });
+    syncServices();
+    rebuildTray();
+    return { ok: true, existing: false };
   }
 
   // liga/desliga o painel (celular): botão do painel, bandeja e botão de ação do celular
@@ -154,6 +224,7 @@ function boot() {
       const s = store.get().settings; const pw = orch.powerState();
       tray.setContextMenu(Menu.buildFromTemplate([
         { label: 'Abrir Cranko Deck', click: showWindow },
+        { label: 'Abrir janela flutuante', click: openMiniWindow },
         { label: 'Reenviar painel ao celular', click: () => orch.sendToPhone(), enabled: !pw.off },
         { label: pw.closing ? 'Cancelar desligamento do painel' : pw.off ? 'Ligar painel no celular' : 'Desligar painel do celular', click: () => togglePower() },
         { label: 'Desligar Deck e economizar bateria', click: () => manualBatterySave() },
@@ -192,6 +263,16 @@ function boot() {
     let icon = await extractIconPng(iconSrc, path.join(userData(), 'tools'), 256);
     if (!icon) { try { const img = await app.getFileIcon(iconSrc, { size: 'large' }); icon = img.toDataURL(); } catch (_) { icon = ''; } }
     return { path: p, target, name, icon };
+  }
+
+  async function runCmd(name, arg) {
+    if (name === 'media:playpause' || name === 'media:next' || name === 'media:prev') return media.command(name.slice(6));
+    if (name === 'speaker:volume') { const v = Math.round(Number(arg)); if (!(v >= 0 && v <= 100)) return { ok: false, error: 'Volume inválido' }; if (store.get().settings.speakerVolume !== v) store.setSettings({ speakerVolume: v }); return { ok: true }; }
+    if (name === 'discord:mute') return discord.toggle('mute');
+    if (name === 'discord:deafen') return discord.toggle('deaf');
+    if (name === 'webcam:stop') { setWebcam(false); return { ok: true }; }
+    if (name === 'webcam:switch') { const cur = store.get().settings.webcamFacing || 'environment'; store.setSettings({ webcamFacing: cur === 'environment' ? 'user' : 'environment', webcamDeviceId: '' }); pushConfig(); return { ok: true }; }
+    return { ok: false, error: 'Comando desconhecido' };
   }
 
   function wireIpc() {
@@ -395,24 +476,54 @@ function boot() {
       rebuildTray();
       return { ok };
     });
+
+    // ---- janela flutuante (Cranko Deck Mini) ----
+    ipcMain.handle('mini:open', () => openMiniWindow());
+    ipcMain.handle('mini:close', () => { if (miniOpen()) miniWin.close(); return { ok: true }; });
+    ipcMain.handle('mini:toggle-ontop', (e, want) => {
+      const next = typeof want === 'boolean' ? want : !(store.get().settings.miniOnTop !== false);
+      applyMiniOnTop(next);
+      return { ok: true, onTop: next };
+    });
+    ipcMain.handle('mini:set-density', (e, d) => {
+      const next = d === 'spacious' ? 'spacious' : 'compact';
+      store.setSettings({ miniDensity: next });
+      miniPush('mini:state', { onTop: store.get().settings.miniOnTop !== false, density: next });
+      return { ok: true, density: next };
+    });
+    ipcMain.handle('mini:config', () => {
+      const s = store.get().settings;
+      return Object.assign({}, publicConfig(), { mini: { onTop: s.miniOnTop !== false, density: s.miniDensity || 'compact' } });
+    });
+    ipcMain.handle('mini:press', (e, payload) => {
+      const p = payload && typeof payload === 'object' ? payload : {};
+      const index = Number(p.index);
+      if (!Number.isInteger(index) || index < 0 || index > 200) return { ok: false, error: 'índice' };
+      return runPress(store.get().pages, String(p.page || ''), index, { from: 'Mini', long: !!p.long, pin: String(p.pin || '').slice(0, 12) });
+    });
+    ipcMain.handle('mini:cmd', (e, payload) => {
+      const p = payload && typeof payload === 'object' ? payload : {};
+      return runCmd(String(p.name || '').slice(0, 40), p.arg);
+    });
   }
 
   // ---- serviços que só rodam quando precisam (há página no celular e celular conectado) ----
   const hasPage = (t) => store.get().pages.some((p) => p.type === t);
   function syncServices() {
     if (!media) return;
-    const off = store.get().settings.deckOff; const n = deck.clientCount;
+    const off = store.get().settings.deckOff; const hasMini = miniOpen();
+    const n = (off ? 0 : deck.clientCount) + (hasMini ? 1 : 0);
     const followYt = store.get().pages.some((p) => p.type === 'video' && p.opts && p.opts.follow !== false);
     media.wantVideoId = followYt;
     const espNeed = espSvc ? espSvc.sync() : {};
-    media.update((!off && media.active(n, hasPage('nowplaying') || followYt)) || !!espNeed.media);
+    media.update((media.active(n, hasPage('nowplaying') || followYt)) || !!espNeed.media);
     audio.update();
     const spk = !off && !!store.get().settings.speakerOn && deck.pcmCount > 0;      // só vale quando o celular já está recebendo o som
     audio.setPcm(spk);
     pcmute.apply(spk && store.get().settings.speakerMutePc !== false);              // o som sai só no celular: o PC fica mudo enquanto isso
     if (spk && process.platform === 'win32') pcmute.checkDevice().then((ch) => { if (ch) { audio.restart(); pcmute.apply(false).then(() => pcmute.apply(store.get().settings.speakerMutePc !== false)); } }).catch(() => { /* */ });   // trocou de fone/HDMI/Bluetooth: a captura segue a nova saída
     else pcmute.forgetDevice();
-    const wantDiscord = !off && n > 0 && (hasPage('discord') || discordPressUsed());
+    const wantDiscord = n > 0 && (hasPage('discord') || discordPressUsed());
     discord.setActive(wantDiscord || !!espNeed.discord || Date.now() < discordTouched);
     if (discord.enabled() === false && discord.state.status !== 'off') discord.setActive(false);
     if (webcam) {
@@ -468,7 +579,7 @@ function boot() {
     media = new MediaService({ fetchFn, iconFn: mediaIcon, dir: path.join(userData(), 'tools'), getSettings: () => store.get().settings, spotify, sendCmd: (c) => actions.run({ type: 'media', key: c }) });
     spotify.on('update', (s) => media.setSpotify(s));
     discord = new Discord({ getSettings: () => store.get().settings, secrets, fetchFn });
-    audio = new AudioCapture({ makeWindow: makeAudioWindow, want: () => !store.get().settings.deckOff && deck.clientCount > 0 && (hasPage('audio') || hasPage('speaker') || store.get().settings.speakerOn) });
+    audio = new AudioCapture({ makeWindow: makeAudioWindow, want: () => ((!store.get().settings.deckOff && deck.clientCount > 0) || miniOpen()) && (hasPage('audio') || hasPage('speaker') || store.get().settings.speakerOn) });
     pcmute = new PcMute({ dir: path.join(userData(), 'tools') });
     webcam = new WebcamService({ dir: path.join(userData(), 'tools'), vendorDir: path.join(ROOT, 'vendor'), appRoot: ROOT, downloadsDir: app.getPath('downloads'), fetchFn, getSettings: () => store.get().settings });
     webcam.checkDriver().catch(() => { /* */ });
@@ -476,14 +587,14 @@ function boot() {
     if (store.get().settings.pcMutedByApp) pcmute.restore();                    // o programa fechou de repente com o PC mudo: devolve o som
     setupAudioSession();
     deck = new DeckServer({ getPublicConfig: publicConfig, getData, getLan: () => ({ enabled: store.get().settings.lanEnabled, key: store.get().settings.lanKey }), port: s0.port });
-    hw.consumers = () => deck.clientCount + (espSvc && espSvc.needs().hw ? 1 : 0);
-    hw.on('sample', (smp) => { if (deck.clientCount) deck.broadcast('hw', smp); });
-    weather.on('update', (d) => deck.broadcast('weather', d));
-    quotes.on('update', (d) => deck.broadcast('quotes', d));
-    social.on('update', (d) => deck.broadcast('social', d));
-    media.on('update', (d) => { if (deck.clientCount) deck.broadcast('media', d); });
-    discord.on('update', (d) => { if (deck.clientCount) deck.broadcast('discord', d); });
-    audio.on('frame', (b) => deck.broadcast('audio', { b }));
+    hw.consumers = () => deck.clientCount + (espSvc && espSvc.needs().hw ? 1 : 0) + (miniOpen() ? 1 : 0);
+    hw.on('sample', (smp) => { if (deck.clientCount) deck.broadcast('hw', smp); miniPush('mini:data', { k: 'hw', d: smp }); });
+    weather.on('update', (d) => { deck.broadcast('weather', d); miniPush('mini:data', { k: 'weather', d }); });
+    quotes.on('update', (d) => { deck.broadcast('quotes', d); miniPush('mini:data', { k: 'quotes', d }); });
+    social.on('update', (d) => { deck.broadcast('social', d); miniPush('mini:data', { k: 'social', d }); });
+    media.on('update', (d) => { if (deck.clientCount) deck.broadcast('media', d); miniPush('mini:data', { k: 'media', d }); });
+    discord.on('update', (d) => { if (deck.clientCount) deck.broadcast('discord', d); miniPush('mini:data', { k: 'discord', d }); });
+    audio.on('frame', (b) => { deck.broadcast('audio', { b }); miniPush('mini:data', { k: 'audio', d: { b } }); });
     audio.on('pcm', (b) => deck.pushPcm(b));
     deck.on('pcm-clients', () => syncServices());
     deck.on('clients', () => syncServices());
@@ -493,15 +604,7 @@ function boot() {
       onMjpeg: (req, res) => { webcam.addMjpegClient(res); req.on('close', () => webcam.removeMjpegClient(res)); },
       getApkPath: () => webcam.findApkPath()
     });
-    deck.setCmdHandler(async (name, arg) => {
-      if (name === 'media:playpause' || name === 'media:next' || name === 'media:prev') return media.command(name.slice(6));
-      if (name === 'speaker:volume') { const v = Math.round(Number(arg)); if (!(v >= 0 && v <= 100)) return { ok: false, error: 'Volume inválido' }; if (store.get().settings.speakerVolume !== v) store.setSettings({ speakerVolume: v }); return { ok: true }; }   // guarda o volume escolhido no celular (sem recarregar o painel)
-      if (name === 'discord:mute') return discord.toggle('mute');
-      if (name === 'discord:deafen') return discord.toggle('deaf');
-      if (name === 'webcam:stop') { setWebcam(false); return { ok: true }; }
-      if (name === 'webcam:switch') { const cur = store.get().settings.webcamFacing || 'environment'; store.setSettings({ webcamFacing: cur === 'environment' ? 'user' : 'environment', webcamDeviceId: '' }); pushConfig(); return { ok: true }; }
-      return { ok: false, error: 'Comando desconhecido' };
-    });
+    deck.setCmdHandler(runCmd);
     deck.on('hello', (h) => {
       if (h.w > 200 && h.h > 200 && store.get().settings.autoAspect) {
         const s = store.get().settings;
@@ -566,7 +669,7 @@ function boot() {
     e.preventDefault();
     cleaned = true;
     (async () => {
-      try { espSvc.stop(); adb.stop(); weather.stop(); quotes.stop(); social.stop(); hw.stop(); media.stop(); audio.stop(); discord.stop(); spotify.setActive(false); if (webcam) webcam.stop(); await Promise.race([pcmute.release(), new Promise((r) => setTimeout(r, 4000))]); await orch.shutdown(); } catch (_) { /* */ }
+      try { if (miniOpen()) miniWin.destroy(); espSvc.stop(); adb.stop(); weather.stop(); quotes.stop(); social.stop(); hw.stop(); media.stop(); audio.stop(); discord.stop(); spotify.setActive(false); if (webcam) webcam.stop(); await Promise.race([pcmute.release(), new Promise((r) => setTimeout(r, 4000))]); await orch.shutdown(); } catch (_) { /* */ }
       try { actions.stop(); store.saveNow(); await deck.stop(); } catch (_) { /* */ }
       app.quit();
     })();

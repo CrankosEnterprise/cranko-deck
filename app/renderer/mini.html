@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-src https://www.youtube-nocookie.com">
+  <title>Cranko Deck Mini</title>
+  <link rel="stylesheet" href="../../shared/deck.css">
+  <link rel="stylesheet" href="../../shared/pages.css">
+  <link rel="stylesheet" href="mini.css">
+</head>
+<body data-bg="dark" data-density="compact">
+  <header class="mini-bar">
+    <button id="m-back" class="m-ibtn hidden" title="Voltar">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <div class="mini-brand" title="Arraste para mover a janela">
+      <span class="mini-logo"><i></i><i></i><i></i><i></i></span>
+      <span class="mini-title">Mini</span>
+    </div>
+    <nav id="m-pages" class="mini-pages" aria-label="Páginas"></nav>
+    <div class="mini-ctls">
+      <button id="m-density" class="m-ibtn" title="Alternar disposição (Compacto / Espaçado)">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      </button>
+      <button id="m-pin" class="m-ibtn on" title="Sempre no topo: ativado">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+      </button>
+      <button id="m-close" class="m-ibtn close" title="Fechar janela flutuante">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="mini-body">
+    <div id="m-grid" class="mini-grid"></div>
+    <div id="m-view" class="mini-view hidden"></div>
+    <div id="m-empty" class="mini-empty hidden">Nenhum botão nesta página.<br>Adicione botões no Cranko Deck principal.</div>
+  </main>
+
+  <div id="m-confirm" class="m-ov hidden">
+    <div class="m-card">
+      <div id="m-confirm-title" class="m-ct">Confirmar?</div>
+      <div class="m-cacts">
+        <button id="m-confirm-no" class="m-btn">Cancelar</button>
+        <button id="m-confirm-yes" class="m-btn primary">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="m-pin-ov" class="m-ov hidden">
+    <div class="m-card">
+      <div id="m-pin-msg" class="m-ct">Digite o PIN</div>
+      <div id="m-pin-dots" class="m-dots">—</div>
+      <div class="m-pad">
+        <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+        <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+        <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+        <button data-k="x" class="alt">✕</button><button data-k="0">0</button><button data-k="b" class="alt">⌫</button>
+      </div>
+      <button data-k="ok" class="m-btn primary m-pin-ok">Confirmar</button>
+    </div>
+  </div>
+
+  <div id="m-toast"></div>
+
+  <script src="../../shared/glyphs.js"></script>
+  <script src="../../shared/tiles.js"></script>
+  <script src="../../shared/pages/common.js"></script>
+  <script src="../../shared/pages/fx.js"></script>
+  <script src="../../shared/pages/clock.js"></script>
+  <script src="../../shared/pages/weather.js"></script>
+  <script src="../../shared/pages/hardware.js"></script>
+  <script src="../../shared/pages/social.js"></script>
+  <script src="../../shared/pages/widgets.js"></script>
+  <script src="../../shared/youtube-url.js"></script>
+  <script src="../../shared/pages/media.js"></script>
+  <script src="../../shared/pages/video.js"></script>
+  <script src="../../shared/audio-bands.js"></script>
+  <script src="../../shared/pages/audio.js"></script>
+  <script src="../../shared/pages/speaker.js"></script>
+  <script src="mini.js"></script>
+</body>
+</html>
