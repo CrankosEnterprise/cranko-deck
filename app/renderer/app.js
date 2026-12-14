@@ -63,7 +63,7 @@
 
   // ---------- navegação ----------
   const NAV = [
-    ['home', 'Painel', 'monitor', '#0A84FF'], ['buttons', 'Botões', 'grid', '#30D158'], ['esp32', 'Placa ESP32', 'cpu', '#22D3EE'], ['social', 'Redes sociais', 'heart', '#FF375F'], ['look', 'Aparência', 'eye', '#BF5AF2'],
+    ['home', 'Painel', 'monitor', '#0A84FF'], ['buttons', 'Botões', 'grid', '#30D158'], ['camera', 'Câmera', 'camera', '#22D3EE'], ['esp32', 'Placa ESP32', 'cpu', '#06B6D4'], ['social', 'Redes sociais', 'heart', '#FF375F'], ['look', 'Aparência', 'eye', '#BF5AF2'],
     ['settings', 'Ajustes', 'sliders', '#8E8E93'], ['about', 'Sobre', 'bulb', '#FF9F0A']
   ];
   function renderNav() {
@@ -74,9 +74,10 @@
   function render() {
     const v = $('view'); v.scrollTop = 0;
     if (window.XDUI && XDUI.stopPreview) XDUI.stopPreview();
+    if (window.XDUI && XDUI.stopCamPreview) XDUI.stopCamPreview();
     if (window.XDUI && XDUI.stopEsp) XDUI.stopEsp();
     S.actx = null;
-    ({ home: renderHome, buttons: renderEditor, esp32: () => XDUI.renderEsp32($('view')), social: () => XDUI.renderSocial($('view')), look: renderLook, settings: renderSettings, about: renderAbout })[S.view]();
+    ({ home: renderHome, buttons: renderEditor, camera: () => XDUI.renderCamera && XDUI.renderCamera($('view')), esp32: () => XDUI.renderEsp32($('view')), social: () => XDUI.renderSocial($('view')), look: renderLook, settings: renderSettings, about: renderAbout })[S.view]();
     v.firstChild && v.firstChild.classList && v.classList.remove('fade-in'); void v.offsetWidth; v.classList.add('fade-in');
   }
 
@@ -579,6 +580,33 @@
         rowSwitch('Entrar em tela cheia automaticamente', 'Dá um toque na tela do celular para ativar a tela cheia', s.autoTap, (x) => set({ autoTap: x })),
         rowSwitch('Manter a tela ligada enquanto no USB', 'Avançado: usa o ADB. O painel já pede tela ligada sozinho.', s.adbStayAwake, (x) => set({ adbStayAwake: x })),
         h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 't', text: 'Navegador do celular' }), h('div', { class: 'd', text: 'Onde o painel será aberto' })), browser)),
+      h('div', { class: 'group-title', text: 'Comportamento ao desligar o computador' }),
+      h('div', { class: 'group' },
+        rowSwitch('Gerenciamento automático do celular', 'Ao desligar o PC ou perder a conexão, encerra o painel e a câmera e economiza bateria; ao religar, desperta a tela e reabre o painel.', s.autoManagePhone !== false, async (x) => { await set({ autoManagePhone: x }); renderSettings(); }),
+        rowSeg('Ação no celular', {
+          max_battery: 'Encerra o Deck e a câmera, apaga a tela e ativa a economia de bateria máxima compatível (restaura ao religar o PC).',
+          screen_off: 'Encerra o Deck e a câmera e apenas apaga a tela do celular, sem alterar o modo de economia de bateria.',
+          shutdown: 'Encerra o Deck e envia o comando de desligamento completo do Android quando compatível.'
+        }[s.pcShutdownMode || 'max_battery'], s.pcShutdownMode || 'max_battery', [
+          ['max_battery', 'Economia máxima'],
+          ['screen_off', 'Apenas apagar tela'],
+          ['shutdown', 'Desligar completamente']
+        ], async (x) => { await set({ pcShutdownMode: x }); renderSettings(); }),
+        (s.pcShutdownMode === 'shutdown') && h('div', { class: 'row' },
+          h('span', { class: 'dot warn' }),
+          h('div', { class: 'grow' },
+            h('div', { class: 't', style: { color: '#FF9F0A' }, text: 'Aviso sobre desligamento completo' }),
+            h('div', { class: 'd', text: 'Depois que o celular for desligado, o ADB normalmente não conseguirá ligá-lo novamente. Será necessário ligar o aparelho manualmente.' })
+          )
+        ),
+        s.powerSavedByApp && h('div', { class: 'row' },
+          h('span', { class: 'dot ok' }),
+          h('div', { class: 'grow' },
+            h('div', { class: 't', text: 'Economia de bateria ativa pelo Cranko Deck' }),
+            h('div', { class: 'd', text: 'Será restaurada automaticamente ao religar o painel ou a câmera.' })
+          ),
+          h('button', { class: 'btn sm', text: 'Restaurar agora', onclick: async () => { const r = await inv('power:restore'); S.state = await inv('state:get'); S.settings = S.state.settings; toast(r.ok ? 'Modo de energia restaurado' : (r.error || 'Não foi possível restaurar'), !r.ok); renderSettings(); } })
+        )),
       h('div', { class: 'group-title', text: 'Ferramentas' }),
       h('div', { class: 'group' },
         h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 't', text: 'ADB (ponte USB do Google)' }), h('div', { class: 'd', text: st.adb.adbFound ? 'Pronto para uso' : 'Não encontrado' })),
@@ -610,10 +638,11 @@
     try {
       const st = await inv('state:get');
       const a = st.adb;
-      const sig = JSON.stringify([a.status, a.serial, a.model, a.battery, a.adbFound, st.server.clients, st.server.port, st.send, st.speaker, st.settings && st.settings.speakerOn]);
+      const w = st.webcam || {};
+      const sig = JSON.stringify([a.status, a.serial, a.model, a.battery, a.adbFound, st.server.clients, st.server.port, st.send, st.speaker, st.settings && st.settings.speakerOn, st.settings && st.settings.powerSavedByApp, w.on, w.driverInstalled, w.driverBusy, w.apkInstalled, w.apkCameraGranted, w.apkBusy, w.apkBuildBusy, w.apkBuildStep, w.apkName, w.bridgeState, w.phoneState, w.facing, w.res, w.fpsTarget, w.receiving]);
       S.state = st;
       chip();
-      if (sig !== S.sig) { S.sig = sig; if (S.view === 'home') renderHome(); if (S.view === 'settings') renderSettings(); }
+      if (sig !== S.sig) { S.sig = sig; if (S.view === 'home') renderHome(); if (S.view === 'settings') renderSettings(); if (S.view === 'camera' && window.XDUI && XDUI.renderCamera) XDUI.renderCamera($('view')); }
     } catch (_) { /* janela fechando */ }
   }
 

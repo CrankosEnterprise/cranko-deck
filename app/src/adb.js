@@ -170,22 +170,187 @@ class Adb extends EventEmitter {
     return m ? m[1] : '';
   }
   async forceStop(serial, pkg) { return this.run(['shell', 'am', 'force-stop', pkg], { serial }); }
-  async home(serial) { return this.run(['shell', 'input', 'keyevent', '3'], { serial }); }
+  async home(serial) {
+    // Usa Intent HOME (funciona em todos os Androids, inclusive Xiaomi/POCO onde input keyevent exige INJECT_EVENTS)
+    const r = await this.run(['shell', 'am', 'start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.HOME'], { serial, timeout: 5000 });
+    if (r.code !== 0) await this.run(['shell', 'input', 'keyevent', '3'], { serial, timeout: 4000 });
+    return r;
+  }
   async isAwake(serial) {
     const r = await this.run(['shell', 'dumpsys power | grep -m1 mWakefulness='], { serial, timeout: 6000 });
     return /Awake/i.test(r.stdout || '');
   }
-  // apaga a tela: tecla SLEEP; se ainda estiver acesa, usa o botão liga/desliga
+  // apaga a tela com segurança: nunca usa comando de alternância se a tela já estiver apagada
   async screenOff(serial) {
-    await this.run(['shell', 'input', 'keyevent', '223'], { serial });
-    await this.sleepMs(700);
-    if (await this.isAwake(serial)) await this.run(['shell', 'input', 'keyevent', '26'], { serial });
+    if (!serial) return false;
+    const awake = await this.isAwake(serial);
+    if (!awake) return true;
+    const r = await this.run(['shell', 'input', 'keyevent', '223'], { serial, timeout: 5000 }); // KEYCODE_SLEEP (somente apagar)
+    if (/SecurityException|INJECT_EVENTS/i.test(r.stdout + r.stderr)) {
+      // Xiaomi/HyperOS bloqueia INJECT_EVENTS sem SIM: garante stayon false e tela inicial para o Android apagar pelo tempo limite
+      await this.stayAwake(serial, false);
+      return false;
+    }
+    await this.sleepMs(600);
+    if (await this.isAwake(serial)) {
+      await this.run(['shell', 'input', 'keyevent', '26'], { serial, timeout: 5000 });
+    }
     return true;
   }
+  // Desligamento rápido em 1 único comando shell (~300ms) para concluir dentro do tempo do Windows session-end
+  async fastShutdownPhone(serial, mode, browserPkg) {
+    if (!serial) return { ok: false };
+    const cmds = [
+      'am force-stop com.crankodeck.cam',
+      browserPkg ? ('am force-stop ' + browserPkg) : 'am force-stop com.android.chrome',
+      'am start -a android.intent.action.MAIN -c android.intent.category.HOME',
+      'svc power stayon false'
+    ];
+    if (mode === 'shutdown') {
+      cmds.push('reboot -p || svc power shutdown');
+    } else {
+      cmds.push('input keyevent 223 2>/dev/null || true');
+      if (mode === 'max_battery') {
+        cmds.push('cmd power set-mode 1 2>/dev/null || true');
+        cmds.push('settings put global low_power 1 2>/dev/null || true');
+        cmds.push('dumpsys deviceidle force-idle 2>/dev/null || true');
+      }
+    }
+    const r = await this.run(['shell', cmds.join('; ')], { serial, timeout: 4500 });
+    return { ok: r.code === 0 };
+  }
+  async readPowerState(serial) {
+    if (!serial) return { lowPower: '', lowPowerSticky: '', stayOn: '', sdk: 0 };
+    const r = await this.run(['shell', 'echo LP=$(settings get global low_power); echo LPS=$(settings get global low_power_sticky); echo SO=$(settings get global stay_on_while_plugged_in); echo SDK=$(getprop ro.build.version.sdk)'], { serial, timeout: 6000 });
+    const out = { lowPower: '', lowPowerSticky: '', stayOn: '', sdk: 0 };
+    for (const line of (r.stdout || '').split(/\r?\n/)) {
+      if (line.startsWith('LP=')) out.lowPower = line.slice(3).trim();
+      else if (line.startsWith('LPS=')) out.lowPowerSticky = line.slice(4).trim();
+      else if (line.startsWith('SO=')) out.stayOn = line.slice(3).trim();
+      else if (line.startsWith('SDK=')) out.sdk = Number(line.slice(4).trim()) || 0;
+    }
+    return out;
+  }
+  async enableMaxBatterySaver(serial) {
+    if (!serial) return { ok: false };
+    await this.run(['shell', 'svc power stayon false'], { serial, timeout: 4000 });
+    const pm = await this.run(['shell', 'cmd power set-mode 1'], { serial, timeout: 4000 });
+    const lp = await this.run(['shell', 'settings put global low_power 1'], { serial, timeout: 4000 });
+    await this.run(['shell', 'settings put global low_power_sticky 1'], { serial, timeout: 4000 });
+    const dz = await this.run(['shell', 'dumpsys deviceidle force-idle'], { serial, timeout: 5000 });
+    return { ok: pm.code === 0 || lp.code === 0 || dz.code === 0, lowPowerOk: pm.code === 0 || lp.code === 0, dozeOk: dz.code === 0 };
+  }
+  async restorePowerState(serial, saved, adbStayAwake) {
+    if (!serial) return false;
+    saved = saved || {};
+    await this.run(['shell', 'dumpsys deviceidle unforce'], { serial, timeout: 5000 });
+    const lpVal = saved.prevLowPower === '1' ? '1' : '0';
+    await this.run(['shell', 'cmd power set-mode ' + lpVal], { serial, timeout: 4000 });
+    await this.run(['shell', 'settings put global low_power ' + lpVal], { serial, timeout: 4000 });
+    if (saved.prevLowPowerSticky === '0' || saved.prevLowPowerSticky === '1') {
+      await this.run(['shell', 'settings put global low_power_sticky ' + saved.prevLowPowerSticky], { serial, timeout: 4000 });
+    } else {
+      await this.run(['shell', 'settings delete global low_power_sticky'], { serial, timeout: 4000 });
+    }
+    await this.stayAwake(serial, !!adbStayAwake);
+    return true;
+  }
+  async powerOffDevice(serial) {
+    if (!serial) return { ok: false };
+    const r = await this.run(['shell', 'reboot -p'], { serial, timeout: 5000 });
+    if (r.code === 0) return { ok: true };
+    const r2 = await this.run(['shell', 'svc power shutdown'], { serial, timeout: 5000 });
+    return { ok: r2.code === 0 };
+  }
+  async isAppInstalled(serial, pkg) {
+    if (!serial || !pkg) return false;
+    const r = await this.run(['shell', 'pm', 'list', 'packages', pkg], { serial, timeout: 6000 });
+    return r.code === 0 && (r.stdout || '').includes('package:' + pkg);
+  }
+  async getAppInfo(serial, pkg) {
+    const empty = { installed: false, versionCode: 0, versionName: '', cameraGranted: false };
+    if (!serial || !pkg) return empty;
+    const inst = await this.isAppInstalled(serial, pkg);
+    if (!inst) return empty;
+    const r = await this.run(['shell', 'dumpsys', 'package', pkg], { serial, timeout: 8000 });
+    const txt = r.stdout || '';
+    const vc = (txt.match(/versionCode=(\d+)/) || [])[1];
+    const vn = (txt.match(/versionName=([^\s\r\n]+)/) || [])[1] || '';
+    const camOk = /android\.permission\.CAMERA:\s*granted=true/i.test(txt);
+    const micOk = /android\.permission\.RECORD_AUDIO:\s*granted=true/i.test(txt);
+    return { installed: true, versionCode: vc ? Number(vc) : 0, versionName: vn, cameraGranted: camOk, micGranted: micOk };
+  }
+  async installApk(serial, apkPath) {
+    if (!serial || !apkPath) return { ok: false, error: 'Celular ou APK indisponível' };
+    const r = await this.run(['install', '-r', apkPath], { serial, timeout: 45000 });
+    const out = (r.stdout + ' ' + r.stderr).trim();
+    if (r.code === 0 && /Success/i.test(out)) return { ok: true };
+    if (/INSTALL_FAILED_USER_RESTRICTED|SECURITY_EXCEPTION/i.test(out)) {
+      return { ok: false, restricted: true, error: 'Instalação via USB bloqueada no celular. Ative "Instalar via USB" em Opções do Desenvolvedor ou abra http://localhost:' + (this.port || 8765) + '/cranko-cam.apk no navegador do celular.' };
+    }
+    return { ok: false, error: 'Falha ao instalar Cranko Cam: ' + out.slice(0, 180) };
+  }
+  _camIntentArgs(opts) {
+    const a = [];
+    if (opts.action) a.push('--es', 'action', String(opts.action));
+    if (opts.port) a.push('--ei', 'port', String(opts.port));
+    if (opts.token) a.push('--es', 'token', String(opts.token));
+    if (opts.camOn !== undefined) a.push('--ez', 'camOn', opts.camOn ? 'true' : 'false');
+    if (opts.micOn !== undefined) a.push('--ez', 'micOn', opts.micOn ? 'true' : 'false');
+    if (opts.background !== undefined) a.push('--ez', 'background', opts.background ? 'true' : 'false');
+    if (opts.facing) a.push('--es', 'facing', String(opts.facing));
+    if (opts.deviceId !== undefined) a.push('--es', 'deviceId', String(opts.deviceId || ''));
+    if (opts.width) a.push('--ei', 'width', String(opts.width));
+    if (opts.height) a.push('--ei', 'height', String(opts.height));
+    if (opts.fps) a.push('--ei', 'fps', String(opts.fps));
+    if (opts.quality) a.push('--ei', 'quality', String(opts.quality));
+    if (opts.rotate !== undefined) a.push('--ei', 'rotate', String(opts.rotate));
+    if (opts.flipH !== undefined) a.push('--ez', 'flipH', opts.flipH ? 'true' : 'false');
+    if (opts.flipV !== undefined) a.push('--ez', 'flipV', opts.flipV ? 'true' : 'false');
+    if (opts.zoom !== undefined) a.push('--ei', 'zoom', String(opts.zoom));
+    if (opts.cropW !== undefined) a.push('--ei', 'cropW', String(opts.cropW));
+    if (opts.cropH !== undefined) a.push('--ei', 'cropH', String(opts.cropH));
+    if (opts.panX !== undefined) a.push('--ei', 'panX', String(opts.panX));
+    if (opts.panY !== undefined) a.push('--ei', 'panY', String(opts.panY));
+    return a;
+  }
+  async startCamApp(serial, opts) {
+    if (!serial) return { ok: false, error: 'Celular não conectado' };
+    const args = ['shell', 'am', 'start', '-n', 'com.crankodeck.cam/.MainActivity'].concat(this._camIntentArgs(opts || {}));
+    const r = await this.run(args, { serial, timeout: 8000 });
+    return { ok: r.code === 0 && !/Error:/i.test(r.stdout + r.stderr), out: (r.stdout + ' ' + r.stderr).trim() };
+  }
+  async updateCamService(serial, opts) {
+    if (!serial) return { ok: false };
+    const args = ['shell', 'am', 'start-foreground-service', '-n', 'com.crankodeck.cam/.CamService'].concat(this._camIntentArgs(opts || {}));
+    const r = await this.run(args, { serial, timeout: 6000 });
+    return { ok: r.code === 0 };
+  }
+  async stopCamApp(serial) {
+    if (!serial) return { ok: false };
+    await this.run(['shell', 'am', 'startservice', '-n', 'com.crankodeck.cam/.CamService', '--es', 'action', 'stop'], { serial, timeout: 4000 });
+    await this.sleepMs(250);
+    await this.forceStop(serial, 'com.crankodeck.cam');
+    return { ok: true };
+  }
   sleepMs(ms) { return this.sleep(ms); }
-  async dismissKeyguard(serial) { return this.run(['shell', 'wm', 'dismiss-keyguard'], { serial }); }
+  async dismissKeyguard(serial) { return this.run(['shell', 'wm', 'dismiss-keyguard'], { serial, timeout: 4000 }); }
 
-  async wake(serial) { return this.run(['shell', 'input', 'keyevent', '224'], { serial }); }
+  async wake(serial) {
+    if (!serial) return { code: 1 };
+    await this.run(['shell', 'dumpsys', 'deviceidle', 'unforce'], { serial, timeout: 4000 });
+    if (await this.isAwake(serial)) return { code: 0, alreadyAwake: true };
+    const r = await this.run(['shell', 'input', 'keyevent', '224'], { serial, timeout: 4000 });
+    const blocked = /SecurityException|INJECT_EVENTS/i.test(r.stdout + r.stderr);
+    if (!blocked) {
+      await this.sleepMs(350);
+      if (await this.isAwake(serial)) return { code: 0, method: 'keyevent' };
+    }
+    // Fallback oficial Android (sem INJECT_EVENTS): acorda a tela via WakeActivity do Cranko Cam (setTurnScreenOn)
+    const w = await this.run(['shell', 'am', 'start', '-n', 'com.crankodeck.cam/.WakeActivity'], { serial, timeout: 5000 });
+    await this.sleepMs(450);
+    return { code: w.code, method: 'wake-activity' };
+  }
 
   async tap(serial) { return this.run(['shell', 'input', 'tap', '400', '400'], { serial }); }
 

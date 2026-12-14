@@ -9,6 +9,7 @@ const EventEmitter = require('events');
 const ROOT = path.join(__dirname, '..', '..');
 const STATIC = {
   '/deck.js': ['phone/deck.js', 'text/javascript; charset=utf-8'],
+  '/cam.js': ['phone/cam.js', 'text/javascript; charset=utf-8'],
   '/deck.css': ['phone/deck.css', 'text/css; charset=utf-8'],
   '/manifest.webmanifest': ['phone/manifest.webmanifest', 'application/manifest+json'],
   '/icon.png': ['assets/icon-512.png', 'image/png']
@@ -34,11 +35,21 @@ class DeckServer extends EventEmitter {
     this.sse = new Set(); this.pcm = new Set();
     this.pressHandler = async () => ({ ok: false, error: 'sem manipulador' });
     this.cmdHandler = async () => ({ ok: false, error: 'sem manipulador' });
+    this.camFrameHandler = () => {};
+    this.camMetaHandler = () => {};
+    this.camMjpegHandler = null;
+    this.camApkResolver = null;
     this.server = null; this.pingTimer = null;
   }
 
   setPressHandler(fn) { this.pressHandler = fn; }
   setCmdHandler(fn) { this.cmdHandler = fn; }
+  setCamHandlers({ onFrame, onMeta, onMjpeg, getApkPath }) {
+    if (onFrame) this.camFrameHandler = onFrame;
+    if (onMeta) this.camMetaHandler = onMeta;
+    if (onMjpeg) this.camMjpegHandler = onMjpeg;
+    if (getApkPath) this.camApkResolver = getApkPath;
+  }
   get clientCount() { return this.sse.size; }
   get pcmCount() { return this.pcm.size; }
   // áudio do PC para o celular (PCM 16 bits, 48 kHz, estéreo); quem está lento perde pedaços em vez de atrasar tudo
@@ -137,6 +148,14 @@ class DeckServer extends EventEmitter {
     res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     res.end(body);
   }
+  _readRaw(req, max) {
+    return new Promise((resolve, reject) => {
+      let size = 0; const chunks = [];
+      req.on('data', (c) => { size += c.length; if (size > max) { reject(new Error('corpo grande')); req.destroy(); } else chunks.push(c); });
+      req.on('end', () => resolve(Buffer.concat(chunks)));
+      req.on('error', reject);
+    });
+  }
   _readBody(req, max) {
     return new Promise((resolve, reject) => {
       let size = 0; const chunks = [];
@@ -158,6 +177,39 @@ class DeckServer extends EventEmitter {
       }
 
       if (req.method === 'GET' && p === '/xd-ping') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ app: 'cranko-deck', id: this.bootId })); }
+      if (req.method === 'GET' && (p === '/cranko-cam.apk' || p === '/CrankoCam.apk')) {
+        const customApk = this.camApkResolver ? this.camApkResolver() : '';
+        const apkCandidates = [
+          customApk,
+          path.join(process.resourcesPath || '', 'android-cam', 'cranko-cam.apk'),
+          path.join(this.root, 'vendor', 'android-cam', 'cranko-cam.apk')
+        ];
+        const apkFile = apkCandidates.find((f) => f && fs.existsSync(f));
+        if (!apkFile) { res.writeHead(404); return res.end('APK não encontrado'); }
+        const data = fs.readFileSync(apkFile);
+        const fname = path.basename(apkFile);
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.android.package-archive',
+          'Content-Disposition': 'attachment; filename="' + fname + '"',
+          'Content-Length': data.length,
+          'Cache-Control': 'no-store'
+        });
+        return res.end(data);
+      }
+      if (req.method === 'GET' && p === '/cam/mjpeg' && local && this.camMjpegHandler) {
+        try { req.setTimeout(0); res.setTimeout(0); req.socket.setNoDelay(true); } catch (_) { /* */ }
+        res.writeHead(200, {
+          'Content-Type': 'multipart/x-mixed-replace; boundary=frame',
+          'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+          Pragma: 'no-cache',
+          Expires: '0',
+          'X-Content-Type-Options': 'nosniff',
+          Connection: 'keep-alive'
+        });
+        if (res.flushHeaders) res.flushHeaders();
+        this.camMjpegHandler(req, res);
+        return;
+      }
       if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
         const html = fs.readFileSync(path.join(this.root, 'phone/index.html'), 'utf8').replace(/__TOKEN__/g, this.token);
         const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': CSP };
@@ -217,6 +269,33 @@ class DeckServer extends EventEmitter {
         const name = String(body.name || '').slice(0, 40);
         const result = await this.cmdHandler(name, body.arg);
         return this._json(res, 200, result || { ok: true });
+      }
+
+      // webcam Android -> PC (frame JPEG binário com baixa latência + metadados)
+      if (req.method === 'POST' && p === '/api/cam/frame') {
+        const buf = await this._readRaw(req, 1536 * 1024);
+        this.camFrameHandler(buf, { w: Number(req.headers['x-cam-w']) || 0, h: Number(req.headers['x-cam-h']) || 0 });
+        res.writeHead(204, { 'Cache-Control': 'no-store' });
+        return res.end();
+      }
+      if (req.method === 'POST' && p === '/api/cam/meta') {
+        const body = await this._readBody(req, 8192);
+        this.camMetaHandler(body);
+        return this._json(res, 200, { ok: true });
+      }
+      if (req.method === 'GET' && p === '/api/cam/mjpeg' && this.camMjpegHandler) {
+        try { req.setTimeout(0); res.setTimeout(0); req.socket.setNoDelay(true); } catch (_) { /* */ }
+        res.writeHead(200, {
+          'Content-Type': 'multipart/x-mixed-replace; boundary=frame',
+          'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+          Pragma: 'no-cache',
+          Expires: '0',
+          'X-Content-Type-Options': 'nosniff',
+          Connection: 'keep-alive'
+        });
+        if (res.flushHeaders) res.flushHeaders();
+        this.camMjpegHandler(req, res);
+        return;
       }
 
       return this._json(res, 404, { ok: false, error: 'rota' });

@@ -3,12 +3,15 @@
 const BROWSERS = new Set(['com.android.chrome', 'com.chrome.beta', 'com.sec.android.app.sbrowser', 'org.mozilla.firefox', 'com.microsoft.emmx', 'com.opera.browser', 'com.brave.browser', 'com.kiwibrowser.browser', 'com.duckduckgo.mobile.android']);
 
 class Orchestrator {
-  constructor({ adb, deck, store, sleep }) {
+  constructor({ adb, deck, store, sleep, onStopMedia }) {
     this.adb = adb; this.deck = deck; this.store = store;
     this.sleep = sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.onStopMedia = onStopMedia || (() => {});
     this.lastResult = null;
     this.sending = false;
     this.closing = null;   // { until, timer } durante a contagem para desligar
+    this._opGen = 0;
+    this._shutdownDone = false;
   }
 
   attach() {
@@ -17,13 +20,28 @@ class Orchestrator {
 
   settings() { return this.store.get().settings; }
 
+  async restoreIfSaved(serial) {
+    const st = this.settings();
+    if (!st.powerSavedByApp || !serial) return false;
+    try {
+      await this.adb.restorePowerState(serial, st, st.adbStayAwake);
+      this.store.setSettings({ powerSavedByApp: false, prevLowPower: '', prevLowPowerSticky: '', prevStayOn: '' });
+      return true;
+    } catch (_) { return false; }
+  }
+
   async onConnected(snap) {
     const st = this.settings();
     if (st.deckOff) return;           // painel desligado de propósito: não abre nada
+    await this.restoreIfSaved(snap.serial);
     await this.adb.ensureReverse(snap.serial, this.deck.port);
     if (st.adbStayAwake) await this.adb.stayAwake(snap.serial, true);
     if (!st.autoOpenOnPhone) return;
-    await this.sleep(2200); // se o painel já estava aberto, ele reconecta sozinho pelo túnel
+    if (st.autoManagePhone !== false) {
+      await this.adb.wake(snap.serial);
+      await this.adb.dismissKeyguard(snap.serial);
+    }
+    await this.sleep(1600); // se o painel já estava aberto, ele reconecta sozinho pelo túnel
     if (this.deck.clientCount === 0) await this.sendToPhone();
   }
 
@@ -42,8 +60,10 @@ class Orchestrator {
     this.sending = true;
     try {
       const serial = a.state.serial;
+      await this.restoreIfSaved(serial);
       await a.ensureReverse(serial, this.deck.port);
       await a.wake(serial);
+      await a.dismissKeyguard(serial);
       const hello = this.waitHello(15000);
       const ok = await a.launch(serial, this.deck.port, st.phoneBrowser);
       if (!ok) { this.lastResult = { ok: false, error: 'Não foi possível abrir o navegador no celular' }; return this.lastResult; }
@@ -119,8 +139,9 @@ class Orchestrator {
     return this.powerOn();
   }
 
-  // Ligar: acorda o celular e abre o painel
+  // Ligar: acorda o celular, restaura o modo de energia anterior e abre o painel
   async powerOn() {
+    this._opGen++;
     this.autoMade = false;
     if (this.closing) this.cancelPowerOff();
     this.store.setSettings({ deckOff: false });
@@ -128,6 +149,7 @@ class Orchestrator {
     const a = this.adb; const st = this.settings();
     if (a.state.status !== 'connected') return { ok: true, usb: false };
     const serial = a.state.serial;
+    await this.restoreIfSaved(serial);
     await a.ensureReverse(serial, this.deck.port);
     if (st.adbStayAwake) await a.stayAwake(serial, true);
     await a.wake(serial); await this.sleep(500);
@@ -136,7 +158,84 @@ class Orchestrator {
     return Object.assign({ usb: true }, r);
   }
 
+  // Executa a política de energia no celular (usado no desligamento do Windows e na ação manual da bandeja)
+  async applyPowerPolicy({ mode, manual }) {
+    const myGen = ++this._opGen;
+    if (this.closing) { clearTimeout(this.closing.timer); this.closing = null; }
+    try { this.onStopMedia(); } catch (_) { /* */ }
+    const st = this.settings();
+    const policy = mode || st.pcShutdownMode || 'max_battery';
+    // Na ação manual da bandeja, mantém o painel desligado até o usuário ligar de novo;
+    // no desligamento do Windows, deixa deckOff=false para reconectar automaticamente quando o PC ligar de novo.
+    if (manual) this.store.setSettings({ deckOff: true });
+    this.deck.broadcast('bye', { sec: 1 });
+
+    const a = this.adb;
+    if (a.state.status !== 'connected' || !a.state.serial) {
+      return { ok: true, usb: false, policy };
+    }
+    const serial = a.state.serial;
+    try {
+      // Encerra sessão do navegador no celular
+      if (myGen !== this._opGen) return { ok: false, cancelled: true };
+      await a.stayAwake(serial, false);
+      const fg = await a.foregroundPackage(serial);
+      const mine = a.browserPackage(st.phoneBrowser);
+      if (fg && (BROWSERS.has(fg) || fg === mine)) await a.forceStop(serial, fg);
+      await a.home(serial);
+
+      if (myGen !== this._opGen) return { ok: false, cancelled: true };
+      if (policy === 'shutdown') {
+        const r = await a.powerOffDevice(serial);
+        return { ok: r.ok, usb: true, policy };
+      }
+
+      // Apaga a tela com segurança (sem alternar para acesa)
+      await a.screenOff(serial);
+
+      if (myGen !== this._opGen) return { ok: false, cancelled: true };
+      if (policy === 'max_battery') {
+        // Salva estado de energia anterior apenas se ainda não foi alterado por nós
+        if (!st.powerSavedByApp) {
+          const prev = await a.readPowerState(serial);
+          this.store.setSettings({
+            powerSavedByApp: true,
+            prevLowPower: prev.lowPower || '0',
+            prevLowPowerSticky: prev.prevLowPowerSticky || prev.lowPowerSticky || '',
+            prevStayOn: prev.stayOn || ''
+          });
+          this.store.saveNow();
+        }
+        const r = await a.enableMaxBatterySaver(serial);
+        return { ok: r.ok, usb: true, policy, lowPowerOk: r.lowPowerOk, dozeOk: r.dozeOk };
+      }
+      return { ok: true, usb: true, policy };
+    } catch (e) {
+      return { ok: false, usb: true, policy, error: String(e && e.message || e) };
+    }
+  }
+
+  async onWindowsShutdown() {
+    if (this._shutdownDone) return { ok: true, already: true };
+    const st = this.settings();
+    if (st.autoManagePhone === false) return { ok: true, skipped: true };
+    this._shutdownDone = true;
+    const mode = st.pcShutdownMode || 'max_battery';
+    try { this.onStopMedia(); } catch (_) { /* */ }
+    this.deck.broadcast('bye', { sec: 1 });
+    const a = this.adb;
+    if (a.state.status !== 'connected' || !a.state.serial) return { ok: true, usb: false };
+    const serial = a.state.serial;
+    if (mode === 'max_battery' && !st.powerSavedByApp) {
+      this.store.setSettings({ powerSavedByApp: true, prevLowPower: '0', prevLowPowerSticky: '', prevStayOn: '' });
+      this.store.saveNow();
+    }
+    const mine = a.browserPackage(st.phoneBrowser);
+    return a.fastShutdownPhone(serial, mode, mine || 'com.android.chrome');
+  }
+
   async shutdown() {
+    if (this._shutdownDone) return;
     const st = this.settings();
     if (st.adbStayAwake && this.adb.state.status === 'connected') {
       await Promise.race([this.adb.stayAwake(this.adb.state.serial, false), this.sleep(1500)]);

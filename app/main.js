@@ -22,6 +22,7 @@ const { Spotify } = require('./src/spotify');
 const { Discord } = require('./src/discord');
 const { AudioCapture } = require('./src/audio');
 const { PcMute } = require('./src/pcmute');
+const { WebcamService } = require('./src/webcam');
 const { EspService } = require('./src/esp/service');
 const { wireEspIpc } = require('./src/esp/ipc');
 
@@ -38,7 +39,7 @@ function boot() {
   let win = null; let tray = null; let quitting = false; let cleaned = false;
   const actionLog = []; const pushLog = (e) => { actionLog.unshift(e); if (actionLog.length > 60) actionLog.pop(); };
   const pins = { has: () => secrets.has('app', 'pin'), check: (p) => { const v = secrets.get('app', 'pin'); const [salt, hash] = v.split(':'); if (!salt || !hash) return false; const h = require('crypto').scryptSync(String(p), salt, 32).toString('hex'); return require('crypto').timingSafeEqual(Buffer.from(h), Buffer.from(hash)); }, set: (p) => { if (!p) return secrets.set('app', 'pin', ''); const salt = require('crypto').randomBytes(8).toString('hex'); return secrets.set('app', 'pin', salt + ':' + require('crypto').scryptSync(String(p), salt, 32).toString('hex')); } };
-  let store; let deck; let adb; let actions; let orch; let weather; let social; let hw; let secrets; let quotes; let media; let spotify; let discord; let audio; let pcmute; let espSvc;
+  let store; let deck; let adb; let actions; let orch; let weather; let social; let hw; let secrets; let quotes; let media; let spotify; let discord; let audio; let pcmute; let webcam; let espSvc;
   const userData = () => app.getPath('userData');
   const asset = (n) => path.join(ROOT, 'assets', n);
 
@@ -47,7 +48,7 @@ function boot() {
   function publicConfig() {
     const c = store.get(); const s = c.settings;
     return {
-      settings: { cols: s.cols, rows: s.rows, orientation: s.orientation, iconStyle: s.iconStyle, iconShape: s.iconShape, showLabels: s.showLabels, labelSize: s.labelSize, background: s.background, haptics: s.haptics, accent: s.accent, adaptive: s.adaptive, units: s.units, autoRotate: s.autoRotate, rotateSec: s.rotateSec, rotateFx: s.rotateFx, rotatePauseSec: s.rotatePauseSec, rotateIdleSec: s.rotateIdleSec, nightOn: s.nightOn, nightFrom: s.nightFrom, nightTo: s.nightTo, nightDim: s.nightDim, speakerOn: s.speakerOn, speakerVolume: s.speakerVolume, speakerSwipeAll: s.speakerSwipeAll, speakerLatency: s.speakerLatency },
+      settings: { cols: s.cols, rows: s.rows, orientation: s.orientation, iconStyle: s.iconStyle, iconShape: s.iconShape, showLabels: s.showLabels, labelSize: s.labelSize, background: s.background, haptics: s.haptics, accent: s.accent, adaptive: s.adaptive, units: s.units, autoRotate: s.autoRotate, rotateSec: s.rotateSec, rotateFx: s.rotateFx, rotatePauseSec: s.rotatePauseSec, rotateIdleSec: s.rotateIdleSec, nightOn: s.nightOn, nightFrom: s.nightFrom, nightTo: s.nightTo, nightDim: s.nightDim, speakerOn: s.speakerOn, speakerVolume: s.speakerVolume, speakerSwipeAll: s.speakerSwipeAll, speakerLatency: s.speakerLatency, autoManagePhone: s.autoManagePhone !== false, webcamOn: s.webcamOn, webcamNativeUsb: !!(webcam && webcam.findApkPath() && adb && adb.state.status === 'connected'), webcamFacing: s.webcamFacing, webcamDeviceId: s.webcamDeviceId, webcamRes: s.webcamRes, webcamFps: s.webcamFps, webcamQuality: s.webcamQuality, webcamMirror: s.webcamMirror, webcamRotate: s.webcamRotate, webcamFlipH: s.webcamFlipH, webcamFlipV: s.webcamFlipV, webcamZoom: s.webcamZoom, webcamCropW: s.webcamCropW, webcamCropH: s.webcamCropH, webcamPanX: s.webcamPanX, webcamPanY: s.webcamPanY },
       pages: c.pages.map((pg) => (pg.type !== 'buttons' ? pg : Object.assign({}, pg, { buttons: pg.buttons.map((b) => (b ? Object.assign({}, b, { action: b.action.type === 'page' ? { type: 'page', page: b.action.page } : { type: b.action.type === 'none' ? 'none' : 'run' }, action2: undefined, long: !!(b.action2 && b.action2.type !== 'none') }) : b)) }))),
       social: c.social.accounts.map((a) => ({ id: a.id, platform: a.platform, label: a.label, color: a.color, icon: a.icon, goal: a.goal }))
     };
@@ -100,6 +101,9 @@ function boot() {
     win.on('close', (e) => {
       if (!quitting && store.get().settings.closeToTray) { e.preventDefault(); win.hide(); }
     });
+    win.on('session-end', () => {
+      if (orch) orch.onWindowsShutdown().catch(() => { /* */ });
+    });
     win.on('closed', () => { win = null; });
   }
 
@@ -111,6 +115,24 @@ function boot() {
     return { on: !!s.speakerOn, mutePc: s.speakerMutePc !== false, phone: deck.clientCount > 0, streaming: deck.pcmCount > 0, capture: audio ? { ok: !!audio.status.ok, running: !!audio.status.running, error: audio.status.error || '' } : { ok: false, running: false, error: '' }, muted: !!(pcmute && pcmute.owned), muteError: (pcmute && pcmute.error) || '' };
   }
   function setSpeaker(on) { store.setSettings({ speakerOn: !!on }); syncServices(); pushConfig(); rebuildTray(); }
+  function setWebcam(on) {
+    store.setSettings({ webcamOn: !!on });
+    if (on) {
+      if (orch && adb && adb.state.status === 'connected') orch.restoreIfSaved(adb.state.serial).catch(() => { /* */ });
+      if (webcam && adb && adb.state.status === 'connected' && webcam.findApkPath()) {
+        webcam.syncAndroidApp(adb, deck.port, deck.token).catch(() => { /* */ });
+      }
+    } else if (webcam) {
+      webcam.stopAndroidCam(adb).catch(() => { /* */ });
+    }
+    syncServices(); pushConfig(); rebuildTray();
+  }
+  async function manualBatterySave() {
+    if (!orch) return { ok: false };
+    const r = await orch.applyPowerPolicy({ manual: true });
+    syncServices(); pushConfig(); rebuildTray();
+    return r;
+  }
   async function togglePower(want) {
     const st = orch.powerState();
     let r;
@@ -134,9 +156,11 @@ function boot() {
         { label: 'Abrir Cranko Deck', click: showWindow },
         { label: 'Reenviar painel ao celular', click: () => orch.sendToPhone(), enabled: !pw.off },
         { label: pw.closing ? 'Cancelar desligamento do painel' : pw.off ? 'Ligar painel no celular' : 'Desligar painel do celular', click: () => togglePower() },
+        { label: 'Desligar Deck e economizar bateria', click: () => manualBatterySave() },
         { label: espTrayLabel(), enabled: false },
         { type: 'separator' },
         { label: 'Usar o celular como caixa de som', type: 'checkbox', checked: !!s.speakerOn, click: (i) => setSpeaker(i.checked) },
+        { label: 'Usar o celular como webcam', type: 'checkbox', checked: !!s.webcamOn, click: (i) => setWebcam(i.checked) },
         { label: 'Iniciar com o Windows', type: 'checkbox', checked: s.autoStart, click: (i) => { store.setSettings({ autoStart: i.checked }); applyAutoStart(i.checked); rebuild(); } },
         { type: 'separator' },
         { label: 'Sair', click: () => { quitting = true; app.quit(); } }
@@ -179,7 +203,7 @@ function boot() {
     ipcMain.handle('state:get', () => ({
       version: pkg.version, packaged: app.isPackaged, platform: process.platform,
       adb: adb.snapshot(), server: { port: deck.port, clients: deck.clientCount },
-      settings: store.get().settings, send: orch.lastResult, hwActive: !!hw.latest, power: orch.powerState(), speaker: speakerState()
+      settings: store.get().settings, send: orch.lastResult, hwActive: !!hw.latest, power: orch.powerState(), speaker: speakerState(), webcam: webcam ? webcam.snapshot() : null
     }));
     ipcMain.handle('config:get', () => store.get());
     ipcMain.handle('config:save', (e, pages) => { const had = store.get().pages.some((p) => p.type === 'speaker'); store.setPages(pages); if (!had && store.get().pages.some((p) => p.type === 'speaker') && !store.get().settings.speakerOn) store.setSettings({ speakerOn: true }); rebuildTray(); syncServices(); pushConfig(); return { ok: true }; });
@@ -194,6 +218,10 @@ function boot() {
       if (s.weatherLat !== prev.weatherLat || s.weatherLon !== prev.weatherLon || s.units !== prev.units) weather.refresh(true);
       if (s.socialIntervalMin !== prev.socialIntervalMin) social.start();
       if (s.discordOn !== prev.discordOn || s.discordClientId !== prev.discordClientId) { discord.setActive(false); }
+      const camChanged = Object.keys(patch).some((k) => k.startsWith('webcam') && k !== 'webcamOn');
+      if (camChanged && s.webcamOn && webcam && adb && adb.state.status === 'connected' && webcam.findApkPath()) {
+        webcam.updateAndroidCam(adb, deck.port, deck.token).catch(() => { /* */ });
+      }
       syncServices();
       pushConfig();
       rebuildTray();
@@ -309,6 +337,64 @@ function boot() {
     const lanUrls = () => lanItems().map((x) => x.url);
     ipcMain.handle('lan:info', () => ({ enabled: store.get().settings.lanEnabled, urls: lanUrls(), items: lanItems(), key: store.get().settings.lanKey }));
     ipcMain.handle('lan:newkey', () => { store.setSettings({ lanKey: 'x' }); return { urls: lanUrls() }; });
+
+    // ---- webcam Android -> Windows ----
+    ipcMain.handle('webcam:status', () => webcam.snapshot());
+    ipcMain.handle('webcam:toggle', (e, want) => {
+      const next = typeof want === 'boolean' ? want : !store.get().settings.webcamOn;
+      setWebcam(next);
+      return webcam.snapshot();
+    });
+    ipcMain.handle('webcam:switch', () => {
+      const cur = store.get().settings.webcamFacing || 'environment';
+      const next = cur === 'environment' ? 'user' : 'environment';
+      store.setSettings({ webcamFacing: next, webcamDeviceId: '' });
+      if (store.get().settings.webcamOn && adb && adb.state.status === 'connected' && webcam.findApkPath()) {
+        webcam.updateAndroidCam(adb, deck.port, deck.token).catch(() => { /* */ });
+      }
+      pushConfig();
+      return webcam.snapshot();
+    });
+    ipcMain.handle('webcam:driver:check', () => webcam.checkDriver());
+    ipcMain.handle('webcam:driver:install', () => webcam.installDriver());
+    ipcMain.handle('webcam:driver:uninstall', () => webcam.uninstallDriver());
+    ipcMain.handle('webcam:apk:install', () => webcam.installApk(adb));
+    ipcMain.handle('webcam:apk:build', () => webcam.buildApk());
+    ipcMain.handle('webcam:apk:check', () => webcam.checkApk(adb));
+    ipcMain.handle('webcam:apk:open', () => {
+      const p = webcam.findApkPath();
+      if (!p) return { ok: false, error: 'Nenhum APK gerado encontrado.' };
+      shell.showItemInFolder(p);
+      return { ok: true, path: p };
+    });
+    ipcMain.handle('webcam:apk:copy', () => webcam.copyApkToClipboard());
+    ipcMain.handle('webcam:apk:qr', async () => {
+      const p = webcam.findApkPath();
+      if (!p) return { ok: false, error: 'Gere o APK primeiro.' };
+      if (!store.get().settings.lanEnabled) {
+        store.setSettings({ lanEnabled: true });
+        try {
+          await deck.applyLan();
+          if (adb && adb.state.status === 'connected') adb.ensureReverse(adb.state.serial, deck.port);
+        } catch (err) {
+          return { ok: false, error: 'Não consegui ativar o servidor na rede Wi-Fi: ' + String(err && err.message || err) };
+        }
+      }
+      const s = store.get().settings;
+      const items = lanItems().map((it) => {
+        const base = it.url.replace(/\/\?k=.*$/, '');
+        return { name: it.name, url: base + '/cranko-cam.apk?k=' + s.lanKey };
+      });
+      if (!items.length) return { ok: false, error: 'Nenhum endereço de rede Wi-Fi/LAN encontrado neste PC.' };
+      return { ok: true, name: path.basename(p), version: webcam.generatedApkVersion || '1.2.0', items, url: items[0].url };
+    });
+    ipcMain.handle('power:battery-save', () => manualBatterySave());
+    ipcMain.handle('power:restore', async () => {
+      if (adb.state.status !== 'connected') return { ok: false, error: 'Celular não conectado' };
+      const ok = await orch.restoreIfSaved(adb.state.serial);
+      rebuildTray();
+      return { ok };
+    });
   }
 
   // ---- serviços que só rodam quando precisam (há página no celular e celular conectado) ----
@@ -329,6 +415,11 @@ function boot() {
     const wantDiscord = !off && n > 0 && (hasPage('discord') || discordPressUsed());
     discord.setActive(wantDiscord || !!espNeed.discord || Date.now() < discordTouched);
     if (discord.enabled() === false && discord.state.status !== 'off') discord.setActive(false);
+    if (webcam) {
+      const wantCam = !off && !!store.get().settings.webcamOn;
+      if (wantCam && webcam.driverInstalled) webcam.startBridge();
+      else if (!wantCam) webcam.stopBridge();
+    }
   }
   let discordTouched = 0;
   const discordPressUsed = () => store.get().pages.some((p) => p.type === 'buttons' && p.buttons.some((b) => b && b.action && b.action.type === 'system' && /^discord/.test(b.action.cmd)));
@@ -379,6 +470,8 @@ function boot() {
     discord = new Discord({ getSettings: () => store.get().settings, secrets, fetchFn });
     audio = new AudioCapture({ makeWindow: makeAudioWindow, want: () => !store.get().settings.deckOff && deck.clientCount > 0 && (hasPage('audio') || hasPage('speaker') || store.get().settings.speakerOn) });
     pcmute = new PcMute({ dir: path.join(userData(), 'tools') });
+    webcam = new WebcamService({ dir: path.join(userData(), 'tools'), vendorDir: path.join(ROOT, 'vendor'), appRoot: ROOT, downloadsDir: app.getPath('downloads'), fetchFn, getSettings: () => store.get().settings });
+    webcam.checkDriver().catch(() => { /* */ });
     pcmute.on('owned', (v) => { try { store.setSettings({ pcMutedByApp: !!v }); } catch (_) { /* */ } });
     if (store.get().settings.pcMutedByApp) pcmute.restore();                    // o programa fechou de repente com o PC mudo: devolve o som
     setupAudioSession();
@@ -394,11 +487,19 @@ function boot() {
     audio.on('pcm', (b) => deck.pushPcm(b));
     deck.on('pcm-clients', () => syncServices());
     deck.on('clients', () => syncServices());
+    deck.setCamHandlers({
+      onFrame: (buf, meta) => webcam.pushFrame(buf, meta),
+      onMeta: (m) => webcam.onPhoneMeta(m),
+      onMjpeg: (req, res) => { webcam.addMjpegClient(res); req.on('close', () => webcam.removeMjpegClient(res)); },
+      getApkPath: () => webcam.findApkPath()
+    });
     deck.setCmdHandler(async (name, arg) => {
       if (name === 'media:playpause' || name === 'media:next' || name === 'media:prev') return media.command(name.slice(6));
       if (name === 'speaker:volume') { const v = Math.round(Number(arg)); if (!(v >= 0 && v <= 100)) return { ok: false, error: 'Volume inválido' }; if (store.get().settings.speakerVolume !== v) store.setSettings({ speakerVolume: v }); return { ok: true }; }   // guarda o volume escolhido no celular (sem recarregar o painel)
       if (name === 'discord:mute') return discord.toggle('mute');
       if (name === 'discord:deafen') return discord.toggle('deaf');
+      if (name === 'webcam:stop') { setWebcam(false); return { ok: true }; }
+      if (name === 'webcam:switch') { const cur = store.get().settings.webcamFacing || 'environment'; store.setSettings({ webcamFacing: cur === 'environment' ? 'user' : 'environment', webcamDeviceId: '' }); pushConfig(); return { ok: true }; }
       return { ok: false, error: 'Comando desconhecido' };
     });
     deck.on('hello', (h) => {
@@ -420,7 +521,23 @@ function boot() {
 
     adb = new Adb({ candidates: adbCandidates() });
     adb.port = deck.port;
-    orch = new Orchestrator({ adb, deck, store });
+    adb.on('connected', () => {
+      if (webcam) {
+        webcam.checkApk(adb).then(() => {
+          const s = store.get().settings;
+          if (!s.deckOff && s.webcamOn && webcam.findApkPath()) {
+            webcam.syncAndroidApp(adb, deck.port, deck.token).catch(() => { /* */ });
+          }
+        }).catch(() => { /* */ });
+      }
+    });
+    orch = new Orchestrator({
+      adb, deck, store,
+      onStopMedia: () => {
+        if (store.get().settings.webcamOn) store.setSettings({ webcamOn: false });
+        if (webcam) webcam.stopAndroidCam(adb).catch(() => { /* */ });
+      }
+    });
     orch.attach();
     wireIpc();
     wireEspIpc({ ipcMain, dialog, BrowserWindow, store, secrets, esp: espSvc, onChange: () => { syncServices(); rebuildTray(); } });
@@ -432,6 +549,7 @@ function boot() {
     try {
       powerMonitor.on('lock-screen', pm(() => orch.autoOff('lock')));
       powerMonitor.on('suspend', pm(() => orch.autoOff('suspend')));
+      powerMonitor.on('shutdown', pm(() => orch.onWindowsShutdown()));
       powerMonitor.on('unlock-screen', pm(() => orch.autoOn()));
       powerMonitor.on('resume', pm(() => orch.autoOn()));
     } catch (_) { /* */ }
@@ -448,7 +566,7 @@ function boot() {
     e.preventDefault();
     cleaned = true;
     (async () => {
-      try { espSvc.stop(); adb.stop(); weather.stop(); quotes.stop(); social.stop(); hw.stop(); media.stop(); audio.stop(); discord.stop(); spotify.setActive(false); await Promise.race([pcmute.release(), new Promise((r) => setTimeout(r, 4000))]); await orch.shutdown(); } catch (_) { /* */ }
+      try { espSvc.stop(); adb.stop(); weather.stop(); quotes.stop(); social.stop(); hw.stop(); media.stop(); audio.stop(); discord.stop(); spotify.setActive(false); if (webcam) webcam.stop(); await Promise.race([pcmute.release(), new Promise((r) => setTimeout(r, 4000))]); await orch.shutdown(); } catch (_) { /* */ }
       try { actions.stop(); store.saveNow(); await deck.stop(); } catch (_) { /* */ }
       app.quit();
     })();

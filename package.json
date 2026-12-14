@@ -57,6 +57,30 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "vendor/unity-capture",
+        "to": "unity-capture",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "vendor/android-cam",
+        "to": "android-cam",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "android-cam",
+        "to": "android-cam-src",
+        "filter": [
+          "AndroidManifest.xml",
+          "build-apk.ps1",
+          "src/**/*",
+          "res/**/*"
+        ]
       }
     ],
     "afterPack": "tools/after-pack.js",
@@ -85,6 +109,7 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Cranko Deck",
+      "include": "build/installer.nsh",
       "artifactName": "CrankoDeck-Setup-${version}.exe"
     },
     "portable": {

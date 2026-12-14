@@ -185,7 +185,7 @@
   let down = null;
   document.addEventListener('pointerdown', (e) => {
     lastTouch = Date.now();
-    if (e.target.closest('#confirm') || e.target.closest('#splash') || e.target.closest('#pin') || e.target.closest('#bye') || e.target.closest('#back') || e.target.closest('#lock') || e.target.closest('#volbar')) return;
+    if (e.target.closest('#confirm') || e.target.closest('#splash') || e.target.closest('#pin') || e.target.closest('#bye') || e.target.closest('#back') || e.target.closest('#lock') || e.target.closest('#volbar') || e.target.closest('#cambadge')) return;
     const tile = e.target.closest('.tile');
     down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, t: Date.now(), tile, moved: false, id: e.pointerId, longFired: false };
     if (tile) {
@@ -295,6 +295,9 @@
     bootId = c.bootId; cfg = c;
     if (!ctx) { ctx = XD.makeCtx(c.settings, c.social, {}); ctx.cmd = (name, arg) => api('/api/cmd', { name, arg }); } else { ctx.settings = c.settings; ctx.accounts = c.social; }
     applySpeaker();
+    // Captura de webcam via USB agora usa o app nativo Cranko Cam (Camera2); evita conflito de câmera com o Chrome
+    if (window.XDCAM && !cfg.settings.webcamNativeUsb) window.XDCAM.apply(cfg.settings, TOKEN, (name, arg) => api('/api/cmd', { name, arg }));
+    else if (window.XDCAM) window.XDCAM.stop(false);
     await loadData();
     render();
   }
@@ -312,10 +315,44 @@
     try { const dt = await api('/api/data'); ['weather', 'social', 'hw', 'quotes', 'media', 'discord'].forEach((k) => { if (dt[k] != null) ctx.data[k] = dt[k]; }); } catch (_) { /* */ }
   }
 
+  let lostTimer = 0;
+  let disconnected = false;
+  async function releaseWake() {
+    if (!wake) return;
+    try { await wake.release(); } catch (_) { /* */ }
+    wake = null;
+  }
+  function enterPowerSaveIdle() {
+    lostTimer = 0;
+    disconnected = true;
+    clearInterval(byeT); byeT = 0;
+    releaseWake();
+    try { if (window.XDPCM) window.XDPCM.stop(); } catch (_) { /* */ }
+    try { if (window.XDCAM) window.XDCAM.stop(false); } catch (_) { /* */ }
+    try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen(); } catch (_) { /* */ }
+    try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (_) { /* */ }
+    $('conn').classList.add('hidden');
+    const box = $('bye');
+    box.classList.remove('hidden');
+    box.classList.add('black');
+    try { window.close(); } catch (_) { /* */ }
+  }
+
   function connect() {
     const es = new EventSource('/api/events?t=' + encodeURIComponent(TOKEN));
-    es.onopen = () => { $('conn').classList.add('hidden'); loadConfig().catch(() => { /* */ }); };
-    es.onerror = () => { $('conn').classList.remove('hidden'); };
+    es.onopen = () => {
+      clearTimeout(lostTimer); lostTimer = 0;
+      if (disconnected) { disconnected = false; stopBye(); keepAwake(); }
+      $('conn').classList.add('hidden');
+      loadConfig().catch(() => { /* */ });
+    };
+    es.onerror = () => {
+      if (disconnected) return;
+      $('conn').classList.remove('hidden');
+      if (cfg && cfg.settings.autoManagePhone !== false && !lostTimer) {
+        lostTimer = setTimeout(enterPowerSaveIdle, 12000);
+      }
+    };
     es.addEventListener('bye', (ev) => { try { startBye(JSON.parse(ev.data).sec || 5); } catch (_) { startBye(5); } });
     es.addEventListener('byecancel', () => stopBye());
     es.addEventListener('config', () => { loadConfig().catch(() => { /* */ }); });
@@ -324,6 +361,7 @@
 
   // ---- tela cheia / manter ligado ----
   async function keepAwake() {
+    if (disconnected) return;
     try { if (navigator.wakeLock && document.visibilityState === 'visible') wake = await navigator.wakeLock.request('screen'); } catch (_) { /* */ }
   }
   document.addEventListener('visibilitychange', keepAwake);
