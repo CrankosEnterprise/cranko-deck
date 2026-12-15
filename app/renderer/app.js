@@ -235,6 +235,7 @@
         h('button', { class: 'btn sm', text: '◀', title: 'Mover para a esquerda', onclick: () => movePage(-1) }), h('button', { class: 'btn sm', text: '▶', title: 'Mover para a direita', onclick: () => movePage(1) }),
         h('button', { class: 'btn sm', text: 'Duplicar', onclick: dupPage }),
         h('button', { class: 'btn sm' + (S.pages[S.page].hidden ? ' primary' : ''), text: S.pages[S.page].hidden ? 'É uma pasta ✓' : 'Virar pasta', title: 'Pasta: fica fora do deslize e da troca automática; abra por um botão "Ir para página"', onclick: () => { S.pages[S.page].hidden = !S.pages[S.page].hidden; saveSoon(); renderEditor(); } }),
+        h('button', { class: 'btn sm' + (S.pages[S.page].hideInAuto ? ' primary' : ''), text: S.pages[S.page].hideInAuto ? 'Ocultar na transição automática ✓' : 'Ocultar na transição automática', title: 'Quando ativada, esta tela não entra na rotação automática, mas continua disponível manualmente', onclick: () => { S.pages[S.page].hideInAuto = !S.pages[S.page].hideInAuto; saveSoon(); renderEditor(); } }),
         h('button', { class: 'btn sm', text: '↶ Desfazer', disabled: hist.length < 2, onclick: undo }),
         h('button', { class: 'btn sm', text: 'Renomear', onclick: renamePage }),
         h('button', { class: 'btn sm danger', text: 'Excluir página', onclick: delPage })),

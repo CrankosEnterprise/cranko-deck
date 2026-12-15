@@ -209,7 +209,7 @@ function sanitizePages(raw, n) {
     seen.add(id);
     const type = oneOf(p && p.type, PAGE_TYPES, 'buttons');
     const base = { id, name: str(p && p.name, 30) || ('Página ' + (i + 1)), type,
-      auto: p && typeof p.auto === 'boolean' ? p.auto : true, hidden: !!(p && p.hidden), secs: int(p && p.secs, 0, 3600, 0) };
+      auto: p && typeof p.auto === 'boolean' ? p.auto : true, hidden: !!(p && p.hidden), hideInAuto: !!(p && p.hideInAuto), secs: int(p && p.secs, 0, 3600, 0) };
     if (type === 'buttons') base.buttons = fitButtons(p && p.buttons, n);
     else base.opts = sanitizeOpts(type, p && p.opts);
     return base;

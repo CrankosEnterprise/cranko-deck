@@ -141,7 +141,7 @@
   // ---- troca automática entre páginas ----
   function nextEligible() {
     const n = cfg.pages.length;
-    for (let k = 1; k < n; k++) { const j = (pageIdx + k) % n; if (cfg.pages[j].auto && !cfg.pages[j].hidden) return j; }
+    for (let k = 1; k < n; k++) { const j = (pageIdx + k) % n; if (cfg.pages[j].auto && !cfg.pages[j].hidden && !cfg.pages[j].hideInAuto) return j; }
     return -1;
   }
   setInterval(() => {
@@ -155,7 +155,7 @@
       const j = nextEligible(); if (j >= 0) goPage(j, 1, s.rotateFx);
     } else if (s.rotateIdleSec > 0 && idle >= s.rotateIdleSec * 1000) {
       // parado numa página de botões: volta para a rotação
-      const j = cfg.pages.findIndex((p) => p.auto && !p.hidden); if (j >= 0) goPage(j, 1, s.rotateFx);
+      const j = cfg.pages.findIndex((p) => p.auto && !p.hidden && !p.hideInAuto); if (j >= 0) goPage(j, 1, s.rotateFx);
     }
   }, 500);
 

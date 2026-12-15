@@ -588,12 +588,13 @@
     if (!$('m-confirm').classList.contains('hidden') || !$('m-pin-ov').classList.contains('hidden') || !$('m-editor').classList.contains('hidden')) return;
     const cur = cfg.pages[pageIdx];
     if (!cur || cur.hidden) return;
-    const vis = visibleIndices();
-    if (vis.length < 2) return;
+    const rotPages = visibleIndices().filter((i) => !(cfg.pages[i] && cfg.pages[i].hideInAuto));
+    if (!rotPages.length) return;
+    if (rotPages.length === 1 && rotPages[0] === pageIdx) return;
     const sec = Math.max(3, Number((cur.secs && cur.secs > 0 ? cur.secs : cfg.settings.rotateSec) || 15));
     if (Date.now() - pageSince < sec * 1000) return;
-    const at = vis.indexOf(pageIdx);
-    pageIdx = vis[(at >= 0 ? at + 1 : 0) % vis.length];
+    const at = rotPages.indexOf(pageIdx);
+    pageIdx = at >= 0 ? rotPages[(at + 1) % rotPages.length] : rotPages[0];
     pageSince = Date.now();
     render();
   }, 500);
