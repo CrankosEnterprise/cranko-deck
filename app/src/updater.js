@@ -148,11 +148,16 @@ class Updater extends EventEmitter {
   // o que a atualização de código não cobre: dependências e Electron vêm do instalador
   async compat(remote, cur) {
     const reinstall = []; const notes = [];
-    const basePkg = readJson(path.join(this.boot.baseRoot || '', 'package.json')) || {};
-    let pkg = null; try { pkg = JSON.parse((await this.g(['show', remote + ':package.json'])).out); } catch (_) { /* */ }
-    if (pkg) {
-      if (!same(pkg.dependencies, basePkg.dependencies)) reinstall.push('mudou uma dependência (' + Object.keys(Object.assign({}, pkg.dependencies, basePkg.dependencies)).filter((k) => (pkg.dependencies || {})[k] !== (basePkg.dependencies || {})[k]).join(', ') + ')');
-      if ((pkg.devDependencies || {}).electron !== (basePkg.devDependencies || {}).electron) reinstall.push('mudou a versão do Electron');
+    const pick = (p) => p && { dependencies: p.dependencies || {}, electron: (p.devDependencies || {}).electron || '', build: p.build || null, main: p.main || '' };
+    const show = async (rev) => { try { return pick(JSON.parse((await this.g(['show', rev + ':package.json'])).out)); } catch (_) { return null; } };
+    // o package.json dentro do instalador vem sem devDependencies e build (o electron-builder tira),
+    // então a base é o que o build-info gravou ou, em instaladores antigos, o package.json do commit dele
+    const base = this.boot.base || {};
+    const basePkg = base.pkg || (base.sha && await show(base.sha)) || null;
+    const pkg = await show(remote);
+    if (pkg && basePkg) {
+      if (!same(pkg.dependencies, basePkg.dependencies)) reinstall.push('mudou uma dependência (' + Object.keys(Object.assign({}, pkg.dependencies, basePkg.dependencies)).filter((k) => pkg.dependencies[k] !== basePkg.dependencies[k]).join(', ') + ')');
+      if (pkg.electron !== basePkg.electron) reinstall.push('mudou a versão do Electron');
       if (!same(pkg.build, basePkg.build)) reinstall.push('mudou a configuração do instalador');
       if (pkg.main && pkg.main !== basePkg.main) reinstall.push('mudou o arquivo de início do app');
     }

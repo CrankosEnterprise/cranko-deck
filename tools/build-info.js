@@ -11,5 +11,9 @@ const sha = git('rev-parse', 'HEAD');
 const date = git('log', '-1', '--format=%cI');
 // só conta o que vai para o app; mudanças fora disso não importam
 const dirty = !!git('status', '--porcelain', '--', 'app', 'shared', 'phone', 'assets', 'package.json').split('\n').filter((l) => l && !/app\/build-info\.json$/.test(l)).length;
-fs.writeFileSync(path.join(root, 'app', 'build-info.json'), JSON.stringify({ sha, date, dirty, from: 'installer' }) + '\n');
+// O electron-builder tira scripts, devDependencies e build do package.json que vai no app,
+// então guardamos aqui o que o atualizador precisa comparar para saber se é preciso reinstalar.
+const pj = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const pkg = { dependencies: pj.dependencies || {}, electron: (pj.devDependencies || {}).electron || '', build: pj.build || null, main: pj.main || '' };
+fs.writeFileSync(path.join(root, 'app', 'build-info.json'), JSON.stringify({ sha, date, dirty, from: 'installer', pkg }) + '\n');
 console.log('build-info: ' + (sha ? sha.slice(0, 7) : 'sem git') + (dirty ? ' (com alterações não commitadas)' : ''));
