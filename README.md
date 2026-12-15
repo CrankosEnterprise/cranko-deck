@@ -311,7 +311,9 @@ O Cranko Deck foi projetado para operar localmente com isolamento estrito:
 
 ## 📄 Licença
 
-Este repositório está configurado como projeto privado (`"private": true` em [`package.json`](package.json)) sob a identidade **CrankosEnterprise** e não possui um arquivo de licença de código aberto publicado no momento.
+Copyright © 2026 **CrankosEnterprise**. **Todos os direitos reservados.**
+
+O código-fonte deste repositório é disponibilizado publicamente para visualização, estudo e uso pessoal. Qualquer redistribuição, uso comercial ou publicação de versões derivadas requer autorização prévia por escrito. Consulte o arquivo [`LICENSE`](LICENSE) para os termos completos.
 
 ---
 
