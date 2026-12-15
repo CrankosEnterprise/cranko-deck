@@ -41,7 +41,7 @@ const DEFAULT_SETTINGS = {
   pcShutdownMode: 'max_battery', autoManagePhone: true, powerSavedByApp: false, prevLowPower: '', prevLowPowerSticky: '', prevStayOn: '',
   obsHost: '127.0.0.1', obsPort: 4455, nightOn: false, nightFrom: 22, nightTo: 7, nightDim: 35,
   autoRotate: false, rotateSec: 15, rotateFx: 'fade', rotatePauseSec: 20, rotateIdleSec: 60,
-  miniX: null, miniY: null, miniW: 420, miniH: 320, miniOnTop: true, miniDensity: 'compact'
+  miniX: null, miniY: null, miniW: 420, miniH: 320, miniOnTop: true, miniDensity: 'compact', miniAutoStart: false
 };
 
 function uid(prefix) { return prefix + crypto.randomBytes(5).toString('hex'); }
@@ -105,7 +105,8 @@ function sanitizeSettings(raw) {
     miniX: num(r.miniX, -10000, 10000, null), miniY: num(r.miniY, -10000, 10000, null),
     miniW: int(r.miniW, 220, 2400, d.miniW), miniH: int(r.miniH, 180, 1600, d.miniH),
     miniOnTop: r.miniOnTop === undefined ? d.miniOnTop : bool('miniOnTop'),
-    miniDensity: oneOf(r.miniDensity, ['compact', 'spacious'], d.miniDensity)
+    miniDensity: oneOf(r.miniDensity, ['compact', 'spacious'], d.miniDensity),
+    miniAutoStart: bool('miniAutoStart')
   };
 }
 

@@ -95,9 +95,13 @@ function boot() {
     if (!originWc || !winOpen() || win.webContents !== originWc) winPush('hub:config', Object.assign({ rev: hubRev }, store.get()));
   };
 
-  function applyAutoStart(on) {
-    if (!app.isPackaged) return false;
-    try { app.setLoginItemSettings({ openAtLogin: !!on, path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath, args: ['--hidden'] }); return true; } catch (_) { return false; }
+  function applyAutoStart() {
+    if (!app.isPackaged || !store) return false;
+    const s = store.get().settings;
+    const openAtLogin = !!(s.autoStart || s.miniAutoStart);
+    const args = ['--hidden'];
+    if (s.miniAutoStart) args.push('--mini');
+    try { app.setLoginItemSettings({ openAtLogin, path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath, args }); return true; } catch (_) { return false; }
   }
 
   function showWindow() {
@@ -249,7 +253,7 @@ function boot() {
         { type: 'separator' },
         { label: 'Usar o celular como caixa de som', type: 'checkbox', checked: !!s.speakerOn, click: (i) => setSpeaker(i.checked) },
         { label: 'Usar o celular como webcam', type: 'checkbox', checked: !!s.webcamOn, click: (i) => setWebcam(i.checked) },
-        { label: 'Iniciar com o Windows', type: 'checkbox', checked: s.autoStart, click: (i) => { store.setSettings({ autoStart: i.checked }); applyAutoStart(i.checked); rebuild(); } },
+        { label: 'Iniciar com o Windows', type: 'checkbox', checked: s.autoStart, click: (i) => { store.setSettings({ autoStart: i.checked }); applyAutoStart(); rebuild(); } },
         { type: 'separator' },
         { label: 'Sair', click: () => { quitting = true; app.quit(); } }
       ]));
@@ -317,7 +321,7 @@ function boot() {
       const prev = Object.assign({}, store.get().settings);
       const cfg = store.setSettings(patch);
       const s = cfg.settings;
-      if ('autoStart' in patch) applyAutoStart(s.autoStart);
+      if ('autoStart' in patch || 'miniAutoStart' in patch) applyAutoStart();
       if (s.adbStayAwake !== prev.adbStayAwake && adb.state.status === 'connected') adb.stayAwake(adb.state.serial, s.adbStayAwake);
       if (s.lanEnabled !== prev.lanEnabled) { try { await deck.applyLan(); if (adb.state.status === 'connected') adb.ensureReverse(adb.state.serial, deck.port); } catch (_) { /* */ } }
       if (s.weatherLat !== prev.weatherLat || s.weatherLon !== prev.weatherLon || s.units !== prev.units) weather.refresh(true);
@@ -587,7 +591,7 @@ function boot() {
     store = new Store(path.join(userData(), 'cranko-deck.json'));
     store.load();
     const s0 = store.get().settings;
-    applyAutoStart(s0.autoStart);
+    applyAutoStart();
 
     actions = new Actions({ shell, clipboard, dir: path.join(userData(), 'tools'), fetchFn, hooks: { deckOff: () => togglePower('off'), discordMute: () => discord.toggle('mute'), discordDeafen: () => discord.toggle('deaf'), mediaToggle: () => media.command('playpause') }, getObs: () => ({ host: store.get().settings.obsHost, port: store.get().settings.obsPort, password: secrets.get('obs', 'password') }) });
     secrets = new Secrets({ file: path.join(userData(), 'secrets.json'), safeStorage });
@@ -667,7 +671,12 @@ function boot() {
     wireEspIpc({ ipcMain, dialog, BrowserWindow, store, secrets, esp: espSvc, onChange: () => { syncServices(); rebuildTray(); } });
     espSvc.start();
     buildTray();
-    createWindow(!(hiddenStart() && s0.startHidden));
+    const atLogin = hiddenStart();
+    const showMain = atLogin ? (!!s0.autoStart && !s0.startHidden) : true;
+    createWindow(showMain);
+    if (process.argv.includes('--mini') || (atLogin && !!s0.miniAutoStart)) {
+      openMiniWindow();
+    }
     // bloquear/suspender o PC desliga o painel; desbloquear/voltar liga (se foi o automático que desligou)
     const pm = (fn) => (...a) => { Promise.resolve(fn(...a)).then(() => rebuildTray()).catch(() => { /* */ }); };
     try {

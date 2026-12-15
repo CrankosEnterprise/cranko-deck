@@ -157,6 +157,7 @@
           h('button', { class: 'btn sm primary', text: 'Abrir janela flutuante', onclick: () => inv('mini:open') })
         ),
         rowSwitch('Manter sempre no topo', 'Mantém o Cranko Deck Mini visível sobre os demais programas do Windows', S.settings.miniOnTop !== false, async (x) => { await inv('mini:toggle-ontop', x); S.settings.miniOnTop = x; }),
+        rowSwitch('Iniciar janela flutuante com o Windows', st.packaged ? 'Abre o Cranko Deck Mini automaticamente ao ligar o Windows, sem precisar abrir o app principal' : 'Funciona no app instalado (.exe). No modo de desenvolvimento fica desativado.', !!S.settings.miniAutoStart, async (x) => { await setS({ miniAutoStart: x }); renderHome(); }),
         rowSeg('Disposição dos botões', 'Compacta cabe mais botões em janelas pequenas; Espaçada deixa ícones maiores.', S.settings.miniDensity || 'compact', [['compact', 'Compacta'], ['spacious', 'Espaçada']], async (d) => { await inv('mini:set-density', d); S.settings.miniDensity = d; renderHome(); }),
         rowSwitch('Rotação automática entre páginas', 'Alterna automaticamente entre Principal, Semana, Clima, Relógio e demais páginas do Hub', !!S.settings.autoRotate, async (x) => { await setS({ autoRotate: x }); renderHome(); }),
         (() => {
