@@ -23,17 +23,46 @@ body {
 body[data-density="compact"] { --mini-gap: 8px; --mini-pad: 9px; }
 body[data-density="spacious"] { --mini-gap: 13px; --mini-pad: 13px; }
 
-/* barra superior enxuta */
+/* zona invisível no topo para revelar a barra ao aproximar o mouse */
+.mini-hover-zone {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 14px;
+  z-index: 24;
+  pointer-events: auto;
+}
+
+/* barra superior dinâmica e retrátil (sobreposta ao conteúdo sem deslocar o layout) */
 .mini-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
   height: 34px;
-  flex: none;
+  z-index: 25;
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 0 6px 0 8px;
-  background: rgba(255, 255, 255, .04);
-  border-bottom: 1px solid rgba(255, 255, 255, .08);
+  background: rgba(20, 21, 27, .90);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(255, 255, 255, .10);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .42);
   -webkit-app-region: drag;
+  transform: translateY(-100%);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition: transform .18s cubic-bezier(.22, 1, .36, 1), opacity .15s ease;
+}
+body.bar-open .mini-bar,
+body.editing .mini-bar {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .mini-brand {
@@ -114,6 +143,7 @@ body[data-density="spacious"] { --mini-gap: 13px; --mini-pad: 13px; }
 /* faixa discreta de modo edição */
 .mini-edit-banner {
   flex: none;
+  margin-top: 34px;
   display: flex;
   align-items: center;
   justify-content: space-between;
