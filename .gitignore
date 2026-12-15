@@ -39,3 +39,6 @@ desktop.ini
 firmware/.pio/
 firmware-dist/
 vendor/esptool/
+
+# Commit do build (gerado por tools/build-info.js)
+app/build-info.json

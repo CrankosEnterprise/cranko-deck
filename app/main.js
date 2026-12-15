@@ -3,7 +3,7 @@
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeImage, clipboard, net, safeStorage, powerMonitor, session, desktopCapturer } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeImage, clipboard, net, safeStorage, powerMonitor, session, desktopCapturer, Notification } = require('electron');
 const pkg = require('../package.json');
 const ROOT = path.join(__dirname, '..');   // raiz do projeto (assets/, vendor/, firmware-dist/)
 const { Store } = require('./src/store');
@@ -26,8 +26,9 @@ const { PcMute } = require('./src/pcmute');
 const { WebcamService } = require('./src/webcam');
 const { EspService } = require('./src/esp/service');
 const { wireEspIpc } = require('./src/esp/ipc');
+const { Updater } = require('./src/updater');
 
-const ALLOWED_HOSTS = new Set(['developer.android.com', 'support.google.com']);
+const ALLOWED_HOSTS = new Set(['developer.android.com', 'support.google.com', 'git-scm.com']);
 
 if (!app.requestSingleInstanceLock()) {
   // já existe um Cranko Deck aberto (por exemplo o instalado, iniciado com o Windows): avisa em vez de sair em silêncio,
@@ -40,7 +41,7 @@ function boot() {
   let win = null; let tray = null; let quitting = false; let cleaned = false;
   const actionLog = []; const pushLog = (e) => { actionLog.unshift(e); if (actionLog.length > 60) actionLog.pop(); };
   const pins = { has: () => secrets.has('app', 'pin'), check: (p) => { const v = secrets.get('app', 'pin'); const [salt, hash] = v.split(':'); if (!salt || !hash) return false; const h = require('crypto').scryptSync(String(p), salt, 32).toString('hex'); return require('crypto').timingSafeEqual(Buffer.from(h), Buffer.from(hash)); }, set: (p) => { if (!p) return secrets.set('app', 'pin', ''); const salt = require('crypto').randomBytes(8).toString('hex'); return secrets.set('app', 'pin', salt + ':' + require('crypto').scryptSync(String(p), salt, 32).toString('hex')); } };
-  let store; let deck; let adb; let actions; let orch; let weather; let social; let hw; let secrets; let quotes; let media; let spotify; let discord; let audio; let pcmute; let webcam; let espSvc;
+  let store; let deck; let adb; let actions; let orch; let weather; let social; let hw; let secrets; let quotes; let media; let spotify; let discord; let audio; let pcmute; let webcam; let espSvc; let updater;
   const userData = () => app.getPath('userData');
   const asset = (n) => path.join(ROOT, 'assets', n);
 
@@ -159,13 +160,14 @@ function boot() {
         { label: pw.closing ? 'Cancelar desligamento do painel' : pw.off ? 'Ligar painel no celular' : 'Desligar painel do celular', click: () => togglePower() },
         { label: 'Desligar Deck e economizar bateria', click: () => manualBatterySave() },
         { label: espTrayLabel(), enabled: false },
+        updater && updater.s.status === 'available' && { label: 'Atualização disponível (Ajustes)', click: showWindow },
         { type: 'separator' },
         { label: 'Usar o celular como caixa de som', type: 'checkbox', checked: !!s.speakerOn, click: (i) => setSpeaker(i.checked) },
         { label: 'Usar o celular como webcam', type: 'checkbox', checked: !!s.webcamOn, click: (i) => setWebcam(i.checked) },
         { label: 'Iniciar com o Windows', type: 'checkbox', checked: s.autoStart, click: (i) => { store.setSettings({ autoStart: i.checked }); applyAutoStart(i.checked); rebuild(); } },
         { type: 'separator' },
         { label: 'Sair', click: () => { quitting = true; app.quit(); } }
-      ]));
+      ].filter(Boolean)));
     };
     rebuildTray = rebuild; rebuild();
     tray.on('click', showWindow);
@@ -202,11 +204,17 @@ function boot() {
     ipcMain.handle('win:close', (e) => { const w = winOf(e); if (w) w.close(); });
 
     ipcMain.handle('state:get', () => ({
-      version: pkg.version, packaged: app.isPackaged, platform: process.platform,
+      version: pkg.version, packaged: app.isPackaged, platform: process.platform, update: updater ? updater.snapshot() : null,
       adb: adb.snapshot(), server: { port: deck.port, clients: deck.clientCount },
       settings: store.get().settings, send: orch.lastResult, hwActive: !!hw.latest, power: orch.powerState(), speaker: speakerState(), webcam: webcam ? webcam.snapshot() : null
     }));
     ipcMain.handle('config:get', () => store.get());
+    // atualizações (app/src/updater.js): reinicia para trocar o código; o boot escolhe a versão
+    const restart = () => { quitting = true; app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--hidden') }); app.quit(); };
+    ipcMain.handle('update:check', () => updater.check(true));
+    ipcMain.handle('update:apply', async () => { const r = await updater.apply(); if (r.ok) setTimeout(restart, 600); return r; });
+    ipcMain.handle('update:rollback', () => { const r = updater.rollback(); if (r.ok) setTimeout(restart, 600); return r; });
+    ipcMain.handle('update:dismiss', () => { updater.dismissRollback(); return { ok: true }; });
     ipcMain.handle('config:save', (e, pages) => { const had = store.get().pages.some((p) => p.type === 'speaker'); store.setPages(pages); if (!had && store.get().pages.some((p) => p.type === 'speaker') && !store.get().settings.speakerOn) store.setSettings({ speakerOn: true }); rebuildTray(); syncServices(); pushConfig(); return { ok: true }; });
     ipcMain.handle('settings:set', async (e, patch) => {
       patch = patch && typeof patch === 'object' ? patch : {};
@@ -455,6 +463,14 @@ function boot() {
   app.whenReady().then(async () => {
     store = new Store(path.join(userData(), 'cranko-deck.json'));
     store.load();
+    updater = new Updater({ boot: global.__crankoBoot || { baseRoot: ROOT, base: {} }, userData: userData(), packaged: app.isPackaged });
+    updater.on('change', () => rebuildTray());
+    updater.on('available', (u) => {
+      try {
+        const n = new Notification({ title: 'Cranko Deck: atualização disponível', body: (u.total ? u.total + (u.total === 1 ? ' novidade' : ' novidades') : 'Versão nova') + '. Abra Ajustes › Atualizações e clique em Atualizar.', icon: asset('icon-512.png') });
+        n.on('click', showWindow); n.show();
+      } catch (_) { /* */ }
+    });
     const s0 = store.get().settings;
     applyAutoStart(s0.autoStart);
 
@@ -545,6 +561,7 @@ function boot() {
     espSvc.start();
     buildTray();
     createWindow(!(hiddenStart() && s0.startHidden));
+    updater.start();
     // bloquear/suspender o PC desliga o painel; desbloquear/voltar liga (se foi o automático que desligou)
     const pm = (fn) => (...a) => { Promise.resolve(fn(...a)).then(() => rebuildTray()).catch(() => { /* */ }); };
     try {
@@ -567,7 +584,7 @@ function boot() {
     e.preventDefault();
     cleaned = true;
     (async () => {
-      try { espSvc.stop(); adb.stop(); weather.stop(); quotes.stop(); social.stop(); hw.stop(); media.stop(); audio.stop(); discord.stop(); spotify.setActive(false); if (webcam) webcam.stop(); await Promise.race([pcmute.release(), new Promise((r) => setTimeout(r, 4000))]); await orch.shutdown(); } catch (_) { /* */ }
+      try { updater.stop(); espSvc.stop(); adb.stop(); weather.stop(); quotes.stop(); social.stop(); hw.stop(); media.stop(); audio.stop(); discord.stop(); spotify.setActive(false); if (webcam) webcam.stop(); await Promise.race([pcmute.release(), new Promise((r) => setTimeout(r, 4000))]); await orch.shutdown(); } catch (_) { /* */ }
       try { actions.stop(); store.saveNow(); await deck.stop(); } catch (_) { /* */ }
       app.quit();
     })();

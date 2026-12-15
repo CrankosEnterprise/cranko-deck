@@ -562,6 +562,70 @@
       h('div', { class: 'group', style: { marginTop: '14px' } }, rowSwitch('Vibrar ao tocar', 'Retorno tátil no celular', s.haptics, (x) => setS({ haptics: x }))));
   }
 
+  // ---------- ATUALIZAÇÕES (app/src/updater.js) ----------
+  const hhmm = (t) => { try { return new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; } };
+  const ddmm = (t) => { try { return new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; } };
+  function updateChip() {
+    const u = S.state && S.state.update; const c = $('upd-chip'); if (!c) return;
+    c.hidden = !(u && u.status === 'available' && !u.reinstall.length);
+    $('ver').textContent = 'v' + S.state.version + (u && u.current.short ? ' · ' + u.current.short + (u.current.dirty ? '*' : '') : '');
+  }
+  function updateSection() {
+    const u = S.state.update; const out = [h('div', { class: 'group-title', text: 'Atualizações' })];
+    if (!u || !u.enabled) {
+      out.push(h('div', { class: 'group' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 't', text: 'Atualizar pelo GitHub' }), h('div', { class: 'd', text: 'Funciona no app instalado. No modo de desenvolvimento o app já roda o código da pasta.' })))));
+      return out;
+    }
+    const busy = !!u.busy || u.status === 'applying' || u.status === 'restart';
+    const check = async () => { const r = await inv('update:check'); S.state.update = r; renderSettings(); updateChip(); };
+    const apply = async () => {
+      const ok = await modal({ title: 'Atualizar agora?', text: 'O Cranko Deck vai baixar a versão nova e reiniciar. Leva poucos segundos. Se ela não abrir direito, o app volta sozinho para a versão atual.', okText: 'Atualizar e reiniciar' });
+      if (!ok) return;
+      const r = await inv('update:apply'); if (!r.ok) toast(r.error, true); else toast('Reiniciando com a versão nova…');
+    };
+    const rollback = async () => {
+      const ok = await modal({ title: 'Voltar para a versão anterior?', text: 'O app reinicia com a versão anterior e não oferece esta de novo até sair um commit mais novo.', okText: 'Voltar e reiniciar', danger: true });
+      if (!ok) return;
+      const r = await inv('update:rollback'); if (!r.ok) toast(r.error, true);
+    };
+    const cur = u.current;
+    const curT = cur.sha ? 'Versão ' + cur.short + (cur.dirty ? ' (com alterações locais)' : '') : 'Versão sem identificação';
+    const curD = [cur.fromUpdate ? 'Atualizada pelo app' : 'Do instalador', u.currentSubject, cur.date && ddmm(cur.date)].filter(Boolean).join(' · ');
+    const n = u.total || u.commits.length;
+    const msg = {
+      idle: 'Ainda não verificado. O app confere sozinho a cada 30 minutos.',
+      checking: 'Verificando no GitHub…',
+      uptodate: 'Está em dia' + (u.checkedAt ? ' · verificado às ' + hhmm(u.checkedAt) : ''),
+      available: u.reinstall.length ? 'Há uma versão nova, mas ela precisa de reinstalação' : n + (n === 1 ? ' novidade disponível' : ' novidades disponíveis'),
+      bad: 'A versão mais nova foi desfeita porque não abriu direito. Aguardando o próximo commit.',
+      auth: 'O Git deste PC não está com acesso ao repositório. Clique em "Entrar no GitHub" e faça login na janela que abrir.',
+      nogit: 'O Git não está instalado neste PC. Instale o Git para Windows e faça login no GitHub uma vez.',
+      error: u.error || 'Falha ao verificar',
+      applying: 'Baixando e preparando a versão nova…',
+      restart: 'Reiniciando…'
+    }[u.status] || '';
+    const tone = { available: 'ok', uptodate: 'ok', auth: 'warn', nogit: 'warn', error: 'bad', bad: 'warn' }[u.status];
+    const acts = [];
+    if (u.status === 'nogit') acts.push(h('button', { class: 'btn sm', text: 'Baixar o Git', onclick: () => inv('open:external', 'https://git-scm.com/download/win') }));
+    acts.push(h('button', { class: 'btn sm', disabled: busy, text: u.status === 'auth' ? 'Entrar no GitHub' : u.status === 'checking' ? 'Verificando…' : 'Verificar agora', onclick: check }));
+    if (u.status === 'available' && !u.reinstall.length) acts.push(h('button', { class: 'btn sm primary', disabled: busy, text: 'Atualizar', onclick: apply }));
+    const g = h('div', { class: 'group' },
+      h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 't', text: curT }), h('div', { class: 'd', text: curD }))),
+      h('div', { class: 'row' }, tone && h('span', { class: 'dot ' + tone }), h('div', { class: 'grow' }, h('div', { class: 't', text: msg })), acts));
+    if (u.rolledBack) g.append(h('div', { class: 'row' }, h('span', { class: 'dot warn' }), h('div', { class: 'grow' }, h('div', { class: 't', text: 'A versão ' + u.rolledBack + ' não abriu direito' }), h('div', { class: 'd', text: 'O app voltou sozinho para a versão anterior.' })), h('button', { class: 'btn sm', text: 'OK', onclick: async () => { await inv('update:dismiss'); S.state = await inv('state:get'); renderSettings(); } })));
+    if (u.status === 'available' && u.reinstall.length) g.append(h('div', { class: 'row' }, h('span', { class: 'dot warn' }), h('div', { class: 'grow' }, h('div', { class: 't', text: 'Gere o instalador de novo (npm run build) e reinstale' }), h('div', { class: 'd', text: 'Motivo: ' + u.reinstall.join('; ') + '.' }))));
+    if (u.status === 'available') for (const t of u.notes) g.append(h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 'd', text: t }))));
+    if (cur.fromUpdate || u.canRollback) g.append(h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 't', text: 'Voltar para a versão anterior' }), h('div', { class: 'd', text: 'Se algo parou de funcionar depois de atualizar' })), h('button', { class: 'btn sm', disabled: busy, text: 'Voltar', onclick: rollback })));
+    out.push(g);
+    if ((u.status === 'available' || u.status === 'bad') && u.commits.length) {
+      const list = h('div', { class: 'group', style: { marginTop: '8px' } });
+      u.commits.slice(0, 8).forEach((c) => list.append(h('div', { class: 'upd-commit' }, h('code', { text: c.sha }), h('span', { class: 's', text: c.subject }), h('span', { class: 'w', text: ddmm(c.date) }))));
+      if (u.commits.length > 8 || n > 8) list.append(h('div', { class: 'upd-commit' }, h('span', { class: 'w', text: 'e mais ' + (Math.max(n, u.commits.length) - 8) + '…' })));
+      out.push(h('div', { class: 'mini', style: { margin: '10px 0 0 12px' }, text: 'O que muda' }), list);
+    }
+    return out;
+  }
+
   // ---------- AJUSTES ----------
   function renderSettings() {
     const v = $('view'); v.textContent = ''; const s = S.settings; const st = S.state;
@@ -569,6 +633,7 @@
     const browser = h('select', { style: { width: '180px' } }, [['auto', 'Padrão do celular'], ['chrome', 'Google Chrome'], ['samsung', 'Samsung Internet']].map(([id, l]) => h('option', { value: id, text: l, selected: s.phoneBrowser === id })));
     browser.addEventListener('change', () => set({ phoneBrowser: browser.value }));
     v.append(h('h1', { class: 'h1', text: 'Ajustes' }), h('p', { class: 'sub', text: 'Inicialização automática e comportamento com o celular.' }),
+      ...updateSection(),
       h('div', { class: 'group-title', text: 'Windows' }),
       h('div', { class: 'group' },
         rowSwitch('Iniciar com o Windows', st.packaged ? 'Abre em segundo plano e já ativa o painel se o celular estiver conectado.' : 'Funciona no app instalado (.exe). No modo de desenvolvimento fica desligado.', s.autoStart, (x) => set({ autoStart: x })),
@@ -639,9 +704,10 @@
       const st = await inv('state:get');
       const a = st.adb;
       const w = st.webcam || {};
-      const sig = JSON.stringify([a.status, a.serial, a.model, a.battery, a.adbFound, st.server.clients, st.server.port, st.send, st.speaker, st.settings && st.settings.speakerOn, st.settings && st.settings.powerSavedByApp, w.on, w.driverInstalled, w.driverBusy, w.apkInstalled, w.apkCameraGranted, w.apkBusy, w.apkBuildBusy, w.apkBuildStep, w.apkName, w.bridgeState, w.phoneState, w.facing, w.res, w.fpsTarget, w.receiving]);
+      const u = st.update || {};
+      const sig = JSON.stringify([u.status, u.busy, u.remote, u.error, u.rolledBack, u.checkedAt, a.status, a.serial, a.model, a.battery, a.adbFound, st.server.clients, st.server.port, st.send, st.speaker, st.settings && st.settings.speakerOn, st.settings && st.settings.powerSavedByApp, w.on, w.driverInstalled, w.driverBusy, w.apkInstalled, w.apkCameraGranted, w.apkBusy, w.apkBuildBusy, w.apkBuildStep, w.apkName, w.bridgeState, w.phoneState, w.facing, w.res, w.fpsTarget, w.receiving]);
       S.state = st;
-      chip();
+      chip(); updateChip();
       if (sig !== S.sig) { S.sig = sig; if (S.view === 'home') renderHome(); if (S.view === 'settings') renderSettings(); if (S.view === 'camera' && window.XDUI && XDUI.renderCamera) XDUI.renderCamera($('view')); }
     } catch (_) { /* janela fechando */ }
   }
@@ -652,7 +718,8 @@
       S.settings = cfg.settings; S.pages = cfg.pages; S.social = (cfg.social && cfg.social.accounts) || []; S.state = st; S.sys = sys || {}; if (!hist.length) hist.push(JSON.stringify(S.pages));
     } catch (e) { document.body.textContent = 'Erro ao iniciar: ' + e.message; return; }
     applyAccent();
-    $('ver').textContent = 'v' + S.state.version;
+    $('ver').textContent = 'v' + S.state.version; updateChip();
+    $('upd-chip').onclick = () => setView('settings');
     $('b-close').onclick = () => inv('win:close'); $('b-min').onclick = () => inv('win:minimize'); $('b-max').onclick = () => inv('win:maximize');
     window.addEventListener('dragover', (e) => e.preventDefault()); window.addEventListener('drop', (e) => e.preventDefault());
     window.addEventListener('blur', () => $('lights').classList.add('inactive')); window.addEventListener('focus', () => $('lights').classList.remove('inactive'));

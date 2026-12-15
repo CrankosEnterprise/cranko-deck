@@ -36,6 +36,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .nav-badge { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; box-shadow: inset 0 .5px 0 rgba(255,255,255,.35), 0 1px 2px rgba(0,0,0,.35); }
 .nav-badge svg { width: 15px; height: 15px; color: #fff; }
 .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
+.upd-chip { border: 0; padding: 8px 10px; border-radius: 10px; background: var(--accent); color: #fff; font: inherit; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; } .upd-chip:hover { filter: brightness(1.1); } .upd-chip[hidden] { display: none; }
+.upd-commit { display: flex; gap: 10px; align-items: baseline; padding: 7px 14px; font-size: 12.5px; } .upd-commit + .upd-commit { border-top: 1px solid var(--sep); }
+.upd-commit code { font-family: Consolas, monospace; font-size: 11.5px; color: var(--text3); } .upd-commit .s { flex: 1; min-width: 0; } .upd-commit .w { font-size: 11px; color: var(--text3); white-space: nowrap; }
 .dev { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.05); font-size: 12px; color: var(--text2); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #636366; flex: none; }
 .dot.ok { background: var(--green); box-shadow: 0 0 8px var(--green); } .dot.warn { background: var(--orange); } .dot.bad { background: var(--red); } .dot.pulse { animation: pulse 1.4s ease-in-out infinite; }
