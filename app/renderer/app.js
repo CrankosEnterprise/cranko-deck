@@ -124,6 +124,7 @@
     if (pw.closing) { tone = 'warn'; pill = 'Desligando…'; title = 'Desligando o painel em ' + pw.left + ' s'; msg = 'O celular mostra a contagem. Depois o navegador fecha e a tela apaga.'; acts.unshift(h('button', { class: 'btn danger', text: 'Cancelar desligamento', onclick: () => inv('deck:toggle') })); }
     else if (pw.off) { tone = 'warn'; pill = 'Painel desligado'; title = 'Painel desligado'; msg = 'Nada abre sozinho no celular enquanto estiver desligado. Clique em Ligar para acordar o celular e abrir o painel.'; acts.unshift(h('button', { class: 'btn primary', text: '⏻ Ligar painel', onclick: async () => { const r = await inv('deck:toggle'); if (r && r.ok === false && r.error) toast(r.error, true); } })); }
     else acts.push(h('button', { class: 'btn', text: '⏻ Desligar painel', title: 'Contagem na tela, fecha o navegador do celular e apaga a tela', onclick: () => inv('deck:toggle') }));
+    acts.push(h('button', { class: 'btn', text: 'Abrir janela flutuante', onclick: () => inv('mini:open') }));
     acts.push(h('button', { class: 'btn', text: 'Conectar por Wi‑Fi (QR)', onclick: () => window.XDUI && XDUI.showQr && XDUI.showQr() }));
     if (st.send && st.send.ok === false) msg += '  ⚠ ' + st.send.error;
 
@@ -145,6 +146,40 @@
     ];
     v.append(h('div', { class: 'group-title', text: 'Conexão' }),
       h('div', { class: 'group' }, rows.map((r) => h('div', { class: 'row' }, tick(r[2]), h('div', { class: 'grow t', text: r[0] }), h('div', { class: 'val', text: r[1] })))));
+
+    v.append(h('div', { class: 'group-title', text: 'Cranko Deck Mini (janela flutuante)' }),
+      h('div', { class: 'group' },
+        h('div', { class: 'row' },
+          h('div', { class: 'grow' },
+            h('div', { class: 't', text: 'Usar o Hub diretamente no Windows' }),
+            h('div', { class: 'd', text: 'Abre uma janela independente, compacta e redimensionável com todos os seus botões e páginas.' })
+          ),
+          h('button', { class: 'btn sm primary', text: 'Abrir janela flutuante', onclick: () => inv('mini:open') })
+        ),
+        rowSwitch('Manter sempre no topo', 'Mantém o Cranko Deck Mini visível sobre os demais programas do Windows', S.settings.miniOnTop !== false, async (x) => { await inv('mini:toggle-ontop', x); S.settings.miniOnTop = x; }),
+        rowSwitch('Iniciar janela flutuante com o Windows', st.packaged ? 'Abre o Cranko Deck Mini automaticamente ao ligar o Windows, sem precisar abrir o app principal' : 'Funciona no app instalado (.exe). No modo de desenvolvimento fica desativado.', !!S.settings.miniAutoStart, async (x) => { await setS({ miniAutoStart: x }); renderHome(); }),
+        rowSeg('Disposição dos botões', 'Compacta cabe mais botões em janelas pequenas; Espaçada deixa ícones maiores.', S.settings.miniDensity || 'compact', [['compact', 'Compacta'], ['spacious', 'Espaçada']], async (d) => { await inv('mini:set-density', d); S.settings.miniDensity = d; renderHome(); }),
+        rowSwitch('Rotação automática entre páginas', 'Alterna automaticamente entre Principal, Semana, Clima, Relógio e demais páginas do Hub', !!S.settings.autoRotate, async (x) => { await setS({ autoRotate: x }); renderHome(); }),
+        (() => {
+          let rt = 0;
+          const inp = h('input', { type: 'number', min: 3, max: 3600, value: S.settings.rotateSec || 15, style: { width: '76px', textAlign: 'center' } });
+          inp.addEventListener('input', () => {
+            clearTimeout(rt);
+            rt = setTimeout(() => {
+              const n = Math.max(3, Math.min(3600, Math.round(Number(inp.value))));
+              if (Number.isFinite(n)) setS({ rotateSec: n });
+            }, 400);
+          });
+          return h('div', { class: 'row' },
+            h('div', { class: 'grow' },
+              h('div', { class: 't', text: 'Intervalo da rotação (segundos)' }),
+              h('div', { class: 'd', text: 'Tempo em cada página antes de avançar para a próxima (mínimo 3 s)' })
+            ),
+            inp,
+            h('span', { style: { fontSize: '12px', opacity: '.7', marginLeft: '6px' }, text: 's' })
+          );
+        })()
+      ));
 
     // caixa de som: interruptor bem à vista e o que está acontecendo com o som
     const sp = st.speaker || { on: false };
@@ -201,6 +236,7 @@
         h('button', { class: 'btn sm', text: '◀', title: 'Mover para a esquerda', onclick: () => movePage(-1) }), h('button', { class: 'btn sm', text: '▶', title: 'Mover para a direita', onclick: () => movePage(1) }),
         h('button', { class: 'btn sm', text: 'Duplicar', onclick: dupPage }),
         h('button', { class: 'btn sm' + (S.pages[S.page].hidden ? ' primary' : ''), text: S.pages[S.page].hidden ? 'É uma pasta ✓' : 'Virar pasta', title: 'Pasta: fica fora do deslize e da troca automática; abra por um botão "Ir para página"', onclick: () => { S.pages[S.page].hidden = !S.pages[S.page].hidden; saveSoon(); renderEditor(); } }),
+        h('button', { class: 'btn sm' + (S.pages[S.page].hideInAuto ? ' primary' : ''), text: S.pages[S.page].hideInAuto ? 'Ocultar na transição automática ✓' : 'Ocultar na transição automática', title: 'Quando ativada, esta tela não entra na rotação automática, mas continua disponível manualmente', onclick: () => { S.pages[S.page].hideInAuto = !S.pages[S.page].hideInAuto; saveSoon(); renderEditor(); } }),
         h('button', { class: 'btn sm', text: '↶ Desfazer', disabled: hist.length < 2, onclick: undo }),
         h('button', { class: 'btn sm', text: 'Renomear', onclick: renamePage }),
         h('button', { class: 'btn sm danger', text: 'Excluir página', onclick: delPage })),
@@ -780,6 +816,22 @@
     window.addEventListener('dragover', (e) => e.preventDefault()); window.addEventListener('drop', (e) => e.preventDefault());
     window.addEventListener('blur', () => $('lights').classList.add('inactive')); window.addEventListener('focus', () => $('lights').classList.remove('inactive'));
     window.addEventListener('beforeunload', () => { if (saveTimer) inv('config:save', S.pages); });
+    if (window.api && window.api.on) {
+      window.api.on('hub:config', (cfg) => {
+        if (!cfg || !cfg.settings || !Array.isArray(cfg.pages)) return;
+        if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
+        S.settings = cfg.settings;
+        S.pages = cfg.pages;
+        if (cfg.social && Array.isArray(cfg.social.accounts)) S.social = cfg.social.accounts;
+        if (S.page >= S.pages.length) S.page = 0;
+        if (S.sel >= 0 && (!S.pages[S.page] || !S.pages[S.page].buttons || !S.pages[S.page].buttons[S.sel])) S.sel = -1;
+        applyAccent();
+        if (S.view === 'home') renderHome();
+        else if (S.view === 'buttons') renderEditor();
+        else if (S.view === 'look') renderLook();
+        else if (S.view === 'settings') renderSettings();
+      });
+    }
     renderNav(); chip(); render();
     setInterval(poll, 1000);
   }

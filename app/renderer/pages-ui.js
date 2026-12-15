@@ -100,6 +100,7 @@
     const on = S.settings.autoRotate;
     box.append(h('h4', { text: 'Troca automática' }),
       toggleRow('Entrar na troca automática', page.auto !== false && !!page.auto, (v) => { page.auto = v; U.saveSoon(); }),
+      toggleRow('Ocultar na transição automática', !!page.hideInAuto, (v) => { page.hideInAuto = v; U.saveSoon(); }),
       field('Tempo nesta página (segundos, 0 = padrão)', num(page.secs || 0, 0, 3600, (v) => { page.secs = v || 0; U.saveSoon(); })),
       h('p', { class: 'note', text: on ? 'A troca está ligada em Ajustes › Troca automática de páginas.' : 'A troca está desligada. Ligue em Ajustes › Troca automática de páginas.' }));
     return box;
