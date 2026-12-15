@@ -5,6 +5,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const EventEmitter = require('events');
+const nativeHelper = require('./native-helper');
 
 const PS1 = `
 Add-Type -TypeDefinition @"
@@ -94,11 +95,17 @@ class PcMute extends EventEmitter {
   }
   _spawn() {
     if (this.child || this.platform !== 'win32') return !!this.child;
-    let file = '';
-    try { fs.mkdirSync(this.dir, { recursive: true }); file = path.join(this.dir, 'xd-mute.ps1'); fs.writeFileSync(file, '﻿' + PS1, 'utf8'); } catch (_) { this.error = 'Não consegui preparar o controle de volume'; return false; }
     let c;
-    try { c = this.spawnFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); }
-    catch (_) { this.error = 'PowerShell indisponível'; return false; }
+    const nat = nativeHelper.spec('mute');   // worker nativo (mesmo protocolo); sem ele, o PowerShell de sempre
+    if (nat) {
+      try { c = this.spawnFn(nat.file, nat.args, { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); } catch (_) { c = null; }
+    }
+    if (!c) {
+      let file = '';
+      try { fs.mkdirSync(this.dir, { recursive: true }); file = path.join(this.dir, 'xd-mute.ps1'); fs.writeFileSync(file, '﻿' + PS1, 'utf8'); } catch (_) { this.error = 'Não consegui preparar o controle de volume'; return false; }
+      try { c = this.spawnFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); }
+      catch (_) { this.error = 'PowerShell indisponível'; return false; }
+    }
     this.child = c; this.buf = '';
     c.stdout.on('data', (d) => this._data(String(d)));
     const gone = () => { if (this.child === c) { this.child = null; const w = this.waiting; this.waiting = []; w.forEach((x) => x('err')); } };

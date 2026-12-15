@@ -4,21 +4,29 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const EventEmitter = require('events');
+const nativeHelper = require('../native-helper');
 
 class PsWorker extends EventEmitter {
-  constructor({ dir, name, script, timeoutMs, stream }) {
+  // native: modo do worker nativo equivalente (src/helper/cranko-helper.cs); usado no lugar do PowerShell quando está pronto
+  constructor({ dir, name, script, timeoutMs, stream, native }) {
     super();
-    this.dir = dir; this.name = name; this.script = script; this.timeout = timeoutMs || 8000; this.stream = !!stream;
+    this.dir = dir; this.name = name; this.script = script; this.native = native || ''; this.timeout = timeoutMs || 8000; this.stream = !!stream;
     this.child = null; this.buf = ''; this.waiting = []; this.chain = Promise.resolve(); this.error = '';
   }
   start() {
     if (this.child) return true;
     if (process.platform !== 'win32') { this.error = 'Só funciona no Windows'; return false; }
-    let file;
-    try { fs.mkdirSync(this.dir, { recursive: true }); file = path.join(this.dir, this.name + '.ps1'); fs.writeFileSync(file, '﻿[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n' + this.script, 'utf8'); } catch (_) { this.error = 'Não consegui preparar ' + this.name; return false; }
     let c;
-    try { c = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); }
-    catch (_) { this.error = 'PowerShell indisponível'; return false; }
+    const nat = this.native && nativeHelper.spec(this.native);
+    if (nat) {
+      try { c = spawn(nat.file, nat.args, { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); } catch (_) { c = null; }
+    }
+    if (!c) {
+      let file;
+      try { fs.mkdirSync(this.dir, { recursive: true }); file = path.join(this.dir, this.name + '.ps1'); fs.writeFileSync(file, '﻿[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n' + this.script, 'utf8'); } catch (_) { this.error = 'Não consegui preparar ' + this.name; return false; }
+      try { c = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', file], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); }
+      catch (_) { this.error = 'PowerShell indisponível'; return false; }
+    }
     this.child = c; this.buf = '';
     c.stdout.on('data', (d) => this._data(String(d)));
     const gone = () => { if (this.child === c) { this.child = null; const w = this.waiting; this.waiting = []; w.forEach((x) => x(null)); this.emit('exit'); } };

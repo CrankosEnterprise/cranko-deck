@@ -24,7 +24,7 @@ while ($true) {
 class Foreground extends EventEmitter {
   constructor({ dir }) {
     super();
-    this.w = new PsWorker({ dir, name: 'xd-foreground', script: PS1, stream: true });
+    this.w = new PsWorker({ dir, name: 'xd-foreground', script: PS1, stream: true, native: 'fg' });
     this.exe = '';
     this.w.on('line', (l) => { const exe = l.trim() ? l.trim().toLowerCase() + '.exe' : ''; if (exe === 'electron.exe' || exe === 'cranko deck.exe') return; if (exe !== this.exe) { this.exe = exe; this.emit('change', exe); } });
     this.w.on("exit", () => { if (this.active) setTimeout(() => this.active && this.w.start(), 3000); });

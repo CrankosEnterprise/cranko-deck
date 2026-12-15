@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const { obsCommand } = require('./obs');
+const nativeHelper = require('./native-helper');
 
 // ---------- teclas ----------
 const EXT = 256; // marca de "tecla estendida" (setas, Home, End...)
@@ -59,10 +60,14 @@ class KeyWorker {
   constructor({ dir, spawnFn }) { this.dir = dir; this.spawnFn = spawnFn || spawn; this.proc = null; }
   _ensure() {
     if (this.proc && !this.proc.killed && this.proc.exitCode === null) return this.proc;
-    fs.mkdirSync(this.dir, { recursive: true });
-    const file = path.join(this.dir, 'key-worker.ps1');
-    fs.writeFileSync(file, '﻿' + WORKER_PS1);
-    this.proc = this.spawnFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+    const nat = nativeHelper.spec('keys');   // worker nativo (mesmo protocolo); sem ele, o PowerShell de sempre
+    if (nat) this.proc = this.spawnFn(nat.file, nat.args, { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+    else {
+      fs.mkdirSync(this.dir, { recursive: true });
+      const file = path.join(this.dir, 'key-worker.ps1');
+      fs.writeFileSync(file, '﻿' + WORKER_PS1);
+      this.proc = this.spawnFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+    }
     this.proc.on('error', () => { this.proc = null; });
     this.proc.on('exit', () => { this.proc = null; });
     if (this.proc.stdin) this.proc.stdin.on('error', () => { /* worker morreu */ });

@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const EventEmitter = require('events');
 const { spawn } = require('child_process');
+const nativeHelper = require('./native-helper');
 
 // PowerShell fixo e persistente (SMTC = controles de mídia do Windows). Imprime uma linha JSON por segundo.
 const WORKER_PS1 = `
@@ -215,11 +216,17 @@ class MediaService extends EventEmitter {
   _start() {
     if (this.child || this.platform !== 'win32') return;
     if (Date.now() < this.restartAt) return;
-    let file = '';
-    try { fs.mkdirSync(this.dir, { recursive: true }); file = path.join(this.dir, 'xd-media.ps1'); fs.writeFileSync(file, '﻿' + WORKER_PS1, 'utf8'); } catch (e) { this.winError = 'Não consegui preparar o leitor de mídia'; return; }
     let c;
-    try { c = this.spawnFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', file], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); }
-    catch (e) { this.winError = 'PowerShell indisponível'; return; }
+    const nat = nativeHelper.spec('media');   // worker nativo (mesmo JSON); sem ele, o PowerShell de sempre
+    if (nat) {
+      try { c = this.spawnFn(nat.file, nat.args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); } catch (_) { c = null; }
+    }
+    if (!c) {
+      let file = '';
+      try { fs.mkdirSync(this.dir, { recursive: true }); file = path.join(this.dir, 'xd-media.ps1'); fs.writeFileSync(file, '﻿' + WORKER_PS1, 'utf8'); } catch (e) { this.winError = 'Não consegui preparar o leitor de mídia'; return; }
+      try { c = this.spawnFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', file], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); }
+      catch (e) { this.winError = 'PowerShell indisponível'; return; }
+    }
     this.child = c; this.buf = '';
     c.stdout.on('data', (d) => this._data(String(d)));
     c.on('error', () => { this.winError = 'PowerShell indisponível'; this.child = null; });
