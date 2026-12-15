@@ -627,13 +627,69 @@
   }
 
   // ---------- AJUSTES ----------
+  // As seções são montadas como antes (título + grupo) e depois distribuídas
+  // em categorias, mostradas uma de cada vez com um submenu à esquerda.
+  const SET_CATS = [
+    { id: 'geral', name: 'Geral', desc: 'Atualizações, Windows e ajuda', glyph: 'sliders', color: '#8E8E93', titles: ['Atualizações', 'Windows', 'Registro e ajuda'] },
+    { id: 'celular', name: 'Celular', desc: 'Cabo, tela e desligamento', glyph: 'power', color: '#30D158', titles: ['Celular', 'Comportamento ao desligar o computador', 'Desligar o painel'] },
+    { id: 'rede', name: 'Wi‑Fi e segurança', desc: 'Acesso sem cabo e PIN', glyph: 'wifi', color: '#0A84FF', titles: ['Acesso pelo Wi‑Fi', 'Segurança'] },
+    { id: 'painel', name: 'Painel e páginas', desc: 'Troca automática e modo noturno', glyph: 'grid', color: '#BF5AF2', titles: ['Troca automática de páginas', 'Modo noturno'] },
+    { id: 'som', name: 'Som e mídia', desc: 'Caixa de som, música, Spotify e Discord', glyph: 'music', color: '#FF375F', titles: ['Caixa de som', 'Música, YouTube, Spotify e Discord'] },
+    { id: 'integ', name: 'Integrações', desc: 'OBS, redes sociais, clima e hardware', glyph: 'layers', color: '#FF9F0A', titles: ['OBS Studio', 'Redes sociais', 'Clima', 'Monitor de hardware'] },
+    { id: 'avancado', name: 'Avançado', desc: 'ADB, porta local e backup', glyph: 'terminal', color: '#64D2FF', titles: ['Ferramentas'] }
+  ];
+  const fold = (x) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   function renderSettings() {
-    const v = $('view'); v.textContent = ''; const s = S.settings; const st = S.state;
+    const v = $('view'); const src = h('div');
+    const prevQ = document.activeElement && document.activeElement.id === 'set-q' ? document.activeElement : null;
+    const caret = prevQ ? prevQ.selectionStart : null;
+    buildSettings(src);
+    // agrupa: cada título leva os elementos que vêm depois dele até o próximo título
+    const secs = []; let cur = null;
+    for (const el of [...src.children]) {
+      if (el.classList.contains('group-title')) { cur = { title: el.textContent, nodes: [el] }; secs.push(cur); } else if (cur) cur.nodes.push(el); else { cur = { title: '', nodes: [el] }; secs.push(cur); }
+    }
+    const catOf = (t) => (SET_CATS.find((c) => c.titles.includes(t)) || SET_CATS[0]).id;
+    const order = (t) => { for (const c of SET_CATS) { const i = c.titles.indexOf(t); if (i >= 0) return i; } return 99; };
+    const byCat = {}; SET_CATS.forEach((c) => { byCat[c.id] = []; });
+    secs.forEach((x) => byCat[catOf(x.title)].push(x));
+    SET_CATS.forEach((c) => byCat[c.id].sort((a, b) => order(a.title) - order(b.title)));
+    const count = (c) => byCat[c.id].reduce((n, x) => n + x.nodes.reduce((m, el) => m + el.querySelectorAll(':scope > .row').length, 0), 0);
+    if (!SET_CATS.some((c) => c.id === S.setCat)) S.setCat = 'geral';
+    const q = fold((S.setQ || '').trim());
+
+    const pane = h('div', { class: 'set-pane' });
+    if (q) {
+      let any = false;
+      SET_CATS.forEach((c) => {
+        const hits = byCat[c.id].filter((x) => fold(x.nodes.map((n) => n.textContent).join(' ')).includes(q));
+        if (!hits.length) return; any = true;
+        pane.append(h('div', { class: 'set-hit-cat' }, badge(c.glyph, c.color), c.name));
+        hits.forEach((x) => pane.append(...x.nodes));
+      });
+      if (!any) pane.append(h('div', { class: 'set-empty', text: 'Nenhum ajuste encontrado para “' + S.setQ.trim() + '”.' }));
+    } else {
+      const c = SET_CATS.find((x) => x.id === S.setCat);
+      pane.append(h('div', { class: 'set-head' }, h('span', { class: 'nav-badge set-big', style: { background: 'linear-gradient(180deg,' + c.color + 'f0,' + c.color + 'b0)' }, html: XD.glyphSvg(c.glyph) }),
+        h('div', {}, h('h2', { text: c.name }), h('div', { class: 'd', text: c.desc }))));
+      byCat[c.id].forEach((x) => pane.append(...x.nodes));
+    }
+
+    const search = h('input', { id: 'set-q', type: 'search', placeholder: 'Buscar ajuste', value: S.setQ || '' });
+    search.addEventListener('input', () => { S.setQ = search.value; clearTimeout(S._setQt); S._setQt = setTimeout(renderSettings, 160); });
+    const menu = h('nav', { class: 'set-menu' }, search,
+      ...SET_CATS.map((c) => h('button', { class: 'set-cat' + (!q && S.setCat === c.id ? ' on' : ''), onclick: () => { S.setCat = c.id; S.setQ = ''; v.scrollTop = 0; renderSettings(); } },
+        badge(c.glyph, c.color), h('span', { class: 'grow', text: c.name }), h('span', { class: 'n', text: String(count(c)) }))));
+    v.textContent = '';
+    v.append(h('h1', { class: 'h1', text: 'Ajustes' }), h('p', { class: 'sub', text: 'Escolha uma área à esquerda ou busque pelo nome do ajuste.' }), h('div', { class: 'set-layout' }, menu, pane));
+    if (prevQ) { search.focus(); search.setSelectionRange(caret, caret); }
+  }
+  function buildSettings(v) {
+    const s = S.settings; const st = S.state;
     const set = async (p) => { await setS(p); };
     const browser = h('select', { style: { width: '180px' } }, [['auto', 'Padrão do celular'], ['chrome', 'Google Chrome'], ['samsung', 'Samsung Internet']].map(([id, l]) => h('option', { value: id, text: l, selected: s.phoneBrowser === id })));
     browser.addEventListener('change', () => set({ phoneBrowser: browser.value }));
-    v.append(h('h1', { class: 'h1', text: 'Ajustes' }), h('p', { class: 'sub', text: 'Inicialização automática e comportamento com o celular.' }),
-      ...updateSection(),
+    v.append(...updateSection(),
       h('div', { class: 'group-title', text: 'Windows' }),
       h('div', { class: 'group' },
         rowSwitch('Iniciar com o Windows', st.packaged ? 'Abre em segundo plano e já ativa o painel se o celular estiver conectado.' : 'Funciona no app instalado (.exe). No modo de desenvolvimento fica desligado.', s.autoStart, (x) => set({ autoStart: x })),
