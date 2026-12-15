@@ -377,7 +377,8 @@ function downloadPlatformTools(destDir, exec) {
         const ws = fs.createWriteStream(zip);
         res.pipe(ws);
         ws.on('finish', async () => {
-          const r = await exec('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "Expand-Archive -Force -LiteralPath '" + zip + "' -DestinationPath '" + destDir + "'"], { timeout: 120000 });
+          const escPs = (p) => String(p).replace(/'/g, "''");
+          const r = await exec('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "Expand-Archive -Force -LiteralPath '" + escPs(zip) + "' -DestinationPath '" + escPs(destDir) + "'"], { timeout: 120000 });
           try { fs.unlinkSync(zip); } catch (_) { /* */ }
           const exe = path.join(destDir, 'platform-tools', 'adb.exe');
           if (r.code === 0 && fs.existsSync(exe)) resolve(exe); else reject(new Error('Falha ao extrair: ' + r.stderr.slice(0, 200)));

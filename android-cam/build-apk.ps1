@@ -61,14 +61,26 @@ if ($LASTEXITCODE -ne 0) { throw "zipalign falhou (codigo $LASTEXITCODE)" }
 Write-Output "STEP 5/5 Assinando e verificando APK (apksigner)..."
 New-Item -ItemType Directory -Force -Path $base | Out-Null
 $ks = Join-Path $base "cranko-cam.keystore"
+$ksPassFile = Join-Path $base "cranko-cam.pass"
+$ksPass = $env:CRANKO_KS_PASS
+if (-not $ksPass -and (Test-Path $ksPassFile)) {
+  $ksPass = (Get-Content -Raw -Path $ksPassFile).Trim()
+}
+if (-not $ksPass) {
+  if (Test-Path $ks) {
+    throw "Keystore existente em $ks sem senha configurada. Defina a variavel de ambiente CRANKO_KS_PASS ou crie $ksPassFile."
+  }
+  $ksPass = [System.Guid]::NewGuid().ToString("N")
+  Set-Content -Path $ksPassFile -Value $ksPass -NoNewline -Encoding ASCII
+}
 if (-not (Test-Path $ks)) {
-  & "$jdk\bin\keytool.exe" -genkeypair -keystore $ks -alias crankocam -keyalg RSA -keysize 2048 -validity 10000 -storepass cranko2026 -keypass cranko2026 -dname "CN=Cranko Enterprise, O=CrankosEnterprise, C=BR"
+  & "$jdk\bin\keytool.exe" -genkeypair -keystore $ks -alias crankocam -keyalg RSA -keysize 2048 -validity 10000 -storepass $ksPass -keypass $ksPass -dname "CN=Cranko Enterprise, O=CrankosEnterprise, C=BR"
   if ($LASTEXITCODE -ne 0) { throw "keytool falhou (codigo $LASTEXITCODE)" }
 }
 
 $apkName = "CrankoCam-$VersionName.apk"
 $finalApk = Join-Path $dest $apkName
-& "$bt\apksigner.bat" sign --ks $ks --ks-key-alias crankocam --ks-pass pass:cranko2026 --key-pass pass:cranko2026 --out $finalApk "$build\aligned.apk"
+& "$bt\apksigner.bat" sign --ks $ks --ks-key-alias crankocam --ks-pass "pass:$ksPass" --key-pass "pass:$ksPass" --out $finalApk "$build\aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "apksigner sign falhou (codigo $LASTEXITCODE)" }
 
 & "$bt\apksigner.bat" verify $finalApk

@@ -8,6 +8,10 @@ const { spawn, execFile } = require('child_process');
 
 const UNITY_DLL64_URL = 'https://raw.githubusercontent.com/schellingb/UnityCapture/master/Install/UnityCaptureFilter64.dll';
 const UNITY_DLL32_URL = 'https://raw.githubusercontent.com/schellingb/UnityCapture/master/Install/UnityCaptureFilter32.dll';
+const UNITY_DLL_SHA256 = {
+  'UnityCaptureFilter64.dll': '72812f5363d8ecb45632253f8c8c888844b1b62e27616f3c8cc21064ccde25e5',
+  'UnityCaptureFilter32.dll': 'aa3ebdf03dea7f3aab3dd7b724751f49ed71672256b57c6a19aa6809cabf30ba'
+};
 const PROGRAM_DATA_DIR = path.join(process.env.ProgramData || 'C:\\ProgramData', 'CrankoDeck', 'unity-capture');
 const APK_VERSION = '1.2.0';
 const MIN_APK_VERSION_CODE = 1;
@@ -698,6 +702,11 @@ class WebcamService extends EventEmitter {
     if (!res.ok) return '';
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length < 50000 || buf[0] !== 0x4D || buf[1] !== 0x5A) return '';
+    const expectedHash = UNITY_DLL_SHA256[filename];
+    if (expectedHash) {
+      const gotHash = crypto.createHash('sha256').update(buf).digest('hex');
+      if (gotHash !== expectedHash) return '';
+    }
     const cache = path.join(this.dir, 'unity-capture', filename);
     fs.mkdirSync(path.dirname(cache), { recursive: true });
     fs.writeFileSync(cache, buf);
