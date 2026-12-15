@@ -12,8 +12,22 @@ O **Cranko Deck** é um aplicativo desktop para Windows desenvolvido pela **Cran
 
 ## 🖼️ Capturas de Tela
 
-> Ainda não há capturas de tela versionadas neste repositório.  
-> Para exibir pré-visualizações reais do aplicativo aqui, adicione suas imagens na pasta [`docs/images/`](docs/images/) (por exemplo, `desktop-home.png`, `desktop-editor.png`, `android-deck.png`) e referencie-as nesta seção.
+### Painel Principal e Cranko Deck Mini
+<p align="center">
+  <img src="docs/images/desktop-home.png" alt="Painel Principal do Cranko Deck" width="49%" />
+  <img src="docs/images/mini-floating.png" alt="Janela Flutuante Cranko Deck Mini" width="49%" />
+</p>
+
+### Editor de Botões e Páginas
+<p align="center">
+  <img src="docs/images/desktop-editor.png" alt="Editor de Botões e Páginas" width="98%" />
+</p>
+
+### Webcam Android (Cranko Cam) e Placa ESP32 CYD
+<p align="center">
+  <img src="docs/images/desktop-camera.png" alt="Aba Câmera — Webcam Android via USB" width="49%" />
+  <img src="docs/images/desktop-esp32.png" alt="Aba Placa ESP32 CYD com Simulador" width="49%" />
+</p>
 
 ---
 
@@ -63,7 +77,17 @@ Além das páginas de botões tradicionais, o Cranko Deck oferece telas dedicada
 - Funciona em segundo plano com controle de instância única (*Single Instance Lock*).
 - Menu rápido na bandeja do Windows para abrir o aplicativo, reenviar o painel ao celular, ligar/desligar a tela do painel, alternar o modo caixa de som e habilitar inicialização automática com o Windows.
 
-### 7. Tela Física ESP32 (CYD 2.8" — "placa amarela")
+### 7. Janela Flutuante — Cranko Deck Mini
+- **Stream Deck Virtual no Windows:** Janela independente, compacta e sem barra de título tradicional, permitindo usar todos os botões e páginas do Hub diretamente no PC sem precisar de celular ou ESP32.
+- **Sempre no Topo e Barra Retrátil:** Suporte nativo a *Sempre no topo* (`setAlwaysOnTop`), barra superior dinâmica que desliza ao aproximar o mouse do topo, redimensionamento livre com grade responsiva (modos *Compacta* e *Espaçada*) e botão rápido de pasta para voltar à página Principal.
+- **Sincronização Única e Rotação Automática:** Compartilha exatamente o mesmo Hub do celular e do app principal (incluindo modo edição direto no Mini), rotação automática configurável em segundos com opção **"Ocultar na transição automática"** por tela, persistência de posição/tamanho e opção **"Iniciar janela flutuante com o Windows"**.
+
+### 8. Webcam Android via USB (Cranko Cam + UnityCapture)
+- **Câmera do Celular como Webcam do Windows:** Transmite a câmera frontal ou traseira do Android via USB usando o aplicativo auxiliar nativo **Cranko Cam** (`Camera2`) conectado ao driver virtual DirectShow **UnityCapture** (compatível com Discord, OBS, Zoom e outros programas).
+- **Instalação Simplificada:** Geração manual de APK assinado (`CrankoCam-1.2.0.apk`) com botão para abrir pasta, copiar e baixar pelo celular via QR Code Wi-Fi.
+- **Gerenciamento Automático de Tela e Energia:** Ao desligar o PC ou perder a conexão (com tolerância de 12 s), encerra o painel/câmera e ativa economia de bateria; ao religar o PC, restaura a energia, desperta a tela (`WakeActivity`) e reabre o painel.
+
+### 9. Tela Física ESP32 (CYD 2.8" — "placa amarela")
 A aba **Placa ESP32** transforma uma ESP32-2432S028R (320×240, toque resistivo) em um deck físico ligado ao PC pelo cabo USB ou pelo Wi-Fi.
 - **Simulador fiel:** a tela da placa aparece dentro do app com os mesmos pixels que a placa vai mostrar. No modo *Usar*, o simulador funciona como um deck de verdade (toques executam as ações no PC).
 - **Páginas:** Botões, Apps (ícone real do programa), Relógio, Clima, Monitor de hardware, Armazenamento (atividade de cada disco como no Gerenciador de Tarefas: % de tempo ativo, leitura e escrita por segundo), Tocando agora (com capa), Discord, Mixer de volume por app, Rede (teste de velocidade da internet como o fast.com: download, upload e ping, em Mb/s ou MB/s) e **Painel** (relógio, clima, música, Discord e medidas de hardware juntos numa tela, em 5 modelos de divisão). Também dá para importar uma página do celular.

@@ -777,8 +777,36 @@
   }
 
   // ---------- SOBRE ----------
+  const APP_UPDATES = [
+    {
+      version: '1.0',
+      date: '15/12/2026',
+      title: 'Lançamento inicial',
+      items: [
+        'Painel Stream Deck no Android via USB (ADB) e Wi-Fi com QR Code, temas, macros, toque longo, PIN e páginas especiais ao vivo (Relógio, Clima, Hardware, Tocando agora, Discord, Widgets e Redes Sociais).',
+        'Cranko Deck Mini: janela flutuante independente no Windows com barra superior retrátil, Sempre no topo, modo edição sincronizado com o Hub, botão rápido de pasta, rotação automática, ocultar tela na transição e inicialização com o Windows.',
+        'Webcam Android via USB com aplicativo auxiliar nativo Cranko Cam (v1.2.0), driver virtual UnityCapture (Discord/OBS/Zoom) e distribuição manual do APK com QR Code.',
+        'Gerenciamento automático de tela, desconexão e economia máxima de bateria do celular ao desligar/religar o PC.',
+        'Caixa de som do PC no celular (PCM baixa latência), monitoramento de CPU/GPU (NVIDIA e AMD) e suporte completo à placa física ESP32 CYD (simulador, Spotify, letras LRCLIB, alertas e agenda de brilho).',
+        'Ajustes organizados por categorias com busca e atualizador integrado.'
+      ]
+    }
+  ];
+
   function renderAbout() {
     const v = $('view'); v.textContent = '';
+    const updGroup = h('div', { class: 'group' }, APP_UPDATES.map((u) =>
+      h('div', { class: 'row', style: { alignItems: 'flex-start', flexDirection: 'column', gap: '8px' } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', width: '100%' } },
+          h('span', { style: { display: 'inline-flex', padding: '2px 8px', borderRadius: '99px', background: 'color-mix(in srgb, var(--accent) 22%, transparent)', color: 'var(--accent)', fontSize: '11.5px', fontWeight: '700' }, text: 'v' + u.version }),
+          h('b', { style: { fontSize: '13.5px' }, text: u.title }),
+          h('span', { style: { marginLeft: 'auto', fontSize: '11.5px', color: 'var(--text3)' }, text: u.date })
+        ),
+        h('ul', { style: { margin: '0', paddingLeft: '18px', display: 'grid', gap: '5px', fontSize: '12.5px', color: 'var(--text2)', lineHeight: '1.45' } },
+          u.items.map((it) => h('li', { text: it }))
+        )
+      )
+    ));
     v.append(h('div', { class: 'about' }, h('div', { class: 'brand-icon' }, h('i'), h('i'), h('i'), h('i')),
       h('h1', { class: 'h1', text: 'Cranko Deck' }), h('p', { class: 'sub', text: 'Versão ' + S.state.version + ' · seu celular Android vira um Stream Deck por USB' }),
       h('p', { style: { color: '#22d3ee', fontWeight: '600', margin: '0 0 14px' }, text: 'Cranko Enterprise' })),
@@ -787,7 +815,9 @@
         ['USB + ADB', 'O cabo cria um túnel seguro entre o PC e o celular. Nada passa pela internet.'],
         ['Painel no navegador', 'O celular abre uma página local (localhost) com os seus botões em tela cheia.'],
         ['Toque = ação no PC', 'Cada toque chega ao Cranko Deck, que executa o atalho, programa, site ou comando.']
-      ].map((r) => h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 't', text: r[0] }), h('div', { class: 'd', text: r[1] }))))));
+      ].map((r) => h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 't', text: r[0] }), h('div', { class: 'd', text: r[1] }))))),
+      h('div', { class: 'group-title', text: 'Atualizações' }),
+      updGroup);
   }
 
   // ---------- inicialização ----------
