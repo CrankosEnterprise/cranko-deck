@@ -9,6 +9,7 @@
   const emptyEl = $('m-empty');
   const pagesEl = $('m-pages');
   const backBtn = $('m-back');
+  const homeBtn = $('m-home');
   const editBtn = $('m-edit');
   const editBanner = $('m-edit-banner');
   const pinBtn = $('m-pin');
@@ -20,6 +21,7 @@
 
   let cfg = null;
   let pageIdx = 0;
+  let pageSince = Date.now();
   let backStack = [];
   let mounted = null;
   let ctx = null;
@@ -109,7 +111,7 @@
       const b = document.createElement('button');
       b.className = 'mp-tab' + (i === pageIdx ? ' on' : '');
       b.textContent = p.name || ('Página ' + (i + 1));
-      b.onclick = () => { backStack = []; pageIdx = i; render(); };
+      b.onclick = () => { backStack = []; pageIdx = i; pageSince = Date.now(); render(); };
       pagesEl.appendChild(b);
     }
     const activeTab = pagesEl.querySelector('.mp-tab.on');
@@ -376,6 +378,7 @@
       if (target >= 0) {
         if (cfg.pages[target].hidden) backStack.push(pageIdx);
         pageIdx = target;
+        pageSince = Date.now();
         render();
       } else {
         toast('Página não encontrada', true);
@@ -466,12 +469,25 @@
   window.addEventListener('pointerup', (e) => release(e, false));
   window.addEventListener('pointercancel', (e) => release(e, true));
 
+  function goHomeButtons() {
+    if (!cfg || !cfg.pages.length) return;
+    const vis = visibleIndices();
+    const firstBtn = vis.find((i) => cfg.pages[i] && cfg.pages[i].type === 'buttons');
+    const target = firstBtn != null ? firstBtn : (vis[0] || 0);
+    backStack = [];
+    pageIdx = target;
+    pageSince = Date.now();
+    render();
+  }
+
   // ---- controles da barra ----
   backBtn.onclick = () => {
     const to = backStack.length ? backStack.pop() : (visibleIndices()[0] || 0);
     pageIdx = to;
+    pageSince = Date.now();
     render();
   };
+  homeBtn.onclick = () => goHomeButtons();
   editBtn.onclick = () => {
     editMode = !editMode;
     paintControls();
@@ -518,12 +534,14 @@
 
   function applyConfig(c) {
     if (!c || !c.settings || !Array.isArray(c.pages)) return;
+    const wasAuto = !!(cfg && cfg.settings && cfg.settings.autoRotate);
     const was = cfg && cfg.pages[pageIdx];
     if (was) {
       const j = c.pages.findIndex((p) => p.id === was.id);
       pageIdx = j >= 0 ? j : Math.max(0, Math.min(pageIdx, c.pages.length - 1));
     }
     cfg = c;
+    if (!wasAuto && c.settings.autoRotate) pageSince = Date.now();
     if (c.mini) {
       onTop = c.mini.onTop !== false;
       density = c.mini.density === 'spacious' ? 'spacious' : 'compact';
@@ -563,6 +581,22 @@
       try { ctx.emit(msg.k, msg.d); } catch (_) { /* */ }
     }
   });
+
+  // rotação automática contínua entre páginas visíveis (reutiliza settings.autoRotate e settings.rotateSec do Hub)
+  setInterval(() => {
+    if (!cfg || !cfg.settings || !cfg.settings.autoRotate || editMode) return;
+    if (!$('m-confirm').classList.contains('hidden') || !$('m-pin-ov').classList.contains('hidden') || !$('m-editor').classList.contains('hidden')) return;
+    const cur = cfg.pages[pageIdx];
+    if (!cur || cur.hidden) return;
+    const vis = visibleIndices();
+    if (vis.length < 2) return;
+    const sec = Math.max(3, Number((cur.secs && cur.secs > 0 ? cur.secs : cfg.settings.rotateSec) || 15));
+    if (Date.now() - pageSince < sec * 1000) return;
+    const at = vis.indexOf(pageIdx);
+    pageIdx = vis[(at >= 0 ? at + 1 : 0) % vis.length];
+    pageSince = Date.now();
+    render();
+  }, 500);
 
   (async function init() {
     const c = await inv('mini:config');

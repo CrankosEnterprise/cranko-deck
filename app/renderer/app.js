@@ -157,7 +157,27 @@
           h('button', { class: 'btn sm primary', text: 'Abrir janela flutuante', onclick: () => inv('mini:open') })
         ),
         rowSwitch('Manter sempre no topo', 'Mantém o Cranko Deck Mini visível sobre os demais programas do Windows', S.settings.miniOnTop !== false, async (x) => { await inv('mini:toggle-ontop', x); S.settings.miniOnTop = x; }),
-        rowSeg('Disposição dos botões', 'Compacta cabe mais botões em janelas pequenas; Espaçada deixa ícones maiores.', S.settings.miniDensity || 'compact', [['compact', 'Compacta'], ['spacious', 'Espaçada']], async (d) => { await inv('mini:set-density', d); S.settings.miniDensity = d; renderHome(); })
+        rowSeg('Disposição dos botões', 'Compacta cabe mais botões em janelas pequenas; Espaçada deixa ícones maiores.', S.settings.miniDensity || 'compact', [['compact', 'Compacta'], ['spacious', 'Espaçada']], async (d) => { await inv('mini:set-density', d); S.settings.miniDensity = d; renderHome(); }),
+        rowSwitch('Rotação automática entre páginas', 'Alterna automaticamente entre Principal, Semana, Clima, Relógio e demais páginas do Hub', !!S.settings.autoRotate, async (x) => { await setS({ autoRotate: x }); renderHome(); }),
+        (() => {
+          let rt = 0;
+          const inp = h('input', { type: 'number', min: 3, max: 3600, value: S.settings.rotateSec || 15, style: { width: '76px', textAlign: 'center' } });
+          inp.addEventListener('input', () => {
+            clearTimeout(rt);
+            rt = setTimeout(() => {
+              const n = Math.max(3, Math.min(3600, Math.round(Number(inp.value))));
+              if (Number.isFinite(n)) setS({ rotateSec: n });
+            }, 400);
+          });
+          return h('div', { class: 'row' },
+            h('div', { class: 'grow' },
+              h('div', { class: 't', text: 'Intervalo da rotação (segundos)' }),
+              h('div', { class: 'd', text: 'Tempo em cada página antes de avançar para a próxima (mínimo 3 s)' })
+            ),
+            inp,
+            h('span', { style: { fontSize: '12px', opacity: '.7', marginLeft: '6px' }, text: 's' })
+          );
+        })()
       ));
 
     // caixa de som: interruptor bem à vista e o que está acontecendo com o som

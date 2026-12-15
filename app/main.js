@@ -160,8 +160,8 @@ function boot() {
     const onTop = s.miniOnTop !== false;
     const opts = {
       width, height, minWidth: 220, minHeight: 180,
-      show: false, frame: false, resizable: true, maximizable: false,
-      backgroundColor: '#111114', title: 'Cranko Deck Mini', icon: asset('icon.ico'),
+      show: false, frame: false, resizable: true, autoHideMenuBar: true,
+      backgroundColor: '#141418', title: 'Cranko Deck Mini', icon: asset('icon.ico'),
       alwaysOnTop: onTop,
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
     };
