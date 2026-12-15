@@ -22,7 +22,7 @@ function gpuMax(s, f) { let m = null; for (const g of (s.gpus || (s.gpu ? [s.gpu
 
 class EspService {
   constructor(o) {
-    // o: { dir, toolsDir, appDir, resourcesPath, store, hw, weather, media, spotify, discord, actions, secrets, nativeImage, runPress, obsCfg, obsRequest, log }
+    // o: { dir, toolsDir, appDir, resourcesPath, store, hw, weather, media, spotify, lyrics, discord, actions, secrets, nativeImage, runPress, obsCfg, obsRequest, log }
     this.o = o; const getEsp = () => o.store.get().esp32;
     this.link = new EspLink({ dir: o.dir, getEsp, getLanKey: () => o.store.get().settings.lanKey, getWeatherPos: () => ({ lat: o.store.get().settings.weatherLat, lon: o.store.get().settings.weatherLon }) });
     this.mixer = new Mixer({ dir: o.toolsDir });
@@ -36,7 +36,7 @@ class EspService {
     this.cover = { key: '', w: 0, h: 0, data: null };
     // capas que a placa tem: a mesma fila de vagas do firmware (Assets::putImage), para não reenviar nem achar que ainda está lá
     this.imgSlots = []; this.imgNext = 0;
-    this.spPage = new SpotifyPage({ spotify: o.spotify, nativeImage: o.nativeImage, onChange: () => this.soon() });
+    this.spPage = new SpotifyPage({ spotify: o.spotify, lyrics: o.lyrics, nativeImage: o.nativeImage, onChange: () => this.soon() });
     this.nav = { seq: 0, id: '' }; this.boardPage = ''; this.profile = null;
     this.alerts = {}; this.alertBeep = 0;   // estado de cada alerta (id -> { since, on, msg }) e marca do último bipe
     this.link.on('press', (m) => this.press(m.page, m.i, !!m.long).then((r) => { if (!r.ok) this.link.toast(r.error || 'Falhou', true); }));

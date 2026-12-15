@@ -398,12 +398,12 @@
   // ---------- Spotify (API oficial): 4 seções trocadas pela barra de baixo; o PC guarda a seção aberta ----------
   // Cada item/área de uma seção só aparece com sp.v.<seção>; as chaves por item (sp.pl.0.on etc.) já vêm com a seção embutida.
   const SP_GREEN = '#1DB954'; const SP_DARK = '#173D27'; const SP_LIGHT = '#1ED760';
-  const SP_VIEWS = [['np', 'Tocando'], ['pl', 'Playlists'], ['q', 'Fila'], ['dev', 'Tocar em']];
-  const SP_PL = 6; const SP_Q = 4; const SP_DEV = 3;
+  const SP_VIEWS = [['np', 'Tocando'], ['ly', 'Letra'], ['pl', 'Playlists'], ['q', 'Fila'], ['dev', 'Tocar em']];
+  const SP_PL = 6; const SP_Q = 4; const SP_DEV = 3; const SP_LY = 7; const SP_LYN = 4;
   function pageSpotify(ctx, page, a) {
     const { t, icons } = ctx; const items = []; const hits = [];
     const NH = 36; const CH = a.h - NH - 4; const ny = a.y + a.h - NH;
-    const V = (v) => 'sp.v.' + v;
+    const V = (v) => (v.includes('.') ? v : 'sp.v.' + v);   // seção ('np') ou uma chave inteira ('sp.ly.plain')
     const add = (v, it) => { if (v && !it.if) it.if = V(v); items.push(it); return it; };
     const ic = (v, x, y, s, glyph, c, alt) => {
       const it = { k: 'i', x, y, id: icons.id({ k: 'g', v: glyph, c, s }) };
@@ -456,8 +456,20 @@
       bx += ws[i] + 6;
     });
 
-    // --- Playlists (3 x 2, com páginas) ---
     const gw = a.w - 46;
+    // --- Letra (LRCLIB): sincronizada = linha atual em destaque, anterior e próximas esmaecidas; simples = texto com páginas ---
+    add('ly', { k: 't', x: a.x, y: a.y, w: a.w, h: 14, f: 0, c: SP_GREEN, al: 1, v: '{sp.ly.head}' });
+    const sy = a.y + 16;
+    add(null, { k: 't', x: a.x, y: sy, w: a.w, h: 18, f: 1, c: t.muted, al: 1, v: '{sp.ly.p}', if: 'sp.ly.sync' });
+    add(null, { k: 't', x: a.x, y: sy + 20, w: a.w, h: 44, f: 3, ml: 2, c: t.text, al: 1, v: '{sp.ly.c}', if: 'sp.ly.sync' });
+    const nh = Math.floor((CH - 16 - 66) / SP_LYN);
+    for (let i = 0; i < SP_LYN; i++) add(null, { k: 't', x: a.x, y: sy + 66 + i * nh, w: a.w, h: nh, f: 1, c: t.muted, al: 1, v: '{sp.ly.n' + i + '}', if: 'sp.ly.sync' });
+    const lyh = Math.floor((CH - 16) / SP_LY);
+    for (let i = 0; i < SP_LY; i++) add(null, { k: 't', x: a.x, y: sy + i * lyh, w: gw, h: lyh, f: 1, c: t.text, al: 0, v: '{sp.ly.l' + i + '}', if: 'sp.ly.plain' });
+    add(null, { k: 't', x: a.x, y: a.y + (CH >> 1) - 10, w: a.w, h: 20, f: 1, c: t.muted, al: 1, v: '{sp.ly.msg}', if: 'sp.ly.msg' });
+    arrows('sp.ly.plain', a.x + a.w - 40, sy, CH - 16, 'sp:lypage', 'sp.ly.page');
+
+    // --- Playlists (3 x 2, com páginas) ---
     cells({ x: a.x, y: a.y, w: gw, h: CH }, 3, 2, 6).forEach((b, i) => {
       const p = 'sp.pl.' + i; const S = Math.min(58, b.w, b.h - 18); const cx = b.x + ((b.w - S) >> 1);
       add(null, { k: 'r', x: cx - 3, y: b.y, w: S + 6, h: S + 6, r: 11, c: SP_GREEN, if: p + '.cur' });
@@ -864,5 +876,5 @@
     return cells(folderArea(page, frameArea(esp, dotsOn)), o.cols || (apps ? 4 : g.cols), o.rows || (apps ? 2 : g.rows), SPEC.GAP);
   }
 
-  return { SP: { PL: SP_PL, Q: SP_Q, DEV: SP_DEV }, build, themeOf, cells, slotBoxes, folderParent, dashBoxes, dashWidgets, DASH_SLOTS, WX_KINDS, LH, shade, lum, HW_LABEL };
+  return { SP: { PL: SP_PL, Q: SP_Q, DEV: SP_DEV, LY: SP_LY, LYN: SP_LYN }, build, themeOf, cells, slotBoxes, folderParent, dashBoxes, dashWidgets, DASH_SLOTS, WX_KINDS, LH, shade, lum, HW_LABEL };
 });

@@ -1,23 +1,29 @@
 'use strict';
-// Página Spotify da placa: guarda a seção aberta (Tocando, Playlists, Fila, Tocar em) e a página de cada lista,
+// Página Spotify da placa: guarda a seção aberta (Tocando, Letra, Playlists, Fila, Tocar em) e a página de cada lista,
 // transforma o estado do Spotify em valores sp.* para o desenho (shared/esp/layout.js, pageSpotify) e trata os toques.
 const SPEC = require('../../../shared/esp/spec');
 const { SP } = require('../../../shared/esp/layout');
 const { mmss, pm } = require('../../../shared/esp/values');
 const { LIKED } = require('../spotify');
+const { lineAt } = require('../lyrics');
 
-const VIEWS = ['np', 'pl', 'q', 'dev'];
+const VIEWS = ['np', 'ly', 'pl', 'q', 'dev'];
+const LY_LEAD = 0.3;   // mostra a linha um pouco antes (a tela atualiza ~1x por segundo)
+const LY_GAP = '•  •  •';
+// as fontes da placa têm ASCII + Latin-1: troca aspas tipográficas e afins pelos equivalentes simples
+const lyTxt = (x) => String(x || '').replace(/[‘’ʼ′]/g, "'").replace(/[“”″]/g, '"').replace(/[\u2010\u2011]/g, '-').replace(/\u00A0|\u200B/g, ' ').trim();
 const IMG_PL = 58; const IMG_NOW = 72;
 function hashStr(s) { let h = 0x811c9dc5; s = String(s); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16); }
 
 class SpotifyPage {
-  // o: { spotify, nativeImage, onChange }
+  // o: { spotify, lyrics, nativeImage, onChange }
   constructor(o) {
-    this.o = o; this.sp = o.spotify;
-    this.view = 'np'; this.plPage = 0; this.qTab = 'q'; this.qPage = 0;
+    this.o = o; this.sp = o.spotify; this.ly = o.lyrics || null;
+    this.view = 'np'; this.plPage = 0; this.qTab = 'q'; this.qPage = 0; this.lyPage = 0; this.lyFor = ''; this.lyTimer = null;
     this.px = new Map();   // chave da imagem -> { key, w, h, data (RGB565) }
     this.sp.on('ext', () => o.onChange && o.onChange());
     this.sp.on('update', () => o.onChange && o.onChange());
+    if (this.ly) this.ly.on('update', () => { if (this.view === 'ly') o.onChange && o.onChange(); });
   }
   // chamado a cada segundo enquanto a página existe: mantém a leitura ligada e busca a lista da seção aberta
   touch() {
@@ -26,6 +32,11 @@ class SpotifyPage {
     if (this.view === 'pl' || !this.sp.lib.at) this.sp.loadLibrary();
     if (this.view === 'q') { if (this.qTab === 'q') this.sp.loadQueue(); else this.sp.loadRecent(); }
     if (this.view === 'dev') this.sp.loadDevices();
+    if (this.view === 'ly') this.lyricsOf(this.nowSp());
+  }
+  lyricsOf(n) {
+    if (!this.ly || !n) return null;
+    return this.ly.get({ id: this.sp.ext.trackId, title: n.title, artist: n.artist, album: n.album, dur: n.dur });
   }
   nowSp() { const n = this.sp.now; return n && n.source === 'spotify' && n.title ? n : null; }
   pages(n, per) { return Math.max(1, Math.ceil(n / per)); }
@@ -49,6 +60,9 @@ class SpotifyPage {
     v['sp.cover'] = n && n.cover ? this.imgKey('n', n.coverKey + '|' + n.cover.length, n.cover, IMG_NOW) : '';
     v['sp.liked'] = n && e.liked ? 1 : 0; v['sp.shuffle'] = n && e.shuffle ? 1 : 0;
     v['sp.rep'] = n && e.repeat !== 'off' ? 1 : 0; v['sp.np.rep1'] = view('np') && n && e.repeat === 'track' ? 1 : 0;
+
+    // --- Letra ---
+    this.lyVals(v, view('ly'), ready, n, pos, playing);
 
     // --- Playlists ---
     const pp = this.pages(lib.length, SP.PL); if (this.plPage >= pp) this.plPage = pp - 1;
@@ -82,6 +96,39 @@ class SpotifyPage {
     const vol = n && e.volume != null ? e.volume : null;
     v['sp.vol.p'] = vol == null ? 0 : pm(vol, 100); v['sp.vol.t'] = vol == null ? '—' : vol + '%';
     return v;
+  }
+
+  lyVals(v, on, ready, n, pos, playing) {
+    for (const k of ['p', 'c']) v['sp.ly.' + k] = '';
+    for (let i = 0; i < SP.LYN; i++) v['sp.ly.n' + i] = '';
+    for (let i = 0; i < SP.LY; i++) v['sp.ly.l' + i] = '';
+    v['sp.ly.sync'] = 0; v['sp.ly.plain'] = 0; v['sp.ly.page'] = ''; v['sp.ly.msg'] = ''; v['sp.ly.head'] = '';
+    clearTimeout(this.lyTimer); this.lyTimer = null;
+    if (!on) return;
+    const trk = n ? this.sp.ext.trackId || n.title : '';
+    if (trk !== this.lyFor) { this.lyFor = trk; this.lyPage = 0; }
+    if (!ready) { v['sp.ly.msg'] = 'Conecte o Spotify no app'; return; }
+    if (!n) { v['sp.ly.msg'] = 'Nada tocando no Spotify'; return; }
+    v['sp.ly.head'] = lyTxt(n.title) + (n.artist ? ' · ' + lyTxt(n.artist) : '');
+    const L = this.lyricsOf(n);
+    const msg = { loading: 'Buscando a letra…', none: 'Letra não encontrada', instrumental: 'Música instrumental', error: 'Sem conexão com o LRCLIB' };
+    if (!L || L.state !== 'ok') { v['sp.ly.msg'] = L ? msg[L.state] || '' : 'Letras indisponíveis'; return; }
+    if (L.synced) {
+      const s = L.synced; const i = lineAt(s, pos + LY_LEAD);
+      const at = (k) => (k < 0 || k >= s.length ? '' : lyTxt(s[k].s) || LY_GAP);
+      v['sp.ly.sync'] = 1; v['sp.ly.p'] = at(i - 1); v['sp.ly.c'] = i < 0 ? LY_GAP : at(i);
+      for (let k = 0; k < SP.LYN; k++) v['sp.ly.n' + k] = at(i + 1 + k);
+      // atualiza a tela na hora da próxima linha, sem esperar o próximo segundo
+      const next = s[i + 1];
+      if (playing && next) {
+        const ms = (next.t - LY_LEAD - pos) * 1000 + 30;
+        if (ms > 0 && ms < 1000) { this.lyTimer = setTimeout(() => this.o.onChange && this.o.onChange(), ms); if (this.lyTimer.unref) this.lyTimer.unref(); }
+      }
+      return;
+    }
+    const lines = L.plain; const pp = this.pages(lines.length, SP.LY); if (this.lyPage >= pp) this.lyPage = pp - 1;
+    v['sp.ly.plain'] = 1; v['sp.ly.page'] = (this.lyPage + 1) + '/' + pp;
+    for (let k = 0; k < SP.LY; k++) v['sp.ly.l' + k] = lyTxt(lines[this.lyPage * SP.LY + k] || '');
   }
 
   // imagem em RGB565 no tamanho do desenho; a chave muda quando a imagem muda
@@ -118,6 +165,7 @@ class SpotifyPage {
         if (!sp.ready()) return { ok: false, error: 'Conecte o Spotify no app' };
         const r = await sp.command(name.slice(3)); if (r.ok && name !== 'sp:playpause') sp.q.at = 0; return r;
       }
+      case 'sp:lypage': { const L = this.lyricsOf(this.nowSp()); const pp = L && L.plain ? this.pages(L.plain.length, SP.LY) : 1; this.lyPage = (this.lyPage + (Number(arg) < 0 ? -1 : 1) + pp) % pp; return { ok: true }; }
       case 'sp:like': return sp.toggleLike();
       case 'sp:shuffle': return sp.shuffle();
       case 'sp:repeat': return sp.repeat();

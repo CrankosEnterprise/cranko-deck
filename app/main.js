@@ -19,6 +19,7 @@ const { HwMonitor } = require('./src/hwmon');
 const { Secrets } = require('./src/secrets');
 const { MediaService } = require('./src/media');
 const { Spotify } = require('./src/spotify');
+const { Lyrics } = require('./src/lyrics');
 const { Discord } = require('./src/discord');
 const { AudioCapture } = require('./src/audio');
 const { PcMute } = require('./src/pcmute');
@@ -511,7 +512,7 @@ function boot() {
     deck.setPressHandler((pageId, index, opts) => runPress(store.get().pages, pageId, index, opts));
     espSvc = new EspService({
       dir: path.join(userData(), 'esp32'), toolsDir: path.join(userData(), 'tools'), appDir: ROOT, resourcesPath: process.resourcesPath,
-      store, hw, weather, media, spotify, discord, actions, secrets, nativeImage, runPress,
+      store, hw, weather, media, spotify, discord, actions, secrets, nativeImage, runPress, lyrics: new Lyrics({ fetchFn }),
       obsCfg: () => ({ host: store.get().settings.obsHost, port: store.get().settings.obsPort, password: secrets.get('obs', 'password') }),
       obsRequest: require('./src/obs').obsRequest
     });
