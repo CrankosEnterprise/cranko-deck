@@ -23,15 +23,15 @@ body {
 body[data-density="compact"] { --mini-gap: 8px; --mini-pad: 9px; }
 body[data-density="spacious"] { --mini-gap: 13px; --mini-pad: 13px; }
 
-/* zona invisível no topo para revelar a barra ao aproximar o mouse */
+/* zona superior de referência (não bloqueia cliques nos botões quando a barra está oculta) */
 .mini-hover-zone {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  height: 14px;
+  height: 36px;
   z-index: 24;
-  pointer-events: auto;
+  pointer-events: none;
 }
 
 /* barra superior dinâmica e retrátil (sobreposta ao conteúdo sem deslocar o layout) */

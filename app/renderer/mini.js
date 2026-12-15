@@ -532,37 +532,56 @@
   ro.observe(gridEl);
   window.addEventListener('resize', updateResponsiveCols);
 
-  // barra superior dinâmica e retrátil (aparece ao aproximar o mouse do topo e recolhe ao sair)
+  // barra superior dinâmica e retrátil (área superior ampliada + sem recolher enquanto o mouse estiver sobre a barra)
   const barEl = $('m-bar');
-  const barZone = $('m-bar-zone');
   let barHideT = 0;
+  let barHovered = false;
+  let lastMouseY = 999;
+
   function showBar() {
     clearTimeout(barHideT);
     barHideT = 0;
     document.body.classList.add('bar-open');
   }
   function scheduleHideBar(delay) {
-    if (editMode) return;
+    if (editMode || barHovered) return;
     clearTimeout(barHideT);
     barHideT = setTimeout(() => {
       barHideT = 0;
-      if (!editMode) document.body.classList.remove('bar-open');
-    }, delay == null ? 360 : delay);
+      const stillOver = barHovered || (barEl && barEl.matches(':hover')) || lastMouseY <= 60;
+      if (!editMode && !stillOver) document.body.classList.remove('bar-open');
+    }, delay == null ? 850 : delay);
   }
-  if (barZone) barZone.addEventListener('mouseenter', showBar);
   if (barEl) {
-    barEl.addEventListener('mouseenter', showBar);
-    barEl.addEventListener('mouseleave', () => scheduleHideBar(360));
+    const keepBar = () => { barHovered = true; showBar(); };
+    barEl.addEventListener('mouseenter', keepBar);
+    barEl.addEventListener('pointerenter', keepBar);
+    barEl.addEventListener('mousemove', keepBar, { passive: true });
+    barEl.addEventListener('mouseleave', (e) => {
+      barHovered = false;
+      lastMouseY = e.clientY;
+      if (e.clientY > 60) scheduleHideBar(850);
+    });
   }
   document.addEventListener('mousemove', (e) => {
-    if (e.clientY <= 18) showBar();
-    else if (document.body.classList.contains('bar-open')) {
-      if (e.clientY <= 44) showBar();
-      else if (!barHideT) scheduleHideBar(360);
+    lastMouseY = e.clientY;
+    if (e.clientY <= 38) {
+      showBar();
+    } else if (document.body.classList.contains('bar-open')) {
+      if (barHovered || e.clientY <= 60) showBar();
+      else if (!barHideT) scheduleHideBar(850);
     }
   }, { passive: true });
-  document.addEventListener('mouseleave', () => scheduleHideBar(220));
-  window.addEventListener('blur', () => scheduleHideBar(180));
+  document.addEventListener('mouseleave', () => {
+    barHovered = false;
+    lastMouseY = 999;
+    scheduleHideBar(650);
+  });
+  window.addEventListener('blur', () => {
+    barHovered = false;
+    lastMouseY = 999;
+    scheduleHideBar(650);
+  });
 
   function applyConfig(c) {
     if (!c || !c.settings || !Array.isArray(c.pages)) return;
