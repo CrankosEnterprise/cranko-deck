@@ -105,7 +105,7 @@ function friendly(a) {
 class Mixer extends EventEmitter {
   constructor({ dir }) {
     super();
-    this.w = new PsWorker({ dir, name: 'xd-mixer', script: PS1, timeoutMs: 10000 });
+    this.w = new PsWorker({ dir, name: 'xd-mixer', script: PS1, timeoutMs: 10000, native: 'mixer' });
     this.raw = { master: null, apps: [] }; this.cols = []; this.timer = null; this.wantN = 5; this.pins = []; this.error = '';
   }
   _take(line) {

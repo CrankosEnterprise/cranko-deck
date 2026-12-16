@@ -6,6 +6,7 @@ const path = require('path');
 const http = require('http');
 const EventEmitter = require('events');
 const { execFile, spawn } = require('child_process');
+const nativeHelper = require('./native-helper');
 
 const NV_ARGS = ['--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw,power.limit,clocks.current.graphics,clocks.current.memory,fan.speed', '--format=csv,noheader,nounits'];
 const NV_PATHS = ['nvidia-smi', 'C:\\Windows\\System32\\nvidia-smi.exe', 'C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvidia-smi.exe'];
@@ -287,11 +288,16 @@ class HwMonitor extends EventEmitter {
   _ensureWorker() {
     if (this.worker || this.platform !== 'win32') return;
     try {
-      fs.mkdirSync(this.dir, { recursive: true });
-      const file = path.join(this.dir, 'hw-worker.ps1');
-      fs.writeFileSync(file, '\ufeff' + WORKER);
       const gpu = this.nvFail >= 2 ? '1' : '0';
-      const p = this.spawnFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file, '-Gpu', gpu], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+      const nat = nativeHelper.spec('hw', [gpu]);   // worker nativo (mesmo JSON); sem ele, o PowerShell de sempre
+      let p;
+      if (nat) p = this.spawnFn(nat.file, nat.args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+      else {
+        fs.mkdirSync(this.dir, { recursive: true });
+        const file = path.join(this.dir, 'hw-worker.ps1');
+        fs.writeFileSync(file, '\ufeff' + WORKER);
+        p = this.spawnFn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file, '-Gpu', gpu], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+      }
       p.stdout.on('data', (d) => {
         this.workerBuf += d;
         let i;

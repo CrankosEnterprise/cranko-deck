@@ -3,7 +3,7 @@
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeImage, clipboard, net, safeStorage, powerMonitor, session, desktopCapturer, Notification, screen } = require('electron');
+const { app, BrowserWindow, BaseWindow, Tray, Menu, ipcMain, dialog, shell, nativeImage, clipboard, net, safeStorage, powerMonitor, session, desktopCapturer, Notification, screen } = require('electron');
 const pkg = require('../package.json');
 const ROOT = path.join(__dirname, '..');   // raiz do projeto (assets/, vendor/, firmware-dist/)
 const { Store } = require('./src/store');
@@ -25,6 +25,7 @@ const { AudioCapture } = require('./src/audio');
 const { PcMute } = require('./src/pcmute');
 const { WebcamService } = require('./src/webcam');
 const { EspService } = require('./src/esp/service');
+const nativeHelper = require('./src/native-helper');
 const { wireEspIpc } = require('./src/esp/ipc');
 const { Updater } = require('./src/updater');
 
@@ -38,7 +39,10 @@ if (!app.requestSingleInstanceLock()) {
 
 function boot() {
   app.setAppUserModelId('com.crankodeck.app');
-  let win = null; let miniWin = null; let miniSaveT = null; let hubRev = 1; let tray = null; let quitting = false; let cleaned = false;
+  // a interface é simples e é desenhada pelo processador: o processo de GPU do Chromium sozinho ocupava ~60 MB de RAM
+  // (CRANKO_GPU=1 liga a aceleração de novo, para comparar)
+  if (process.env.CRANKO_GPU !== '1') app.disableHardwareAcceleration();
+  let win = null; let winReleaseT = null; let shutdownWin = null; let miniWin = null; let miniSaveT = null; let hubRev = 1; let tray = null; let quitting = false; let cleaned = false;
   const actionLog = []; const pushLog = (e) => { actionLog.unshift(e); if (actionLog.length > 60) actionLog.pop(); };
   const pins = { has: () => secrets.has('app', 'pin'), check: (p) => { const v = secrets.get('app', 'pin'); const [salt, hash] = v.split(':'); if (!salt || !hash) return false; const h = require('crypto').scryptSync(String(p), salt, 32).toString('hex'); return require('crypto').timingSafeEqual(Buffer.from(h), Buffer.from(hash)); }, set: (p) => { if (!p) return secrets.set('app', 'pin', ''); const salt = require('crypto').randomBytes(8).toString('hex'); return secrets.set('app', 'pin', salt + ':' + require('crypto').scryptSync(String(p), salt, 32).toString('hex')); } };
   let store; let deck; let adb; let actions; let orch; let weather; let social; let hw; let secrets; let quotes; let media; let spotify; let discord; let audio; let pcmute; let webcam; let espSvc; let updater;
@@ -107,7 +111,8 @@ function boot() {
   }
 
   function showWindow() {
-    if (!win) { createWindow(true); return; }
+    clearTimeout(winReleaseT);
+    if (!winOpen()) { createWindow(true); return; }
     if (win.isMinimized()) win.restore();
     win.show(); win.focus();
   }
@@ -124,12 +129,29 @@ function boot() {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (e) => e.preventDefault());
     win.on('close', (e) => {
-      if (!quitting && store.get().settings.closeToTray) { e.preventDefault(); win.hide(); }
+      if (!quitting && store.get().settings.closeToTray) { e.preventDefault(); win.hide(); releaseWindowSoon(); }
     });
-    win.on('session-end', () => {
-      if (orch) orch.onWindowsShutdown().catch(() => { /* */ });
-    });
-    win.on('closed', () => { win = null; });
+    win.on('show', () => clearTimeout(winReleaseT));
+    win.on('closed', () => { clearTimeout(winReleaseT); win = null; });
+  }
+
+  // fechada para a bandeja, a janela some na hora e, depois de alguns segundos escondida, é destruída (a interface sai da
+  // memória: ~30-80 MB). Tudo que trabalha em segundo plano roda no processo principal; clicar na bandeja cria a janela de novo.
+  // A espera dá tempo para o salvamento pendente da interface (300 ms) terminar e deixa reabrir na hora logo após fechar.
+  function releaseWindowSoon() {
+    clearTimeout(winReleaseT);
+    winReleaseT = setTimeout(() => { if (winOpen() && !win.isVisible()) win.destroy(); }, 10000);
+  }
+
+  // janela nativa invisível, sem página (não abre processo de interface), só para receber o aviso de desligamento do
+  // Windows: antes isso vinha da janela principal, que agora pode não existir enquanto o app está na bandeja
+  function createShutdownWatcher() {
+    if (process.platform !== 'win32' || !BaseWindow) return;
+    try {
+      shutdownWin = new BaseWindow({ show: false, width: 1, height: 1, skipTaskbar: true, focusable: false, frame: false, title: 'Cranko Deck (desligamento)' });
+      shutdownWin.on('session-end', () => { if (orch) orch.onWindowsShutdown().catch(() => { /* */ }); });
+      shutdownWin.on('closed', () => { shutdownWin = null; });
+    } catch (_) { shutdownWin = null; }
   }
 
   function applyMiniOnTop(on) {
@@ -599,6 +621,13 @@ function boot() {
   app.whenReady().then(async () => {
     store = new Store(path.join(userData(), 'cranko-deck.json'));
     store.load();
+    // workers nativos no lugar dos PowerShell (src/native-helper.js). Na 1ª vez compila (alguns segundos); quem abriu no
+    // PowerShell enquanto isso é trocado pelo nativo (hardware, mídia e teclas reabrem sozinhos na próxima leitura/uso)
+    nativeHelper.prepare(path.join(userData(), 'tools')).then((exe) => {
+      if (!exe) return;
+      const ps = (c) => !!(c && /powershell/i.test(String(c.spawnfile || '')));
+      try { if (hw && ps(hw.worker)) hw._killWorker(); if (media && ps(media.child)) media._stop(); if (actions && actions.keys && ps(actions.keys.proc)) actions.keys.stop(); } catch (_) { /* */ }
+    }).catch(() => { /* segue no PowerShell */ });
     updater = new Updater({ boot: global.__crankoBoot || { baseRoot: ROOT, base: {} }, userData: userData(), packaged: app.isPackaged });
     updater.on('change', () => rebuildTray());
     updater.on('available', (u) => {
@@ -690,7 +719,8 @@ function boot() {
     buildTray();
     const atLogin = hiddenStart();
     const showMain = atLogin ? (!!s0.autoStart && !s0.startHidden) : true;
-    createWindow(showMain);
+    createShutdownWatcher();
+    if (showMain) createWindow(true);   // iniciado na bandeja: a janela só é criada quando for aberta
     if (process.argv.includes('--mini') || (atLogin && !!s0.miniAutoStart)) {
       openMiniWindow();
     }
