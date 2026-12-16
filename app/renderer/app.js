@@ -625,14 +625,14 @@
       const r = await inv('update:rollback'); if (!r.ok) toast(r.error, true);
     };
     const cur = u.current;
-    const curT = cur.sha ? 'Versão ' + cur.short + (cur.dirty ? ' (com alterações locais)' : '') : 'Versão sem identificação';
+    const curT = 'Versão ' + S.state.version + (cur.sha ? ' (' + cur.short + ')' + (cur.dirty ? ' com alterações locais' : '') : '');
     const curD = [cur.fromUpdate ? 'Atualizada pelo app' : 'Do instalador', u.currentSubject, cur.date && ddmm(cur.date)].filter(Boolean).join(' · ');
     const n = u.total || u.commits.length;
     const msg = {
       idle: 'Ainda não verificado. O app confere sozinho a cada 30 minutos.',
       checking: 'Verificando no GitHub…',
       uptodate: 'Está em dia' + (u.checkedAt ? ' · verificado às ' + hhmm(u.checkedAt) : ''),
-      available: u.reinstall.length ? 'Há uma versão nova, mas ela precisa de reinstalação' : n + (n === 1 ? ' novidade disponível' : ' novidades disponíveis'),
+      available: (u.reinstall.length ? 'Há uma versão nova, mas ela precisa de reinstalação' : n + (n === 1 ? ' novidade disponível' : ' novidades disponíveis')) + (u.remoteVersion ? ' · v' + u.remoteVersion : ''),
       bad: 'A versão mais nova foi desfeita porque não abriu direito. Aguardando o próximo commit.',
       auth: 'O Git deste PC não está com acesso ao repositório. Clique em "Entrar no GitHub" e faça login na janela que abrir.',
       nogit: 'O Git não está instalado neste PC. Instale o Git para Windows e faça login no GitHub uma vez.',
