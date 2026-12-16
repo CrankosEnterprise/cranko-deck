@@ -31,10 +31,23 @@ const { Updater } = require('./src/updater');
 
 const ALLOWED_HOSTS = new Set(['developer.android.com', 'support.google.com', 'git-scm.com']);
 
+// versão mostrada no app: 1.0.<nº de commits>, um número novo a cada commit. Vem do build-info.json que o instalador
+// (tools/build-info.js) ou o atualizador gravam ao lado deste arquivo; rodando da pasta do código, conta pelo git.
+const APP_VERSION = (() => {
+  try { const v = JSON.parse(fs.readFileSync(path.join(__dirname, 'build-info.json'), 'utf8')).version; if (v && app.isPackaged) return v; } catch (_) { /* */ }
+  if (!app.isPackaged) {
+    try {
+      const n = Number(require('child_process').execFileSync('git', ['rev-list', '--count', 'HEAD'], { cwd: ROOT, encoding: 'utf8', windowsHide: true, timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim());
+      if (n > 0) return pkg.version.split('.').slice(0, 2).join('.') + '.' + n;
+    } catch (_) { /* sem git */ }
+  }
+  return pkg.version;
+})();
+
 if (!app.requestSingleInstanceLock()) {
   // já existe um Cranko Deck aberto (por exemplo o instalado, iniciado com o Windows): avisa em vez de sair em silêncio,
   // senão parece que a versão nova abriu e o painel continua sendo o da versão antiga
-  app.whenReady().then(() => dialog.showMessageBoxSync({ type: 'info', title: 'Cranko Deck', message: 'O Cranko Deck já está aberto.', detail: 'Ele está na bandeja do Windows (perto do relógio). Para usar esta versão (' + app.getVersion() + '), clique com o botão direito no ícone dele, escolha "Sair" e abra de novo.', buttons: ['OK'] })).catch(() => { /* */ }).then(() => app.quit());
+  app.whenReady().then(() => dialog.showMessageBoxSync({ type: 'info', title: 'Cranko Deck', message: 'O Cranko Deck já está aberto.', detail: 'Ele está na bandeja do Windows (perto do relógio). Para usar esta versão (' + APP_VERSION + '), clique com o botão direito no ícone dele, escolha "Sair" e abra de novo.', buttons: ['OK'] })).catch(() => { /* */ }).then(() => app.quit());
 } else { boot(); }
 
 function boot() {
@@ -328,7 +341,7 @@ function boot() {
     ipcMain.handle('win:close', (e) => { const w = winOf(e); if (w) w.close(); });
 
     ipcMain.handle('state:get', () => ({
-      version: pkg.version, packaged: app.isPackaged, platform: process.platform, update: updater ? updater.snapshot() : null,
+      version: APP_VERSION, packaged: app.isPackaged, platform: process.platform, update: updater ? updater.snapshot() : null,
       adb: adb.snapshot(), server: { port: deck.port, clients: deck.clientCount },
       settings: store.get().settings, send: orch.lastResult, hwActive: !!hw.latest, power: orch.powerState(), speaker: speakerState(), webcam: webcam ? webcam.snapshot() : null
     }));

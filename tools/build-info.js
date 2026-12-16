@@ -14,6 +14,9 @@ const dirty = !!git('status', '--porcelain', '--', 'app', 'shared', 'phone', 'as
 // O electron-builder tira scripts, devDependencies e build do package.json que vai no app,
 // então guardamos aqui o que o atualizador precisa comparar para saber se é preciso reinstalar.
 const pj = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+// versão do app = 1.0.<nº de commits até este>: muda a cada commit (o atualizador calcula igual para as versões que baixa)
+const count = Number(git('rev-list', '--count', 'HEAD')) || 0;
+const version = count ? pj.version.split('.').slice(0, 2).join('.') + '.' + count : pj.version;
 const pkg = { dependencies: pj.dependencies || {}, electron: (pj.devDependencies || {}).electron || '', build: pj.build || null, main: pj.main || '' };
-fs.writeFileSync(path.join(root, 'app', 'build-info.json'), JSON.stringify({ sha, date, dirty, from: 'installer', pkg }) + '\n');
-console.log('build-info: ' + (sha ? sha.slice(0, 7) : 'sem git') + (dirty ? ' (com alterações não commitadas)' : ''));
+fs.writeFileSync(path.join(root, 'app', 'build-info.json'), JSON.stringify({ sha, date, dirty, version, build: count, from: 'installer', pkg }) + '\n');
+console.log('build-info: v' + version + ' · ' + (sha ? sha.slice(0, 7) : 'sem git') + (dirty ? ' (com alterações não commitadas)' : ''));

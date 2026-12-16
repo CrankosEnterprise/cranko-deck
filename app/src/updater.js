@@ -137,12 +137,20 @@ class Updater extends EventEmitter {
       const commits = log ? log.split('\n').map((l) => { const [sha, subject, date, author] = l.split('\0'); return { sha: sha.slice(0, 7), subject, date, author }; }) : [];
       const total = known ? Number((await this.g(['rev-list', '--count', '--no-merges', cur + '..' + remote])).out.trim()) || commits.length : 0;
       const { reinstall, notes } = await this.compat(remote, known ? cur : '');
-      this.set(Object.assign(base, { status: bad ? 'bad' : 'available', commits: commits.slice(0, 30), total, reinstall, notes, error: '' }));
+      const remoteVersion = await this.versionOf(remote).catch(() => '');
+      this.set(Object.assign(base, { status: bad ? 'bad' : 'available', remoteVersion, commits: commits.slice(0, 30), total, reinstall, notes, error: '' }));
       if (!bad && this.notified !== remote) { this.notified = remote; this.emit('available', this.snapshot()); }
       return this.snapshot();
     } catch (e) {
       this.set({ status: 'error', error: String(e && e.message || e) }); return this.snapshot();
     } finally { this.busy = ''; this.emit('change', this.snapshot()); }
+  }
+
+  // 1.0.<nº de commits até sha>, igual ao que tools/build-info.js grava no instalador
+  async versionOf(sha) {
+    const n = Number((await this.g(['rev-list', '--count', sha])).out.trim()) || 0;
+    let mm = '1.0'; try { mm = String(JSON.parse((await this.g(['show', sha + ':package.json'])).out).version).split('.').slice(0, 2).join('.'); } catch (_) { /* */ }
+    return n ? mm + '.' + n : '';
   }
 
   // o que a atualização de código não cobre: dependências e Electron vêm do instalador
@@ -185,7 +193,8 @@ class Updater extends EventEmitter {
       try { fs.rmSync(idx, { force: true }); } catch (_) { /* */ }
       if (r.code !== 0 || !fs.existsSync(path.join(tmp, 'app', 'main.js'))) throw new Error('Não consegui extrair os arquivos: ' + (r.err || '').trim().slice(0, 200));
       const date = (await this.g(['log', '-1', '--format=%cI', sha])).out.trim();
-      fs.writeFileSync(path.join(tmp, 'app', 'build-info.json'), JSON.stringify({ sha, date, dirty: false, from: 'update' }));
+      const version = await this.versionOf(sha).catch(() => '');
+      fs.writeFileSync(path.join(tmp, 'app', 'build-info.json'), JSON.stringify({ sha, date, dirty: false, version, from: 'update' }));
       fs.writeFileSync(path.join(tmp, '.complete'), sha);
       fs.rmSync(dest, { recursive: true, force: true }); fs.renameSync(tmp, dest);
       const st = this.state();
