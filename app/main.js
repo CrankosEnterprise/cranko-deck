@@ -34,14 +34,20 @@ const ALLOWED_HOSTS = new Set(['developer.android.com', 'support.google.com', 'g
 // versão mostrada no app: 1.0.<nº de commits>, um número novo a cada commit. Vem do build-info.json que o instalador
 // (tools/build-info.js) ou o atualizador gravam ao lado deste arquivo; rodando da pasta do código, conta pelo git.
 const APP_VERSION = (() => {
-  try { const v = JSON.parse(fs.readFileSync(path.join(__dirname, 'build-info.json'), 'utf8')).version; if (v && app.isPackaged) return v; } catch (_) { /* */ }
-  if (!app.isPackaged) {
-    try {
-      const n = Number(require('child_process').execFileSync('git', ['rev-list', '--count', 'HEAD'], { cwd: ROOT, encoding: 'utf8', windowsHide: true, timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim());
-      if (n > 0) return pkg.version.split('.').slice(0, 2).join('.') + '.' + n;
-    } catch (_) { /* sem git */ }
-  }
-  return pkg.version;
+  let bi = {}; try { bi = JSON.parse(fs.readFileSync(path.join(__dirname, 'build-info.json'), 'utf8')) || {}; } catch (_) { /* */ }
+  if (bi.version && app.isPackaged) return bi.version;
+  const count = (args, opts) => {
+    for (const g of require('./src/updater').GIT_CANDIDATES) {
+      try { const n = Number(require('child_process').execFileSync(g, args, Object.assign({ encoding: 'utf8', windowsHide: true, timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }, opts)).trim()); if (n > 0) return n; } catch (_) { /* próximo */ }
+    }
+    return 0;
+  };
+  // da pasta do código: conta pelo git do projeto. Versão baixada por um atualizador antigo (que não gravava o número):
+  // conta pela cópia do repositório que o atualizador mantém em <dados>\updates\repo.git
+  let n = 0;
+  if (!app.isPackaged) n = count(['rev-list', '--count', 'HEAD'], { cwd: ROOT });
+  else if (bi.sha) { try { n = count(['--git-dir=' + path.join(app.getPath('userData'), 'updates', 'repo.git'), 'rev-list', '--count', bi.sha]); } catch (_) { /* */ } }
+  return n > 0 ? pkg.version.split('.').slice(0, 2).join('.') + '.' + n : pkg.version;
 })();
 
 if (!app.requestSingleInstanceLock()) {

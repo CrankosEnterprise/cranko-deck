@@ -222,4 +222,4 @@ class Updater extends EventEmitter {
   }
 }
 
-module.exports = { Updater, REPO, BRANCH };
+module.exports = { Updater, REPO, BRANCH, GIT_CANDIDATES };
