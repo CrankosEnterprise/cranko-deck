@@ -42,7 +42,7 @@ function sampleEsp() {
   const hwNew = [['bars', ['cpuClk', 'gpuClk', 'gpuPower', 'gpuFan', 'ramGb', 'cores']], ['graphs', ['cores', 'uptime', 'gpuPower', 'cpuClk']], ['big', ['cores', 'ramGb', 'uptime']]]
     .map(([template, metrics], i) => ({ id: 'h' + i, name: 'HW ' + template, type: 'hardware', opts: { template, metrics } }));
   const s4 = sanitizeEsp({ theme: 'ocean', status: { center: 'time', left: 'date' }, board: { sched: { on: true, items: [{ from: 1320, to: 420, level: 15, days: 62 }] } },
-    pages: [opener].concat(dash.map(([layout, slots], i) => ({ id: 'd' + i, name: 'Painel ' + (i + 1), type: 'dash', opts: { layout, slots } })), [folder], hwNew, [{ id: 'sp0', name: 'Spotify', type: 'spotify', opts: {} }]) });
+    pages: [opener].concat(dash.map(([layout, slots], i) => ({ id: 'd' + i, name: 'Painel ' + (i + 1), type: 'dash', opts: { layout, slots } })), [folder], hwNew, [{ id: 'sp0', name: 'Spotify', type: 'spotify', opts: {} }, { id: 'bt0', name: 'Baterias', type: 'battery', opts: {} }]) });
   return [Object.assign(base, { pages, saver: s2.saver }), Object.assign(s1, { pages: pagesG, theme: 'neon', transition: 'fade' }), Object.assign(s3, { pages: pagesB, theme: 'light', style: Object.assign({}, base.style, { radius: 0, labels: false }) }), s4];
 }
 
@@ -80,6 +80,11 @@ function sampleVals(X) {
     'sp.liked': 1, 'sp.shuffle': 1, 'sp.rep': 1, 'sp.np.rep1': 1, 'sp.vol.p': 620, 'sp.vol.t': '62%', 'sp.pl.page': '1/3' });
   for (let i = 0; i < 6; i++) Object.assign(V, { ['sp.pl.' + i + '.on']: i < 5 ? 1 : 0, ['sp.pl.' + i + '.name']: ['Curtidas', 'Para dirigir', 'Foco', 'Treino', 'Descobertas da semana'][i] || '', ['sp.pl.' + i + '.cur']: i === 1 ? 1 : 0 });
   for (let i = 0; i < 3; i++) Object.assign(V, { ['sp.d.' + i + '.on']: i < 2 ? 1 : 0, ['sp.d.' + i + '.name']: ['Este PC', 'Celular'][i] || '', ['sp.d.' + i + '.kind']: 'computador', ['sp.d.' + i + '.cur']: i === 0 ? 1 : 0 });
+  // Baterias: com bateria (normal, carregando, baixa) e um aparelho desligado sem leitura
+  const bt = [['MCHOSE V9 PRO', 'headset', 1, 100, 'Descarregando', 0, 0], ['8BitDo Ultimate 2C', 'gamepad', 0, -1, 'Desligado', 0, 0], ['Mouse sem fio', 'mouse', 1, 15, 'Descarregando', 1, 0], ['Teclado', 'keyboard', 1, 60, 'Carregando', 0, 1]];
+  bt.forEach(([name, k, conn, pct, st, low, chg], i) => Object.assign(V, { ['bt.' + i + '.on']: 1, ['bt.' + i + '.name']: name, ['bt.' + i + '.k']: k, ['bt.' + i + '.conn']: conn, ['bt.' + i + '.has']: pct >= 0 ? 1 : 0,
+    ['bt.' + i + '.pct']: pct >= 0 ? pct + '%' : '', ['bt.' + i + '.p']: Math.max(0, pct) * 10, ['bt.' + i + '.low']: low, ['bt.' + i + '.chg']: chg, ['bt.' + i + '.st']: st }));
+  V['bt.msg'] = '';
   return V;
 }
 

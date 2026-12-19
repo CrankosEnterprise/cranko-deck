@@ -19,6 +19,7 @@
     discord: ['Discord', 'Mudo e surdo com um toque', 'discord', '#5865F2'],
     mixer: ['Mixer de volume', 'Volume de cada app com barras', 'sliders', '#FF9F0A'],
     net: ['Rede', 'Teste de velocidade: download, upload e ping', 'wifi', '#22D3EE'],
+    battery: ['Baterias', 'Fone, controle e outros aparelhos sem fio', 'battery', '#30D158'],
     dash: ['Painel', 'Relógio, clima, hardware e música numa tela só', 'layers', '#BF5AF2']
   };
   const DASH_LAYOUTS = [['quad', '2 × 2', '1fr 1fr', '1fr 1fr', null], ['left', '1 grande + 2', '1fr 1fr', '1fr 1fr', [['1', '1 / 3']]], ['top', 'Faixa + 2', '1fr 1fr', '1fr 1fr', [['1 / 3', '1']]], ['cols3', '3 colunas', '1fr 1fr 1fr', '1fr', null], ['six', '3 × 2', '1fr 1fr 1fr', '1fr 1fr', null]];
@@ -511,6 +512,7 @@
       case 'media': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Mostra o que toca no Windows (YouTube, Spotify, players).' })); break;
       case 'spotify': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Usa a conta do Spotify conectada em Ajustes › Música. Barra de baixo: Tocando, Playlists, Fila e Tocar em. Controlar a reprodução exige Premium.' })); break;
       case 'discord': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Usa a conexão do Discord de Ajustes › Discord.' })); break;
+      case 'battery': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Mostra os aparelhos sem fio que o app conhece, com o receptor ligado no PC. Hoje: fone MCHOSE V9 PRO (com bateria) e controle 8BitDo Ultimate 2C (só ligado ou desligado: ele não informa bateria). A bateria é lida a cada minuto.' })); break;
       default:
     }
     body.append(sec('p-page', 'Página', 'sliders', (b) => b.append(

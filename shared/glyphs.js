@@ -27,6 +27,8 @@
     screenshot: { l: 'Captura', s: 'M7 3v14h14M3 7h14v14' },
     monitor: { l: 'Monitor', s: 'M3 5h18v11.5H3zM8 20h8M12 16.5V20' },
     keyboard: { l: 'Teclado', s: 'M3 7h18v10H3zM7 11h.01M10 11h.01M13 11h.01M16 11h.01M7.5 14h9' },
+    mouse: { l: 'Mouse', s: 'M12 3a6 6 0 00-6 6v6a6 6 0 0012 0V9a6 6 0 00-6-6zM12 3v6.5M6 9.5h12' },
+    battery: { l: 'Bateria', s: 'M3.5 7.5h15a1 1 0 011 1v7a1 1 0 01-1 1h-15a1 1 0 01-1-1v-7a1 1 0 011-1zM21.5 10.5v3', f: 'M5 9.5h7v5H5z' },
     gamepad: { l: 'Jogos', s: 'M7 8h10a4 4 0 014 4.5l-.7 3.3a2.3 2.3 0 01-4 .8L15 15H9l-1.3 1.6a2.3 2.3 0 01-4-.8L3 12.5A4 4 0 017 8zM8 10.5v3M6.5 12h3M16 11.5h.01M18 13.5h.01' },
     rocket: { l: 'Foguete', s: 'M12 3c3 2 5 5 5 9l-2 3.5H9L7 12c0-4 2-7 5-9zM9 15.5L7 20l4-1.5M15 15.5l2 4.5-4-1.5M12 9a1.6 1.6 0 100 3.2A1.6 1.6 0 0012 9z' },
     folder: { l: 'Pasta', s: 'M3 7a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2V17a2 2 0 01-2 2H5a2 2 0 01-2-2z' },

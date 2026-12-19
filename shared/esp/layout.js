@@ -591,6 +591,34 @@
     return { items, hits };
   }
 
+  // Baterias: aparelhos sem fio (bt.<i>.*), um cartão por aparelho. O ícone vem do tipo (bt.<i>.k);
+  // sem leitura de bateria (ou desligado), o cartão mostra só o nome e o estado.
+  const BT_SLOTS = 4; const BT_KINDS = { headset: 'headphones', gamepad: 'gamepad', mouse: 'mouse', keyboard: 'keyboard', other: 'battery' };
+  function pageBattery(ctx, page, a) {
+    const { t, icons } = ctx; const items = [];
+    const rh = Math.floor((a.h + 6) / BT_SLOTS) - 6; const s = Math.min(30, rh - 14);
+    for (let i = 0; i < BT_SLOTS; i++) {
+      const p = 'bt.' + i; const y = a.y + i * (rh + 6); const on = { if: p + '.on' };
+      const off = { s: p + '.conn' };   // apagado quando desligado; aceso (alt) quando ligado
+      items.push(Object.assign({ k: 'r', x: a.x, y, w: a.w, h: rh, r: 10, c: t.surface }, on));
+      const map = {}; const mapOn = {};
+      for (const k in BT_KINDS) { map[k] = icons.id({ k: 'g', v: BT_KINDS[k], c: t.muted, s }); mapOn[k] = icons.id({ k: 'g', v: BT_KINDS[k], c: t.text, s }); }
+      // dois ícones sobrepostos, um para cada estado (o item com mapa não troca de cor por s/alt)
+      items.push(Object.assign({ k: 'i', x: a.x + 10, y: y + ((rh - s) >> 1), v: p + '.k', map, nif: p + '.conn' }));
+      items.push(Object.assign({ k: 'i', x: a.x + 10, y: y + ((rh - s) >> 1), v: p + '.k', map: mapOn, if: p + '.conn' }));
+      const tx = a.x + 18 + s; const tw = a.w - (tx - a.x) - 70;
+      const ty = y + Math.max(2, (rh - 34) >> 1);
+      items.push(Object.assign({ k: 't', x: tx, y: ty, w: tw, h: 18, f: 2, c: t.muted, al: 0, v: '{' + p + '.name}', alt: { c: t.text } }, off, on));
+      items.push(Object.assign({ k: 't', x: tx, y: ty + 18, w: tw + 60, h: 14, f: 0, c: t.muted, al: 0, v: '{' + p + '.st}', s: p + '.chg', alt: { c: t.ok } }, on));
+      // porcentagem e barra só quando o aparelho informa bateria; vermelho quando está baixa
+      const hasB = { if: p + '.has' };
+      items.push(Object.assign({ k: 't', x: a.x + a.w - 70, y: ty - 2, w: 62, h: 22, f: 4, c: t.text, al: 2, v: '{' + p + '.pct}', s: p + '.low', alt: { c: t.bad } }, hasB));
+      items.push(Object.assign({ k: 'b', x: a.x + a.w - 70, y: ty + 22, w: 62, h: 6, r: 3, c: t.ok, bg: t.bg, v: p + '.p', s: p + '.low', alt: { c: t.bad } }, hasB));
+    }
+    items.push({ k: 't', x: a.x, y: a.y + (a.h >> 1) - 10, w: a.w, h: 20, f: 1, c: t.muted, al: 1, v: '{bt.msg}', if: 'bt.msg' });
+    return { items, hits: [] };
+  }
+
   // ---------- Painel: vários widgets numa tela só ----------
   const DASH_SLOTS = { quad: 4, left: 3, top: 3, cols3: 3, six: 6 };
   const DASH_DEFAULT = ['clock', 'weather', 'cpu', 'media', 'ram', 'gpu'];
@@ -849,7 +877,7 @@
     return { items, hits };
   }
 
-  const BUILDERS = { buttons: pageButtons, apps: pageButtons, clock: pageClock, weather: pageWeather, hardware: pageHardware, storage: pageStorage, media: pageMedia, spotify: pageSpotify, discord: pageDiscord, mixer: pageMixer, net: pageNet, dash: pageDash };
+  const BUILDERS = { buttons: pageButtons, apps: pageButtons, clock: pageClock, weather: pageWeather, hardware: pageHardware, storage: pageStorage, media: pageMedia, spotify: pageSpotify, discord: pageDiscord, mixer: pageMixer, net: pageNet, battery: pageBattery, dash: pageDash };
 
   function build(esp) {
     const icons = new Icons(); const t = themeOf(esp); const ctx = { esp, t, icons };

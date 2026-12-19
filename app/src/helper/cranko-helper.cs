@@ -6,6 +6,7 @@
 //   fg     (esp/foreground.js)  saída: nome do processo em foco quando muda
 //   hw     (hwmon.js)           saída: uma linha JSON por segundo (arg: 1 = medir a GPU pelos contadores)
 //   media  (media.js)           saída: uma linha JSON por segundo (controles de mídia do Windows)
+//   bat    (esp/battery.js)     saída: uma linha JSON quando muda a bateria ou a presença dos aparelhos sem fio
 // Compilado na máquina do usuário pelo csc.exe do .NET Framework 4 que vem no Windows (C# 5: nada de $"", ?. ou =>
 // em propriedades). Se a compilação falhar, o app continua usando os PowerShell de antes.
 using System;
@@ -71,6 +72,7 @@ public static class Program {
         case "fg": Fg.Run(); break;
         case "hw": Hw.Run(args.Length > 1 && args[1] == "1"); break;
         case "media": Media.Run(); break;
+        case "bat": Bat.Run(); break;
         case "ping": Io.Line("pong"); break;
         default: return 2;
       }
@@ -588,6 +590,117 @@ public static class Media {
         Io.Line(new Js(false).L("t", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()).Raw("sessions", list.ToString()).Raw("win", titles).ToString());
       } catch (Exception ex) { Io.Line(new Js(false).S("error", ex.Message).ToString()); }
       Thread.Sleep(1000);
+    }
+  }
+}
+
+// ---------- bateria dos aparelhos sem fio (esp/battery.js) ----------
+// Bateria de aparelho 2.4 GHz não tem padrão: cada marca fala o próprio protocolo pelo receptor USB. Cada aparelho
+// conhecido é uma linha da tabela Known; "Presence" diz só se o receptor está no PC e o aparelho ligado.
+// Saída: uma linha JSON quando algo muda (ou a cada 30 s): {"devs":[{id,name,kind,on,pct,st}]}
+//   on: aparelho ligado; pct: 0-100 ou -1 (não informa bateria); st: discharge|charging|full|sleep|""
+public static class Bat {
+  [DllImport("hid.dll")] static extern void HidD_GetHidGuid(out Guid g);
+  [DllImport("setupapi.dll", CharSet = CharSet.Unicode)] static extern IntPtr SetupDiGetClassDevs(ref Guid g, string e, IntPtr h, int f);
+  [DllImport("setupapi.dll", CharSet = CharSet.Unicode)] static extern bool SetupDiEnumDeviceInterfaces(IntPtr s, IntPtr d, ref Guid g, int i, ref IfData data);
+  [DllImport("setupapi.dll", CharSet = CharSet.Unicode)] static extern bool SetupDiGetDeviceInterfaceDetail(IntPtr s, ref IfData d, IntPtr detail, int size, out int req, IntPtr di);
+  [DllImport("setupapi.dll")] static extern bool SetupDiDestroyDeviceInfoList(IntPtr s);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string n, uint a, uint s, IntPtr sa, uint c, uint f, IntPtr t);
+  [StructLayout(LayoutKind.Sequential)] struct IfData { public int cbSize; public Guid g; public int flags; public IntPtr r; }
+
+  class Dev {
+    public string Id, Name, Kind;
+    public string OnMatch;    // trecho do caminho HID que existe quando o aparelho está ligado
+    public string OffMatch;   // trecho que existe quando só o receptor está no PC (aparelho desligado); null = não dá para saber
+    public string BatMatch;   // interface que responde à leitura de bateria; null = não informa
+    public Func<string, int[]> Read;   // lê { pct, estado } ou null (sem resposta)
+    public int Pct = -1; public string St = ""; public bool On; public DateTime ReadAt = DateTime.MinValue; public int Fails;
+  }
+
+  static readonly List<Dev> Known = new List<Dev> {
+    // MCHOSE V9 PRO (receptor 2.4 GHz). Protocolo "blk" do MCHOSE HUB: relatório 0x55 com 65 01, resposta 55 65 <pct> <estado>
+    new Dev { Id = "mchose-v9pro", Name = "MCHOSE V9 PRO", Kind = "headset", OnMatch = "vid_291d&pid_385d", OffMatch = null, BatMatch = "vid_291d&pid_385d&mi_00&col05", Read = ReadBlk },
+    // 8BitDo Ultimate 2C: o receptor vira 310A (modo XInput) com o controle ligado e fica 301C ("IDLE") com ele desligado.
+    // A família 2C não informa bateria (nem pelo XInput, que diz sempre "com fio").
+    new Dev { Id = "8bitdo-u2c", Name = "8BitDo Ultimate 2C", Kind = "gamepad", OnMatch = "vid_2dc8&pid_310a", OffMatch = "vid_2dc8&pid_301c", BatMatch = null, Read = null }
+  };
+
+  static List<string> HidPaths() {
+    var list = new List<string>(); Guid g; HidD_GetHidGuid(out g);
+    IntPtr set = SetupDiGetClassDevs(ref g, null, IntPtr.Zero, 0x12);
+    if (set == IntPtr.Zero || set == new IntPtr(-1)) return list;
+    try {
+      for (int i = 0; ; i++) {
+        var d = new IfData(); d.cbSize = Marshal.SizeOf(d);
+        if (!SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref g, i, ref d)) break;
+        int req; SetupDiGetDeviceInterfaceDetail(set, ref d, IntPtr.Zero, 0, out req, IntPtr.Zero);
+        if (req <= 0) continue;
+        IntPtr buf = Marshal.AllocHGlobal(req);
+        try {
+          Marshal.WriteInt32(buf, IntPtr.Size == 8 ? 8 : 6);
+          if (SetupDiGetDeviceInterfaceDetail(set, ref d, buf, req, out req, IntPtr.Zero)) list.Add(Marshal.PtrToStringUni(new IntPtr(buf.ToInt64() + 4)).ToLowerInvariant());
+        } finally { Marshal.FreeHGlobal(buf); }
+      }
+    } finally { SetupDiDestroyDeviceInfoList(set); }
+    return list;
+  }
+
+  // escreve um relatório de saída de 64 bytes e espera até 1,5 s uma resposta que comece com "match"
+  static byte[] Ask(string path, byte[] req, byte[] match) {
+    var h = CreateFile(path, 0xC0000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero);
+    if (h.IsInvalid) return null;
+    using (var fs = new FileStream(h, FileAccess.ReadWrite, 64, true)) {
+      var buf = new byte[64];
+      var read = fs.ReadAsync(buf, 0, 64);
+      fs.Write(req, 0, req.Length);
+      var until = DateTime.UtcNow.AddMilliseconds(1500);
+      while (true) {
+        var left = until - DateTime.UtcNow; if (left <= TimeSpan.Zero || !read.Wait(left)) return null;
+        int n = read.Result; if (n <= 0) return null;
+        bool ok = n >= match.Length; for (int k = 0; ok && k < match.Length; k++) ok = buf[k] == match[k];
+        if (ok) { var r = new byte[n]; Array.Copy(buf, r, n); return r; }
+        read = fs.ReadAsync(buf, 0, 64);
+      }
+    }
+  }
+
+  static int[] ReadBlk(string path) {
+    var req = new byte[64]; req[0] = 0x55; req[1] = 0x65; req[2] = 0x01;
+    var r = Ask(path, req, new byte[] { 0x55, 0x65 });
+    if (r == null || r.Length < 4) return null;
+    return new[] { (int)r[2], (int)r[3] };
+  }
+  static string StateName(int code) { return code == 2 ? "discharge" : code == 3 ? "charging" : code == 4 ? "full" : code == 26 ? "sleep" : ""; }
+
+  public static void Run() {
+    string last = ""; DateTime sent = DateTime.MinValue;
+    while (true) {
+      try {
+        var paths = HidPaths();
+        var a = new Js(true);
+        foreach (var d in Known) {
+          bool on = paths.Exists(p => p.Contains(d.OnMatch)); bool off = d.OffMatch != null && paths.Exists(p => p.Contains(d.OffMatch));
+          if (!on && !off) { d.On = false; d.Pct = -1; d.St = ""; d.ReadAt = DateTime.MinValue; continue; }   // receptor fora do PC: não lista
+          if (on && d.Read != null) {
+            // lê ao aparecer e depois a cada 60 s; sem resposta, tenta de novo em 10 s
+            var wait = d.Fails > 0 ? 10 : 60;
+            if (!d.On || (DateTime.UtcNow - d.ReadAt).TotalSeconds >= wait) {
+              string bp = paths.Find(p => p.Contains(d.BatMatch)); int[] r = null;
+              if (bp != null) { try { r = d.Read(bp); } catch (Exception) { r = null; } }
+              d.ReadAt = DateTime.UtcNow;
+              if (r != null) { d.Fails = 0; d.Pct = Math.Max(0, Math.Min(100, r[0])); d.St = StateName(r[1]); }
+              else { d.Fails++; if (d.Fails >= 2) { d.Pct = -1; d.St = ""; } }
+            }
+          }
+          // receptor sem aparelho que responda (fone desligado): conta como desligado
+          bool alive = on && (d.Read == null || d.Fails < 2);
+          d.On = on;
+          a.Add(new Js(false).S("id", d.Id).S("name", d.Name).S("kind", d.Kind).B("on", alive).L("pct", alive ? d.Pct : -1).S("st", alive ? d.St : "").ToString());
+        }
+        string line = new Js(false).Raw("devs", a.ToString()).ToString();
+        if (line != last || (DateTime.UtcNow - sent).TotalSeconds >= 30) { Io.Line(line); last = line; sent = DateTime.UtcNow; }
+      } catch (Exception ex) { Io.Line(new Js(false).S("error", ex.Message).ToString()); }
+      Thread.Sleep(3000);
     }
   }
 }

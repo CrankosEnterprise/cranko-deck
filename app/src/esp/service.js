@@ -6,6 +6,7 @@ const { Mixer } = require('./mixer');
 const { Foreground } = require('./foreground');
 const { SpeedTest } = require('./speedtest');
 const { SpotifyPage } = require('./spotify-page');
+const { Batteries } = require('./battery');
 const { Flasher } = require('./flasher');
 const { listPorts } = require('./transports');
 const { ValueBook, coverId } = require('../../../shared/esp/values');
@@ -27,6 +28,7 @@ class EspService {
     this.link = new EspLink({ dir: o.dir, getEsp, getLanKey: () => o.store.get().settings.lanKey, getWeatherPos: () => ({ lat: o.store.get().settings.weatherLat, lon: o.store.get().settings.weatherLon }) });
     this.mixer = new Mixer({ dir: o.toolsDir });
     this.fg = new Foreground({ dir: o.toolsDir });
+    this.bat = new Batteries({ dir: o.toolsDir }); this.bat.on('change', () => this.soon());
     this.speed = new SpeedTest(); this.speedBase = Date.now();
     this.flasher = new Flasher({
       candidates: [path.join(o.resourcesPath || '', 'esptool'), path.join(o.appDir, 'vendor', 'esptool'), path.join(o.toolsDir, 'esptool')],
@@ -49,7 +51,7 @@ class EspService {
   }
   esp() { return this.o.store.get().esp32; }
   start() { this.link.start(); this.timer = setInterval(() => this.tick(), 1000); }
-  stop() { clearInterval(this.timer); this.link.stop(); this.mixer.stop(); this.fg.stop(); this.speed.stop(); }
+  stop() { clearInterval(this.timer); this.link.stop(); this.mixer.stop(); this.fg.stop(); this.bat.stop(); this.speed.stop(); }
   boardOn() { return this.link.state.status === 'connected'; }
   simOn() { return Date.now() - this.simSeen < 4000; }
   active() { return this.esp().enabled && (this.boardOn() || this.simOn()); }
@@ -65,14 +67,14 @@ class EspService {
       media: on && (types.has('media') || states.has('media') || dash.has('media')),
       spotify: on && types.has('spotify'),
       discord: on && (types.has('discord') || states.has('discord') || dash.has('discord')),
-      mixer: on && types.has('mixer'), obs: on && states.has('obs'),
+      mixer: on && types.has('mixer'), obs: on && states.has('obs'), battery: on && types.has('battery'),
       fg: on && esp.profiles.length > 0
     };
   }
   sync() {
     const n = this.needs(); const esp = this.esp();
     const mx = esp.pages.find((p) => p.type === 'mixer'); if (mx) this.mixer.configure(mx.opts.count, mx.opts.apps);
-    this.mixer.setActive(n.mixer); this.fg.setActive(n.fg);
+    this.mixer.setActive(n.mixer); this.fg.setActive(n.fg); this.bat.setActive(n.battery);
     if (n.hw) this.o.hw.touch();
     if (n.media) this.o.media.touch();
     if (n.spotify) this.spPage.touch();
@@ -98,7 +100,7 @@ class EspService {
   vals() {
     const n = this.needs(); const b = this.book; const o = this.o;
     const no = this.netOpts() || {};                  // sem página Rede: unidade padrão (Mb/s)
-    const v = Object.assign({}, b.hw(o.hw.latest), b.weather(o.weather.get()), b.media(o.media.get()), b.discord(o.discord.get()), b.mixer(this.mixer.list()), b.netTest(this.speed.snapshot(), no.unit !== 'bytes'), this.states(), n.spotify ? this.spPage.vals() : {});
+    const v = Object.assign({}, b.hw(o.hw.latest), b.weather(o.weather.get()), b.media(o.media.get()), b.discord(o.discord.get()), b.mixer(this.mixer.list()), b.netTest(this.speed.snapshot(), no.unit !== 'bytes'), this.states(), n.spotify ? this.spPage.vals() : {}, n.battery ? this.bat.vals() : {});
     const act = this.activeAlerts();
     v.alert = act.length ? act[0].msg : '';
     const ledA = act.find((x) => x.a.led); v['alert.led'] = ledA ? (parseInt(ledA.a.color.slice(1), 16) || 0xFF0000) : 0;
