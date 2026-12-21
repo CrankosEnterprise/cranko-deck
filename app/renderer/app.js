@@ -670,7 +670,8 @@
     { id: 'celular', name: 'Celular', desc: 'Cabo, tela e desligamento', glyph: 'power', color: '#30D158', titles: ['Celular', 'Comportamento ao desligar o computador', 'Desligar o painel'] },
     { id: 'rede', name: 'Wi‑Fi e segurança', desc: 'Acesso sem cabo e PIN', glyph: 'wifi', color: '#0A84FF', titles: ['Acesso pelo Wi‑Fi', 'Segurança'] },
     { id: 'painel', name: 'Painel e páginas', desc: 'Troca automática e modo noturno', glyph: 'grid', color: '#BF5AF2', titles: ['Troca automática de páginas', 'Modo noturno'] },
-    { id: 'som', name: 'Som e mídia', desc: 'Caixa de som, música, Spotify e Discord', glyph: 'music', color: '#FF375F', titles: ['Caixa de som', 'Música, YouTube, Spotify e Discord'] },
+    { id: 'som', name: 'Caixa de som', desc: 'O celular toca o som do PC', glyph: 'headphones', color: '#FF375F', titles: ['Caixa de som'] },
+    { id: 'musica', name: 'Música e Discord', desc: 'Tocando agora, YouTube, Spotify e Discord', glyph: 'music', color: '#30D158', titles: ['Música, YouTube, Spotify e Discord'] },
     { id: 'integ', name: 'Integrações', desc: 'OBS, redes sociais, clima e hardware', glyph: 'layers', color: '#FF9F0A', titles: ['OBS Studio', 'Redes sociais', 'Clima', 'Monitor de hardware'] },
     { id: 'avancado', name: 'Avançado', desc: 'ADB, porta local e backup', glyph: 'terminal', color: '#64D2FF', titles: ['Ferramentas'] }
   ];

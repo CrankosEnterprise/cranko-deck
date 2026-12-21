@@ -206,7 +206,7 @@
         h('p', { class: 'note', text: 'Com "Acompanhar" ligado, o celular toca o mesmo vídeo que está no YouTube do PC, no mesmo ponto, pausando e retomando junto. O som sai só pelo PC; o botão no canto da tela do celular liga o som dele. O celular precisa de internet (Wi‑Fi ou dados).' }));
     } else if (t === 'discord') {
       box.append(field('Cor', swatchRow(o.accent || '#5865F2', (c) => set('accent', c))),
-        h('p', { class: 'note', text: 'Precisa do Discord aberto no PC e da conexão feita em Ajustes › Música, YouTube, Spotify e Discord.' }));
+        h('p', { class: 'note', text: 'Precisa do Discord aberto no PC e da conexão feita em Ajustes › Música e Discord.' }));
     }
     return box;
   };
