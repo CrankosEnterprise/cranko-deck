@@ -30,6 +30,7 @@ bool BoardCfg::parse(JsonObjectConst h) {
     if (sscanf(m, "%2x:%2x:%2x:%2x:%2x:%2x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6) { for (int i = 0; i < 6; i++) mac[i] = (uint8_t)v[i]; hasMac = true; }
   }
   hasPos = !o["lat"].isNull() && !o["lon"].isNull(); lat = o["lat"] | 0.0; lon = o["lon"] | 0.0;
+  JsonObjectConst iv = h["intro"]; introOn = (iv["on"] | 0) != 0; introBoot = (iv["boot"] | 1) != 0; introPc = (iv["pc"] | 0) != 0;
   hash = h["hash"] | 0u; pack = h["pack"] | 0u;
   loaded = !pages.empty();
   return loaded;

@@ -22,6 +22,7 @@ struct BoardCfg {
   bool offlineOn = true; bool hasPos = false; double lat = 0, lon = 0;
   bool offlineSaver = true;                 // tela de descanso também sem o PC
   bool hasMac = false; uint8_t mac[6] = { 0 };   // placa de rede do PC (para ligar pela rede)
+  bool introOn = false, introBoot = true, introPc = false;   // abertura: ao ligar a placa e/ou quando o PC conecta
   uint32_t hash = 0, pack = 0;
   bool parse(JsonObjectConst h);
 };
