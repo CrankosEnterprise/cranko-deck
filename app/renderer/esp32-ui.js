@@ -202,6 +202,7 @@
     E.timers.forEach(clearInterval); E.timers = [];
     if (E.dev) { E.dev.destroy(); E.dev = null; }
     if (E.ro) { E.ro.disconnect(); E.ro = null; }
+    if (packRO) { packRO.disconnect(); packRO = null; }
     introSimStop(); closeMenu(); E.cyd = null; E.thumbs = [];
     const v = $('view'); if (v) v.classList.remove('esp-full');
   };
@@ -650,7 +651,16 @@
     if (refresh) return;
     const top = box.scrollTop; box.textContent = '';
     ({ look: lookTab, board: boardTab, more: moreTab })[E.view](box);
-    box.scrollTop = top;
+    packCards(box); box.scrollTop = top;
+  }
+  // mural dos cartões: cada um ocupa as linhas de 4px que a sua altura pede (ver .esp1-set no CSS);
+  // muda sozinho quando um cartão cresce ou a janela muda de largura
+  let packRO = null;
+  function packCards(box) {
+    if (packRO) packRO.disconnect();
+    const span = (c) => { const ht = c.getBoundingClientRect().height; if (ht) c.style.gridRowEnd = 'span ' + Math.max(1, Math.ceil((ht + 14) / 4)); };
+    packRO = new ResizeObserver((ents) => ents.forEach((e) => span(e.target)));
+    for (const c of box.children) { span(c); packRO.observe(c); }
   }
 
   // visual geral
@@ -886,7 +896,7 @@
     if (d) {
       const n = Math.max(1, Math.round((d.end - d.start) * d.fps));
       const t = (val, onSet) => { const i = h('input', { type: 'number', min: 0, max: Math.floor(d.dur * 10) / 10, step: 0.1, value: Math.round(val * 10) / 10, style: { width: '80px' } }); i.addEventListener('change', () => { const x = Number(i.value); if (Number.isFinite(x)) onSet(Math.max(0, Math.min(d.dur, x))); drawSettings(); }); return i; };
-      const pv = h('video', { src: d.url, muted: true, autoplay: true, loop: true, style: { width: '320px', height: '240px', objectFit: d.fit === 'contain' ? 'contain' : 'cover', background: '#000', borderRadius: '4px', display: 'block', marginBottom: '10px' } });
+      const pv = h('video', { class: 'esp-vid', src: d.url, muted: true, autoplay: true, loop: true, style: { objectFit: d.fit === 'contain' ? 'contain' : 'cover' } });
       pv.muted = true; pv.addEventListener('timeupdate', () => { if (pv.currentTime < d.start || pv.currentTime > d.end) pv.currentTime = d.start; });
       kids.push(pv,
         row('Vídeo', d.w + '×' + d.h + ' · ' + secs(d.dur * 1000), h('span', { class: 'mini', text: d.name })),
@@ -902,7 +912,7 @@
       return card(V.title, V.glyph, V.color, ...kids);
     }
     if (S.info) {
-      const cv = h('canvas', { width: SPEC.W, height: SPEC.H, style: { width: '320px', height: '240px', background: '#000', borderRadius: '4px', display: 'block', marginBottom: '10px', cursor: 'pointer' }, title: 'Tocar a prévia', onclick: () => vidPlay(k, cv, 'playT') });
+      const cv = h('canvas', { class: 'esp-vid', width: SPEC.W, height: SPEC.H, style: { cursor: 'pointer' }, title: 'Tocar a prévia', onclick: () => vidPlay(k, cv, 'playT') });
       setTimeout(() => vidPlay(k, cv, 'playT'), 50);
       kids.push(cv,
         h('div', { class: 'mini', style: { marginBottom: '8px' }, text: (it.name || V.title) + ' · ' + S.info.n + ' quadros · ' + secs(S.info.ms) + ' · ' + Math.round(S.info.size / 1024) + ' KB' }),
@@ -1040,7 +1050,7 @@
       h('div', { class: 'esp-btns', style: { marginTop: '10px' } },
         h('button', { class: 'btn sm', text: 'Exportar config', onclick: () => inv('esp:export') }),
         h('button', { class: 'btn sm', text: 'Importar config', onclick: async () => { const r = await inv('esp:import'); if (r.ok) { E.esp = r.esp; E.page = 0; E.sel = -1; rebuild(); draw(); toast('Configuração importada'); } else if (r.error) toast(r.error, true); } }))));
-    box.scrollTop = top;
+    packCards(box); box.scrollTop = top;
   }
 
   // ---------- páginas ----------
