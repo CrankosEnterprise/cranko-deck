@@ -30,6 +30,7 @@ bool BoardCfg::parse(JsonObjectConst h) {
     if (sscanf(m, "%2x:%2x:%2x:%2x:%2x:%2x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6) { for (int i = 0; i < 6; i++) mac[i] = (uint8_t)v[i]; hasMac = true; }
   }
   hasPos = !o["lat"].isNull() && !o["lon"].isNull(); lat = o["lat"] | 0.0; lon = o["lon"] | 0.0;
+  JsonObjectConst sp = h["susp"]; suspOn = (sp["on"] | 0) != 0; suspLoop = (sp["loop"] | 0) != 0;
   JsonObjectConst iv = h["intro"]; introOn = (iv["on"] | 0) != 0; introBoot = (iv["boot"] | 1) != 0; introPc = (iv["pc"] | 0) != 0;
   hash = h["hash"] | 0u; pack = h["pack"] | 0u;
   loaded = !pages.empty();
@@ -95,10 +96,10 @@ static bool schedHit(const Sched& s, int m, int wd) {
   if (m >= s.from) return dayOn(s.days, wd);                    // passa da meia-noite: conta o dia em que começou
   return m < s.to && dayOn(s.days, wd < 0 ? -1 : (wd + 6) % 7);
 }
-int Device::level() const {
+int Device::level(bool ignoreSaver) const {
   int lv = cfg.brightness;
   if (cfg.schedOn) for (const Sched& s : cfg.sched) if (schedHit(s, clockMin, clockDay)) { lv = s.level; break; }   // o primeiro horário que valer
-  if (saver) { if (cfg.saverMode == "off") lv = 0; else if (cfg.saverLevel < lv) lv = cfg.saverLevel; }
+  if (saver && !ignoreSaver) { if (cfg.saverMode == "off") lv = 0; else if (cfg.saverLevel < lv) lv = cfg.saverLevel; }
   return lv < 0 ? 0 : (lv > 100 ? 100 : lv);
 }
 int Device::nightAlpha() const { const int a = ((100 - level()) * 230 + 50) / 100; return a < 0 ? 0 : (a > 255 ? 255 : a); }

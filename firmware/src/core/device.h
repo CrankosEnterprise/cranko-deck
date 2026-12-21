@@ -23,6 +23,7 @@ struct BoardCfg {
   bool offlineSaver = true;                 // tela de descanso também sem o PC
   bool hasMac = false; uint8_t mac[6] = { 0 };   // placa de rede do PC (para ligar pela rede)
   bool introOn = false, introBoot = true, introPc = false;   // abertura: ao ligar a placa e/ou quando o PC conecta
+  bool suspOn = false, suspLoop = false;                     // vídeo de descanso: toca quando a tela de descanso começa (uma vez ou repetindo)
   uint32_t hash = 0, pack = 0;
   bool parse(JsonObjectConst h);
 };
@@ -63,7 +64,7 @@ class Device {
   bool tick(uint32_t now, int hour);        // true = precisa redesenhar
   void renderStrip(Frame& F, int y0, uint16_t* tmp, uint32_t now);
   void setClock(int minuteOfDay, int wday) { if (minuteOfDay != clockMin || wday != clockDay) { clockMin = minuteOfDay; clockDay = wday; dirty = true; } }
-  int level() const;                        // brilho efetivo 0-100 (agenda e descanso incluídos)
+  int level(bool ignoreSaver = false) const;   // brilho efetivo 0-100 (agenda e descanso incluídos)
 
   void onDown(int x, int y, uint32_t now);
   void onMove(int x, int y, uint32_t now);

@@ -219,7 +219,7 @@
     E.ro = new ResizeObserver(() => fit()); E.ro.observe($('esp-body'));
     await rebuild();
     E.timers.push(setInterval(pollVals, 1000), setInterval(pollState, 1200), setInterval(ledTick, 500), setInterval(drawThumbs, 3000));
-    pollVals(); pollState();
+    pollVals(); pollState(); vidLoad('intro'); vidLoad('susp');
   };
   function setView(id) { if (E.view === id) return; E.view = id; closeMenu(); drawViews(); drawBody(); }
   function drawViews() {
@@ -261,6 +261,10 @@
     overlay();
   }
   function ledTick() {
+    // o simulador entrou na tela de descanso sozinho: toca o vídeo de descanso como a placa faria
+    const sv = !!(E.dev && E.dev.saver);
+    if (sv && !E.wasSaver && !IN.sim && E.esp.susp.on && VS.susp.bin && $('esp-cv') && $('esp-cv').isConnected) vidSim('susp', true);   // o descanso fica por baixo e aparece quando o vídeo acabar
+    E.wasSaver = sv;
     const led = $('esp-led'); if (!led || !E.st) return; const s = E.st.link.status;
     if (E.alertLed) { const c = '#' + E.alertLed.toString(16).padStart(6, '0'); const on = (E.ledBlink = !E.ledBlink); led.className = 'led'; led.style.background = on ? c : '#333'; led.style.boxShadow = on ? '0 0 6px ' + c : 'none'; return; }
     led.style.background = ''; led.style.boxShadow = '';
@@ -685,7 +689,7 @@
       row('Brilho', null, range(b.brightness, 5, 100, (v) => { b.brightness = v; save(); })),
       row('Brilho automático', 'Usa o sensor de luz (LDR) da placa', U.sw(b.ldr, (v) => { b.ldr = v; save(); })),
       row('Girar 180°', 'Se a placa ficar de ponta-cabeça', U.sw(!!b.rotate, (v) => { b.rotate = v; save(); }))));
-    box.append(introCard());
+    box.append(vidCard('intro'));
     box.append(schedCard(b));
     const setSv = (k, redraw) => (v) => { sv[k] = v; save(); if (redraw) drawSettings(); };
     const analog = sv.clock === 'analog' || sv.clock === 'minimal';
@@ -706,6 +710,7 @@
         sv.mode !== 'off' ? row('Brilho no descanso', null, range(sv.level, 1, 100, setSv('level'))) : null,
         h('div', { class: 'esp-btns' }, h('button', { class: 'btn sm', text: 'Ver na placa virtual', onclick: () => { if (E.dev) { E.dev.idleAt = Date.now(); E.dev.startSaverNow(); overlay(); } } }))
       ] : null));
+    box.append(vidCard('susp'));
     box.append(card('Som e LED', 'volup', '#FF9F0A',
       row('Clique ao tocar', 'Pelo alto-falante da placa', U.sw(b.click, (v) => { b.click = v; save(); drawSettings(); })),
       b.click ? row('Volume do clique', null, range(b.volume, 0, 100, (v) => { b.volume = v; save(); })) : null,
@@ -739,17 +744,29 @@
       on ? null : h('div', { class: 'mini', text: 'Disponível com a placa conectada.' })));
   }
 
-  // ---------- abertura: vídeo curto que a placa toca ao ligar ou quando o PC conecta ----------
+  // ---------- vídeos da placa: abertura (ao ligar / PC conectou) e vídeo de descanso (quando a tela de descanso começa) ----------
   // O vídeo é convertido aqui em quadros JPEG 320x240 (o navegador do app decodifica webm/mp4); a placa só desenha os quadros.
+  // Os dois dividem o mesmo espaço na placa (SPEC.INTRO_MAX).
   const XI = X.intro;
-  const IN = { bin: null, info: null, loaded: false, draft: null, busy: '', playT: 0 };
-  async function introLoad() {
-    if (IN.loaded) return; IN.loaded = true;
-    try { const r = await inv('esp:intro-get'); IN.bin = r ? new Uint8Array(r) : null; IN.info = IN.bin ? XI.parse(IN.bin) : null; } catch (_) { IN.bin = null; IN.info = null; }
+  const VID = {
+    intro: { title: 'Abertura', glyph: 'video', color: '#FF375F', def: 6,
+      desc: 'Um vídeo curto que a placa toca ao ligar, no estilo da abertura do Steam Deck. Um toque na tela pula.',
+      none: 'Aceita .webm (formato das aberturas do Steam Deck) e .mp4. Use vídeos seus ou que você tenha direito de usar.' },
+    susp: { title: 'Vídeo de descanso', glyph: 'moon', color: '#5E5CE6', def: 4,
+      desc: 'Toca quando a tela de descanso começa, como o vídeo de suspensão do Steam Deck. Depois vem o descanso escolhido abaixo (ou o vídeo repete). Um toque pula e acorda a placa.',
+      none: 'Aceita .webm (os "suspend videos" do Steam Deck Repo) e .mp4. Use vídeos seus ou que você tenha direito de usar.' }
+  };
+  const VS = { intro: { bin: null, info: null, loaded: false, draft: null, busy: '' }, susp: { bin: null, info: null, loaded: false, draft: null, busy: '' } };
+  const IN = { sim: null, simT: 0, playT: 0 };   // prévia e placa virtual
+  const other = (k) => (k === 'susp' ? 'intro' : 'susp');
+  const budget = (k) => SPEC.INTRO_MAX - (VS[other(k)].bin ? VS[other(k)].bin.length : 0);   // espaço que sobra para este vídeo
+  async function vidLoad(k) {
+    const S = VS[k]; if (S.loaded) return; S.loaded = true;
+    try { const r = await inv('esp:intro-get', { k }); S.bin = r ? new Uint8Array(r) : null; S.info = S.bin ? XI.parse(S.bin) : null; } catch (_) { S.bin = null; S.info = null; }
     if (E.view === 'board') drawSettings();
   }
   const secs = (ms) => (ms / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' s';
-  function introPick() {
+  function vidPick(k) {
     const inp = h('input', { type: 'file', accept: 'video/*,.webm,.mp4,.mov,.mkv' });
     inp.addEventListener('change', () => {
       const file = inp.files && inp.files[0]; if (!file) return;
@@ -757,8 +774,8 @@
       v.onloadedmetadata = () => {
         const dur = Number.isFinite(v.duration) ? v.duration : 0;
         if (!dur) { URL.revokeObjectURL(url); toast('Não consegui ler a duração desse vídeo', true); return; }
-        if (IN.draft) URL.revokeObjectURL(IN.draft.url);
-        IN.draft = { name: file.name.slice(0, 80), url, dur, start: 0, end: Math.min(dur, 6), fps: E.esp.intro.fps || 12, fit: E.esp.intro.fit || 'cover', w: v.videoWidth, h: v.videoHeight };
+        const S = VS[k]; if (S.draft) URL.revokeObjectURL(S.draft.url);
+        S.draft = { name: file.name.slice(0, 80), url, dur, start: 0, end: Math.min(dur, VID[k].def), fps: E.esp[k].fps || 12, fit: E.esp[k].fit || 'cover', w: v.videoWidth, h: v.videoHeight };
         drawSettings();
       };
       v.onerror = () => { URL.revokeObjectURL(url); toast('Esse formato de vídeo não abriu. Tente .webm ou .mp4', true); };
@@ -775,11 +792,13 @@
     g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.imageSmoothingQuality = 'high';
     g.drawImage(v, (W - dw) / 2, (H - dh) / 2, dw, dh);
   }
-  async function introConvert() {
-    const d = IN.draft; if (!d || IN.busy) return;
+  async function vidConvert(k) {
+    const S = VS[k]; const d = S.draft; if (!d || S.busy) return;
     const len = d.end - d.start; if (len < 0.3) return toast('O trecho precisa ter pelo menos 0,3 s', true);
     const n = Math.max(1, Math.round(len * d.fps)); if (n > 1000) return toast('Trecho longo demais', true);
-    const step = (msg) => { IN.busy = msg; const el = $('esp-intro-busy'); if (el) el.textContent = msg; };
+    const max = budget(k);
+    if (max < 32 * 1024) return toast('Sem espaço: ' + (k === 'susp' ? 'a abertura' : 'o vídeo de descanso') + ' já ocupa quase toda a memória. Remova ou encurte ele.', true);
+    const step = (msg) => { S.busy = msg; const el = $('esp-vid-busy-' + k); if (el) el.textContent = msg; };
     step('Abrindo o vídeo…'); drawSettings();
     const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = d.url;
     try {
@@ -791,7 +810,7 @@
         shots.push(cv.transferToImageBitmap());
         if (i % 4 === 0) step('Lendo quadros ' + (i + 1) + ' de ' + n);
       }
-      // a maior qualidade que cabe na memória da placa
+      // a maior qualidade que cabe no espaço que sobra
       const head = 16 + (n + 1) * 4; let frames = null; let total = 0;
       for (const q of [0.82, 0.72, 0.62, 0.52, 0.44, 0.36, 0.3]) {
         step('Compactando (qualidade ' + Math.round(q * 100) + '%)…');
@@ -799,39 +818,39 @@
         for (const bm of shots) {
           g.drawImage(bm, 0, 0);
           const b = new Uint8Array(await (await cv.convertToBlob({ type: 'image/jpeg', quality: q })).arrayBuffer());
-          out.push(b); total += b.length; if (total > SPEC.INTRO_MAX) break;
+          out.push(b); total += b.length; if (total > max) break;
         }
-        if (total <= SPEC.INTRO_MAX) { frames = out; break; }
+        if (total <= max) { frames = out; break; }
       }
       shots.forEach((bm) => bm.close());
       if (!frames) {
-        const fit = Math.max(0.5, Math.floor(len * SPEC.INTRO_MAX / total * 10) / 10);
+        const fit = Math.max(0.5, Math.floor(len * max / total * 10) / 10);
         toast('Não coube na placa. Corte o trecho para uns ' + fit.toLocaleString('pt-BR') + ' s ou use menos quadros por segundo.', true); return;
       }
       const bin = XI.build(frames, d.fps);
       step('Salvando…');
-      const r = await inv('esp:intro-save', { bin }); if (!r.ok) { toast(r.error || 'Não consegui salvar', true); return; }
-      IN.bin = bin; IN.info = XI.parse(bin);
-      Object.assign(E.esp.intro, { on: true, name: d.name, frames: n, fps: d.fps, fit: d.fit, kb: Math.round(bin.length / 1024) });
-      URL.revokeObjectURL(d.url); IN.draft = null;
+      const r = await inv('esp:intro-save', { k, bin }); if (!r.ok) { toast(r.error || 'Não consegui salvar', true); return; }
+      S.bin = bin; S.info = XI.parse(bin);
+      Object.assign(E.esp[k], { on: true, name: d.name, frames: n, fps: d.fps, fit: d.fit, kb: Math.round(bin.length / 1024) });
+      URL.revokeObjectURL(d.url); S.draft = null;
       await flush(); E.esp = await inv('esp:save', E.esp);
       const on = E.st && E.st.link.status === 'connected';
       step('Enviando para a placa…'); await apply(true);
-      toast(on ? 'Abertura enviada para a placa ✓' : 'Abertura salva. Vai para a placa assim que ela conectar.');
-    } catch (e) { toast(e.message || 'Falhou', true); } finally { IN.busy = ''; v.removeAttribute('src'); v.load(); drawSettings(); }
+      toast(on ? VID[k].title + ' enviado para a placa ✓' : VID[k].title + ' salvo. Vai para a placa assim que ela conectar.');
+    } catch (e) { toast(e.message || 'Falhou', true); } finally { S.busy = ''; v.removeAttribute('src'); v.load(); drawSettings(); }
   }
-  async function introRemove() {
-    if (IN.busy) return;
-    const r = await inv('esp:intro-save', { bin: null }); if (!r.ok) return toast(r.error || 'Falhou', true);
-    IN.bin = null; IN.info = null; Object.assign(E.esp.intro, { name: '', frames: 0, kb: 0 });
+  async function vidRemove(k) {
+    const S = VS[k]; if (S.busy) return;
+    const r = await inv('esp:intro-save', { k, bin: null }); if (!r.ok) return toast(r.error || 'Falhou', true);
+    S.bin = null; S.info = null; Object.assign(E.esp[k], { name: '', frames: 0, kb: 0 });
     await flush(); E.esp = await inv('esp:save', E.esp); drawSettings(); apply(true);
   }
   // toca os mesmos quadros que vão para a placa, no tempo da placa (atrasou, pula quadro); onEnd no fim
-  function introPlay(cv, slot, onEnd) {
-    clearTimeout(IN[slot]); if (!IN.bin || !IN.info || !cv) return;
-    const bin = IN.bin; const info = IN.info; const g = cv.getContext('2d'); const t0 = performance.now(); let last = -1;
+  function vidPlay(k, cv, slot, onEnd) {
+    clearTimeout(IN[slot]); const S = VS[k]; if (!S.bin || !S.info || !cv) return;
+    const bin = S.bin; const info = S.info; const g = cv.getContext('2d'); const t0 = performance.now(); let last = -1;
     const tickP = async () => {
-      if (!cv.isConnected || IN.bin !== bin) return;
+      if (!cv.isConnected || S.bin !== bin) return;
       const i = Math.floor((performance.now() - t0) * info.fps / 1000);
       if (i >= info.n) { if (onEnd) onEnd(); return; }
       if (i !== last) { last = i; try { const bm = await createImageBitmap(new Blob([XI.frame(bin, info, i)], { type: 'image/jpeg' })); g.drawImage(bm, 0, 0); bm.close(); } catch (_) { /* */ } }
@@ -839,25 +858,31 @@
     };
     tickP();
   }
-  function introPreview(cv) { introPlay(cv, 'playT'); }
-  // na placa virtual: tela por cima do simulador, um toque pula e o toque não chega na página (como na placa)
+  // na placa virtual: tela por cima do simulador, um toque pula e o toque não chega na página (como na placa).
+  // O de descanso termina na tela de descanso (ou repete, se marcado), como na placa.
   function introSimStop() { clearTimeout(IN.simT); if (IN.sim) { IN.sim.remove(); IN.sim = null; } if (E.dev) E.dev.dirty = true; }
-  function introSim() {
-    if (!IN.bin || !IN.info) return;
-    setView('pages');
+  function vidSim(k, stay) {
+    if (!VS[k].bin) return;
+    if (!stay) setView('pages');
     const base = $('esp-cv'); const bez = base && base.parentElement; if (!bez) return;
     introSimStop();
     const cv = h('canvas', { class: 'esp-intro-sim', width: SPEC.W, height: SPEC.H, title: 'Toque para pular', style: { width: base.style.width, height: base.style.height } });
+    const wake = () => { if (k === 'susp' && E.dev) { E.dev.saver = false; E.dev.idleAt = Date.now(); } };
     cv.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
-    cv.addEventListener('pointerup', (e) => { e.preventDefault(); e.stopPropagation(); introSimStop(); });
+    cv.addEventListener('pointerup', (e) => { e.preventDefault(); e.stopPropagation(); introSimStop(); wake(); overlay(); });
     bez.append(cv); IN.sim = cv;
-    introPlay(cv, 'simT', introSimStop);
+    const end = () => {
+      if (k === 'susp' && E.esp.susp.loop) { vidPlay(k, cv, 'simT', end); return; }
+      introSimStop(); if (k === 'susp' && E.dev && E.esp.saver.on && !E.dev.saver) { E.dev.startSaverNow(); E.wasSaver = true; } overlay();
+    };
+    vidPlay(k, cv, 'simT', end);
   }
-  function introCard() {
-    introLoad();
-    const it = E.esp.intro; const d = IN.draft; const on = E.st && E.st.link.status === 'connected';
-    const set = (k, redraw) => (v) => { it[k] = v; save(); if (redraw) drawSettings(); };
-    const kids = [h('div', { class: 'mini', style: { marginTop: '-4px', marginBottom: '10px' }, text: 'Um vídeo curto que a placa toca ao ligar, no estilo da abertura do Steam Deck. Um toque na tela pula.' })];
+  function vidCard(k) {
+    vidLoad(k);
+    const V = VID[k]; const S = VS[k]; const it = E.esp[k]; const d = S.draft; const on = E.st && E.st.link.status === 'connected';
+    const set = (key, redraw) => (v) => { it[key] = v; save(); if (redraw) drawSettings(); };
+    const kids = [h('div', { class: 'mini', style: { marginTop: '-4px', marginBottom: '10px' }, text: V.desc })];
+    const space = 'Os dois vídeos (abertura e descanso) dividem ' + Math.round(SPEC.INTRO_MAX / 1024) + ' KB na placa. Para este sobram ' + Math.round(budget(k) / 1024) + ' KB.';
     if (d) {
       const n = Math.max(1, Math.round((d.end - d.start) * d.fps));
       const t = (val, onSet) => { const i = h('input', { type: 'number', min: 0, max: Math.floor(d.dur * 10) / 10, step: 0.1, value: Math.round(val * 10) / 10, style: { width: '80px' } }); i.addEventListener('change', () => { const x = Number(i.value); if (Number.isFinite(x)) onSet(Math.max(0, Math.min(d.dur, x))); drawSettings(); }); return i; };
@@ -869,33 +894,35 @@
         row('Termina em (s)', 'Trecho de ' + secs((d.end - d.start) * 1000) + ' · ' + n + ' quadros', t(d.end, (x) => { d.end = Math.max(x, d.start + 0.3); })),
         F('Quadros por segundo', seg(SPEC.INTRO_FPS.map((f) => [f, f + ' fps']), d.fps, (v) => { d.fps = Number(v); drawSettings(); })),
         F('Enquadrar', seg([['cover', 'Preencher a tela'], ['contain', 'Vídeo inteiro (faixas pretas)']], d.fit, (v) => { d.fit = v; drawSettings(); })),
-        h('div', { class: 'mini', text: 'Cabem uns ' + Math.round(SPEC.INTRO_MAX / 1024) + ' KB na placa (cerca de 5 a 8 segundos). A qualidade é ajustada sozinha para caber.' }),
-        IN.busy ? h('div', { class: 'esp-note', id: 'esp-intro-busy', style: { marginTop: '8px' }, text: IN.busy }) : null,
+        h('div', { class: 'mini', text: space + ' A qualidade é ajustada sozinha para caber.' }),
+        S.busy ? h('div', { class: 'esp-note', id: 'esp-vid-busy-' + k, style: { marginTop: '8px' }, text: S.busy }) : null,
         h('div', { class: 'esp-btns' },
-          h('button', { class: 'btn sm', disabled: !!IN.busy, text: 'Converter e salvar', onclick: introConvert }),
-          h('button', { class: 'btn sm', disabled: !!IN.busy, text: 'Cancelar', onclick: () => { URL.revokeObjectURL(d.url); IN.draft = null; drawSettings(); } })));
-      return card('Abertura', 'video', '#FF375F', ...kids);
+          h('button', { class: 'btn sm', disabled: !!S.busy, text: 'Converter e salvar', onclick: () => vidConvert(k) }),
+          h('button', { class: 'btn sm', disabled: !!S.busy, text: 'Cancelar', onclick: () => { URL.revokeObjectURL(d.url); S.draft = null; drawSettings(); } })));
+      return card(V.title, V.glyph, V.color, ...kids);
     }
-    if (IN.info) {
-      const cv = h('canvas', { width: SPEC.W, height: SPEC.H, style: { width: '320px', height: '240px', background: '#000', borderRadius: '4px', display: 'block', marginBottom: '10px', cursor: 'pointer' }, title: 'Tocar a prévia', onclick: () => introPreview(cv) });
-      setTimeout(() => introPreview(cv), 50);
+    if (S.info) {
+      const cv = h('canvas', { width: SPEC.W, height: SPEC.H, style: { width: '320px', height: '240px', background: '#000', borderRadius: '4px', display: 'block', marginBottom: '10px', cursor: 'pointer' }, title: 'Tocar a prévia', onclick: () => vidPlay(k, cv, 'playT') });
+      setTimeout(() => vidPlay(k, cv, 'playT'), 50);
       kids.push(cv,
-        h('div', { class: 'mini', style: { marginBottom: '8px' }, text: (it.name || 'Abertura') + ' · ' + IN.info.n + ' quadros · ' + secs(IN.info.ms) + ' · ' + Math.round(IN.info.size / 1024) + ' KB' }),
+        h('div', { class: 'mini', style: { marginBottom: '8px' }, text: (it.name || V.title) + ' · ' + S.info.n + ' quadros · ' + secs(S.info.ms) + ' · ' + Math.round(S.info.size / 1024) + ' KB' }),
         row('Ligar', null, U.sw(it.on, set('on', true))),
-        it.on ? [row('Ao ligar a placa', null, U.sw(it.boot, set('boot'))),
+        it.on && k === 'intro' ? [row('Ao ligar a placa', null, U.sw(it.boot, set('boot'))),
           row('Quando o PC conectar', 'Ex.: ao ligar o PC com a placa já ligada', U.sw(it.pc, set('pc')))] : null,
+        it.on && k === 'susp' ? [F('Depois do vídeo', seg([['saver', 'Tela de descanso'], ['loop', 'Repetir o vídeo']], it.loop ? 'loop' : 'saver', (v) => { it.loop = v === 'loop'; save(); drawSettings(); })),
+          E.esp.saver.on ? null : h('div', { class: 'esp-note warn', style: { marginTop: '6px' }, text: 'A tela de descanso está desligada: ligue ela no cartão acima para o vídeo tocar.' })] : null,
         h('div', { class: 'esp-btns' },
-          h('button', { class: 'btn sm', text: 'Prévia', onclick: () => introPreview(cv) }),
-          h('button', { class: 'btn sm', text: 'Ver na placa virtual', onclick: introSim }),
-          h('button', { class: 'btn sm', text: 'Tocar na placa', disabled: !on, onclick: async () => { const r = await inv('esp:intro-play'); if (!r.ok) toast(r.error, true); } }),
-          h('button', { class: 'btn sm', text: 'Trocar vídeo…', onclick: introPick }),
-          h('button', { class: 'btn sm danger', text: 'Remover', onclick: introRemove })),
-        h('div', { class: 'mini', text: 'As opções de quando tocar vão para a placa ao Aplicar. "Tocar na placa" usa o que já está gravado nela.' }));
-      return card('Abertura', 'video', '#FF375F', ...kids);
+          h('button', { class: 'btn sm', text: 'Prévia', onclick: () => vidPlay(k, cv, 'playT') }),
+          h('button', { class: 'btn sm', text: 'Ver na placa virtual', onclick: () => vidSim(k) }),
+          h('button', { class: 'btn sm', text: 'Tocar na placa', disabled: !on, onclick: async () => { const r = await inv('esp:intro-play', { k }); if (!r.ok) toast(r.error, true); } }),
+          h('button', { class: 'btn sm', text: 'Trocar vídeo…', onclick: () => vidPick(k) }),
+          h('button', { class: 'btn sm danger', text: 'Remover', onclick: () => vidRemove(k) })),
+        h('div', { class: 'mini', text: 'As opções vão para a placa ao Aplicar. "Tocar na placa" usa o que já está gravado nela.' }));
+      return card(V.title, V.glyph, V.color, ...kids);
     }
-    kids.push(h('div', { class: 'esp-btns' }, h('button', { class: 'btn sm', text: IN.loaded ? 'Escolher vídeo…' : 'Carregando…', disabled: !IN.loaded, onclick: introPick })),
-      h('div', { class: 'mini', text: 'Aceita .webm (formato das aberturas do Steam Deck) e .mp4. Use vídeos seus ou que você tenha direito de usar.' }));
-    return card('Abertura', 'video', '#FF375F', ...kids);
+    kids.push(h('div', { class: 'esp-btns' }, h('button', { class: 'btn sm', text: S.loaded ? 'Escolher vídeo…' : 'Carregando…', disabled: !S.loaded, onclick: () => vidPick(k) })),
+      h('div', { class: 'mini', text: V.none + ' ' + space }));
+    return card(V.title, V.glyph, V.color, ...kids);
   }
 
   // agenda de brilho: vários horários, cada um com dias e brilho; vale o primeiro da lista que bater
