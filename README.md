@@ -97,6 +97,7 @@ A aba **Placa ESP32** transforma uma ESP32-2432S028R (320×240, toque resistivo)
 - **Gestos e perfis:** deslizar para cima/baixo e toque duplo com ações próprias; troca automática de página conforme o programa em foco no PC.
 - **Placa:** brilho, brilho automático pelo sensor de luz, agenda de brilho (vários horários, com dias da semana; pode clarear ou escurecer), LED RGB de status e clique sonoro.
 - **Alertas:** temperatura, uso ou consumo passou do limite por alguns segundos? A placa pisca o LED na cor escolhida, apita, mostra o aviso na barra de status e pode abrir uma página.
+- **Abertura:** um vídeo curto (.webm ou .mp4, como as aberturas do Steam Deck) que a placa toca ao ligar e/ou quando o PC conecta. O app corta o trecho, converte em quadros JPEG de 320×240 e ajusta a qualidade sozinho para caber nos ~720 KB da memória interna (uns 5 a 8 segundos); um toque na tela pula.
 - **Tela de descanso:** relógio digital, com segundos, analógico ou minimalista, formato 12/24 h, cor, data, temperatura, movimento e brilho próprio.
 - **Sem PC:** relógio (digital ou analógico) e clima com previsão de 3 dias direto pelo Wi-Fi da placa, há quanto tempo o PC está desligado, tela de descanso e botão **Ligar o PC** (Wake-on-LAN).
 - **Aplicar na placa:** envia ícones, fontes e páginas pela serial; o firmware também é gravado pelo próprio app (esptool).

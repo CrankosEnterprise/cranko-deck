@@ -342,7 +342,7 @@ function sanitizeEsp(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const o = (k) => (r[k] && typeof r[k] === 'object' ? r[k] : {});
   const g = o('grid'); const st = o('style'); const ss = o('status'); const bd = o('board'); const nt = bd.night && typeof bd.night === 'object' ? bd.night : {};
-  const sv = o('saver'); const ge = o('gestures'); const wf = o('wifi'); const off = o('offline'); const al = o('alerts');
+  const sv = o('saver'); const ge = o('gestures'); const wf = o('wifi'); const off = o('offline'); const al = o('alerts'); const it = o('intro');
   // agenda de brilho: horários em minutos do dia; sem agenda salva, o antigo modo noturno vira o primeiro horário
   const sc = bd.sched && typeof bd.sched === 'object' ? bd.sched : (nt.on ? { on: true, items: [{ from: int(nt.from, 0, 23, 22) * 60, to: int(nt.to, 0, 23, 7) * 60, level: int(nt.level, 1, 100, 15), days: 127 }] } : {});
   const sched = { on: bool(sc.on, false), items: (Array.isArray(sc.items) ? sc.items : []).slice(0, 6).map((x) => (x && typeof x === 'object' ? x : {}))
@@ -364,6 +364,9 @@ function sanitizeEsp(raw) {
       clock: oneOf(sv.clock, ['digital', 'seconds', 'analog', 'minimal'], 'digital'), h24: bool(sv.h24, true),
       color: oneOf(sv.color, ['accent', 'white', 'soft', 'custom'], 'accent'), custom: hex(sv.custom, '#22D3EE'),
       date: bool(sv.date, true), temp: bool(sv.temp, false), move: bool(sv.move, true), level: int(sv.level, 1, 100, 40) },
+    // abertura: o vídeo convertido fica em intro.bin (pasta da placa); aqui só as opções e o resumo
+    intro: { on: bool(it.on, true), boot: bool(it.boot, true), pc: bool(it.pc, false), name: str(it.name, 80), frames: int(it.frames, 0, 1000, 0), fps: int(it.fps, 5, 30, 12), kb: int(it.kb, 0, 4096, 0),
+      fit: oneOf(it.fit, ['cover', 'contain'], 'cover') },
     gestures,
     profiles: Array.isArray(r.profiles) ? r.profiles.slice(0, 20).map((p) => ({ exe: str(p && p.exe, 80).toLowerCase().trim(), page: str(p && p.page, 30) })).filter((p) => p.exe && p.page) : [],
     profileBack: bool(r.profileBack, true),

@@ -13,12 +13,14 @@
 #include "hw.h"
 #include "link.h"
 #include "store.h"
+#include "intro.h"
 #include "core/device.h"
 #include "core/timevals.h"
 
 static LGFX lcd;
 static Link link_;
 static Store store;
+static Intro intro;
 static Assets assets;
 static Device dev;
 static Preferences prefs;
@@ -158,6 +160,7 @@ static bool sameText(const char* a, const String& b) {   // sem sair no primeiro
 static void hello(Via via, const char* pcNonce) {
   JsonDocument d;
   d["fw"] = SPEC_FW_VERSION; d["pack"] = assets.ok ? assets.hash : 0; d["cfg"] = dev.cfg.loaded ? dev.cfg.hash : 0;
+  d["intro"] = intro.hash();
   d["w"] = SPEC_W; d["h"] = SPEC_H; d["heap"] = ESP.getFreeHeap(); d["mac"] = WiFi.macAddress();
   if (WiFi.status() == WL_CONNECTED) { d["ip"] = WiFi.localIP().toString(); d["rssi"] = WiFi.RSSI(); }
   if (via == Via::Wifi) {
@@ -243,6 +246,31 @@ static void onFrame(Via via, uint8_t t, const uint8_t* p, uint32_t n) {
       logPc("wifi: " + ssid);
       break;
     }
+    case FR_INTRO_BEGIN: {   // abertura: {size, hash}; tamanho 0 apaga
+      JsonDocument d; if (!json(d)) { ack(t, false, "json"); break; }
+      const uint32_t size = d["size"] | 0u; String err;
+      if (size) { receiving = true; recvWhat = "Gravando a abertura"; systemScreen("Recebendo do PC", recvWhat, "", 0); }
+      ack(t, intro.recvBegin(size, err), err.c_str());
+      break;
+    }
+    case FR_INTRO_DATA: {
+      if (n < 4) { ack(t, false, "curto"); break; }
+      const uint32_t off = p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
+      const bool ok = intro.recvData(off, p + 4, n - 4); ack(t, ok, "falha ao gravar");
+      if ((off / 4096) % 16 == 0) systemScreen("Recebendo do PC", recvWhat, String(intro.recvGot() / 1024) + " de " + String(intro.recvTotal() / 1024) + " KB", intro.recvGot() * 100 / max(1u, intro.recvTotal()));
+      break;
+    }
+    case FR_INTRO_END: {
+      JsonDocument d; json(d); String err;
+      const bool ok = intro.recvEnd(d["hash"] | 0u, err);
+      receiving = false; dev.dirty = true; ack(t, ok, err.c_str());
+      break;
+    }
+    case FR_INTRO_PLAY: {   // "Tocar na placa" no app
+      if (intro.has()) { dev.wake(now); intro.start(now); }
+      else dev.showToast("Nenhuma abertura gravada", true, now);
+      break;
+    }
     case FR_REBOOT: delay(100); ESP.restart(); break;
     case FR_CALIBRATE: {
       uint16_t cal[8]; lcd.fillScreen(TFT_BLACK); lcd.setTextDatum(textdatum_t::middle_center); lcd.setTextColor(TFT_WHITE); lcd.setFont(&fonts::Font2);
@@ -291,8 +319,10 @@ static void offlineWeather(uint32_t now) {
 
 // ---------- toque ----------
 static bool wasDown = false; static int lastX = 0, lastY = 0;
+static bool skipTouch = false;      // o toque que pulou a abertura não vale como toque na página
 static void touchTick(uint32_t now) {
   lgfx::touch_point_t tp; const bool down = lcd.getTouch(&tp) > 0;
+  if (skipTouch) { if (!down) skipTouch = false; return; }
   if (down) {
     const int x = constrain(tp.x, 0, SPEC_W - 1), y = constrain(tp.y, 0, SPEC_H - 1);
     if (!wasDown) dev.onDown(x, y, now); else if (x != lastX || y != lastY) dev.onMove(x, y, now);
@@ -339,6 +369,8 @@ void setup() {
   store.mapPack(assets);
   reloadConfig();
   if (!fsOk) systemScreen("Erro na memoria", "LittleFS ou particao assets", "Regrave o firmware pelo app", -1);
+  intro.begin();
+  if (fsOk && dev.cfg.loaded && dev.cfg.introOn && dev.cfg.introBoot) intro.start(millis());
 
   const String ssid = prefs.getString("ssid", "");
   if (ssid.length()) { link_.startWifi(ssid, prefs.getString("pass", "")); configTime(0, 0, "pool.ntp.org", "time.google.com"); }
@@ -358,8 +390,20 @@ void loop() {
   if (!pc && !timeOk && time(nullptr) > 1600000000) timeOk = true;   // hora veio do NTP
   offlineWeather(now);
 
-  if (receiving && now - link_.lastRx > 15000) { receiving = false; store.mapPack(assets); reloadConfig(); }   // transferência caiu no meio
-  if (receiving) { delay(1); return; }
+  // abertura quando o PC conecta (não repete se acabou de tocar, ex.: ao ligar a placa)
+  static bool wasPc = false;
+  if (pc && !wasPc && dev.cfg.loaded && dev.cfg.introOn && dev.cfg.introPc && intro.has() && !intro.playing() && (!intro.lastPlay || now - intro.lastPlay > 60000)) { dev.wake(now); intro.start(now); }
+  wasPc = pc;
+
+  if (receiving && now - link_.lastRx > 15000) { receiving = false; intro.recvAbort(); store.mapPack(assets); reloadConfig(); }   // transferência caiu no meio
+  if (receiving) { if (intro.playing()) intro.stop(); delay(1); return; }
+  if (intro.playing()) {   // um toque pula a abertura
+    lgfx::touch_point_t tp;
+    if (lcd.getTouch(&tp) > 0) { intro.stop(); skipTouch = true; }
+    brightnessTick(now);
+    if (!intro.tick(lcd, now)) dev.dirty = true;   // terminou: volta a desenhar a página
+    delay(1); return;
+  }
   touchTick(now);
   brightnessTick(now);
 

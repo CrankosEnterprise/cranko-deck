@@ -9,6 +9,7 @@ const { T, encode, Decoder, json } = require('./protocol');
 const { listPorts, SerialTransport, WifiServer } = require('./transports');
 const SPEC = require('../../../shared/esp/spec');
 const { fnv1a } = require('../../../shared/esp/pack');
+const INTRO = require('../../../shared/esp/intro');
 
 const CHUNK = 4096;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -40,6 +41,14 @@ class EspLink extends EventEmitter {
     fs.writeFileSync(p.pack + '.tmp', pack); fs.renameSync(p.pack + '.tmp', p.pack);
     fs.writeFileSync(p.cfg + '.tmp', JSON.stringify(board)); fs.renameSync(p.cfg + '.tmp', p.cfg);
   }
+  // abertura (vídeo da placa): arquivo à parte, enviado só quando o hash da placa for diferente
+  introPath() { return path.join(this.dir, 'intro.bin'); }
+  loadIntro() { try { const b = fs.readFileSync(this.introPath()); return INTRO.parse(b) ? b : null; } catch (_) { return null; } }
+  saveIntro(buf) {
+    fs.mkdirSync(this.dir, { recursive: true }); const p = this.introPath();
+    if (!buf) { try { fs.unlinkSync(p); } catch (_) { /* */ } return; }
+    fs.writeFileSync(p + '.tmp', buf); fs.renameSync(p + '.tmp', p);
+  }
   applied() { const b = this.loadBundle(); return b ? { sig: b.board.sig || '', cfgHash: b.board.header.hash, packHash: b.board.packHash, packSize: b.pack.length, at: b.board.at || 0 } : null; }
 
   // monta o que vai para a placa a partir do layout gerado na interface
@@ -48,6 +57,7 @@ class EspLink extends EventEmitter {
     const header = {
       n: layout.pages.length, pages: layout.pages.map((p) => ({ id: p.id, name: p.name, hidden: p.hidden ? 1 : 0 })),
       accent: layout.accent, transition: esp.transition, board: esp.board, saver: esp.saver,
+      intro: { on: esp.intro && esp.intro.on && this.loadIntro() ? 1 : 0, boot: esp.intro && esp.intro.boot === false ? 0 : 1, pc: esp.intro && esp.intro.pc ? 1 : 0 },
       offline: { on: esp.offline.on ? 1 : 0, lat: pos.lat == null ? null : pos.lat, lon: pos.lon == null ? null : pos.lon, saver: esp.offline.saver === false ? 0 : 1, mac: esp.offline.wake === false ? '' : (esp.offline.mac || this.pcMac()) },
       pack: packHash
     };
@@ -151,7 +161,7 @@ class EspLink extends EventEmitter {
           this.nonce = '';
           this._send(T.AUTH, { a: proof(key, 'pc:' + h.n) });
         }
-        this.state.board = { fw: h.fw | 0, pack: h.pack >>> 0, cfg: h.cfg >>> 0, w: h.w, h: h.h, ip: h.ip || '', rssi: h.rssi, heap: h.heap, mac: h.mac || '' };
+        this.state.board = { fw: h.fw | 0, pack: h.pack >>> 0, cfg: h.cfg >>> 0, intro: h.intro == null ? null : h.intro >>> 0, w: h.w, h: h.h, ip: h.ip || '', rssi: h.rssi, heap: h.heap, mac: h.mac || '' };
         this.state.fw = h.fw | 0; this.state.status = 'connected'; this.state.lastSeen = Date.now();
         if (this.t && this.t.kind === 'usb') this.noFwUntil.delete(this.t.path);
         this._log('placa conectada (' + (this.t ? this.t.kind : '') + ', firmware v' + h.fw + ')');
@@ -183,6 +193,11 @@ class EspLink extends EventEmitter {
       const bd = this.state.board || {};
       if (force || bd.pack !== b.board.packHash) { const r = await this.sendPack(b.pack, b.board.packHash); if (!r.ok) return r; bd.pack = b.board.packHash; }
       if (force || bd.cfg !== b.board.header.hash) { const r = await this.sendConfig(b.board); if (!r.ok) return r; bd.cfg = b.board.header.hash; }
+      // firmware antigo não informa a abertura (intro null): não manda
+      if (bd.intro != null) {
+        const intro = this.loadIntro(); const ih = intro ? INTRO.parse(intro).hash : 0;
+        if (force ? !!(intro || bd.intro) : bd.intro !== ih) { const r = await this.sendIntro(intro); if (!r.ok) return r; bd.intro = ih; }
+      }
       this.sentVals = {}; this.emit('need-vals');
       return { ok: true };
     } finally { this.syncing = false; this.state.progress = null; }
@@ -201,6 +216,32 @@ class EspLink extends EventEmitter {
     this._send(T.PACK_END, { hash });
     r = await this._waitAck(T.PACK_END, 15000);
     return r.ok ? { ok: true } : { ok: false, error: 'Pacote: ' + (r.e || 'conferência falhou') };
+  }
+  async sendIntro(buf) {
+    if (!buf) {   // apagar
+      this._send(T.INTRO_BEGIN, { size: 0 }); const r = await this._waitAck(T.INTRO_BEGIN, 8000);
+      return r.ok ? { ok: true } : { ok: false, error: 'Abertura: ' + (r.e || 'falhou') };
+    }
+    if (buf.length > SPEC.INTRO_MAX) return { ok: false, error: 'Abertura grande demais (' + Math.round(buf.length / 1024) + ' KB)' };
+    const hash = INTRO.parse(buf).hash;
+    this.state.progress = { what: 'Gravando a abertura', done: 0, total: buf.length };
+    this._send(T.INTRO_BEGIN, { size: buf.length, hash });
+    let r = await this._waitAck(T.INTRO_BEGIN, 15000); if (!r.ok) return { ok: false, error: 'Abertura: ' + (r.e || 'falhou') };
+    for (let off = 0; off < buf.length; off += CHUNK) {
+      const part = buf.subarray(off, Math.min(buf.length, off + CHUNK)); const b = Buffer.alloc(4 + part.length); b.writeUInt32LE(off, 0); part.copy(b, 4);
+      this._send(T.INTRO_DATA, b);
+      r = await this._waitAck(T.INTRO_DATA, 8000); if (!r.ok) return { ok: false, error: 'Abertura: ' + (r.e || 'falhou') + ' em ' + off };
+      this.state.progress.done = off + part.length; this.state.lastSeen = Date.now();
+    }
+    this._send(T.INTRO_END, { hash });
+    r = await this._waitAck(T.INTRO_END, 20000);
+    return r.ok ? { ok: true } : { ok: false, error: 'Abertura: ' + (r.e || 'conferência falhou') };
+  }
+  playIntro() {
+    if (this.state.status !== 'connected') return { ok: false, error: 'Placa não conectada' };
+    if (!this.state.board || this.state.board.intro == null) return { ok: false, error: 'Atualize o firmware da placa (Conexão) para usar a abertura' };
+    if (this.syncing) return { ok: false, error: 'A placa está recebendo dados, espere terminar' };
+    this._send(T.INTRO_PLAY, null); return { ok: true };
   }
   async sendConfig(board) {
     this.state.progress = { what: 'Enviando páginas', done: 0, total: board.pages.length };

@@ -26,4 +26,13 @@ assert.strictEqual(p.fonts[0].map.get(65).adv, 4);
 assert.strictEqual(p.fonts[0].bits[0], 0xF0);
 assert.strictEqual(p.icons.get(7).data[5], 128);
 assert.strictEqual(pack.length % 4, 0);
-console.log('protocolo e pacote: ok');
+// abertura: quadros JPEG com tabela de posições e hash
+const INTRO = require('../shared/esp/intro');
+const fr = [new Uint8Array([0xFF, 0xD8, 1, 2, 0xFF, 0xD9]), new Uint8Array([0xFF, 0xD8, 3, 0xFF, 0xD9])];
+const ib = INTRO.build(fr, 12); const ii = INTRO.parse(ib);
+assert.strictEqual(ii.n, 2); assert.strictEqual(ii.fps, 12); assert.strictEqual(ii.offs[0], 16 + 3 * 4); assert.strictEqual(ii.offs[2], ib.length);
+assert.deepStrictEqual(Array.from(INTRO.frame(ib, ii, 1)), Array.from(fr[1]));
+assert.ok(INTRO.valid(ib));
+const ibad = Uint8Array.from(ib); ibad[ibad.length - 2] ^= 1; assert.ok(!INTRO.valid(ibad));
+assert.strictEqual(INTRO.parse(ib.subarray(0, ib.length - 1)), null);
+console.log('protocolo, pacote e abertura: ok');

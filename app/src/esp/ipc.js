@@ -2,6 +2,8 @@
 // Canais IPC da aba "ESP32" (interface do PC <-> processo principal)
 const { sanitizeEspButton, sanitizeEsp } = require('../store');
 const { fnv1a } = require('../../../shared/esp/pack');
+const INTRO = require('../../../shared/esp/intro');
+const SPEC = require('../../../shared/esp/spec');
 
 const uid = (p) => p + Math.random().toString(36).slice(2, 9);
 
@@ -51,6 +53,14 @@ function wireEspIpc({ ipcMain, dialog, BrowserWindow, store, secrets, esp, onCha
     const r = await esp.link.sync(false);
     return Object.assign({ saved: true, sent: !!r.ok }, r);
   });
+  // abertura: a interface converte o vídeo e manda o arquivo pronto; vai para a placa no próximo Aplicar
+  h('esp:intro-get', () => esp.link.loadIntro());
+  h('esp:intro-save', (p) => {
+    const buf = p.bin ? Buffer.from(p.bin) : null;
+    if (buf && (buf.length > SPEC.INTRO_MAX || !INTRO.valid(buf))) return { ok: false, error: 'Abertura inválida ou grande demais' };
+    esp.link.saveIntro(buf); return { ok: true };
+  });
+  h('esp:intro-play', () => esp.link.playIntro());
   h('esp:resync', () => esp.link.sync(true));
   h('esp:reboot', () => { esp.link.reboot(); return { ok: true }; });
   h('esp:calibrate', () => { esp.link.calibrate(); return { ok: true }; });
