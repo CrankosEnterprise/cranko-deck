@@ -202,7 +202,7 @@
     E.timers.forEach(clearInterval); E.timers = [];
     if (E.dev) { E.dev.destroy(); E.dev = null; }
     if (E.ro) { E.ro.disconnect(); E.ro = null; }
-    closeMenu(); E.cyd = null; E.thumbs = [];
+    introSimStop(); closeMenu(); E.cyd = null; E.thumbs = [];
     const v = $('view'); if (v) v.classList.remove('esp-full');
   };
   U.renderEsp32 = async function (v) {
@@ -256,6 +256,7 @@
     const z = E.zoom === 'fit' || E.view !== 'pages' ? best : Number(E.zoom); E.zcur = z;
     cv.style.width = SPEC.W * z + 'px'; cv.style.height = SPEC.H * z + 'px';
     const ov = $('esp-ov'); if (ov) { ov.style.width = cv.style.width; ov.style.height = cv.style.height; }
+    if (IN.sim) { IN.sim.style.width = cv.style.width; IN.sim.style.height = cv.style.height; }
     const zl = $('esp-zoom'); if (zl) zl.textContent = E.zoom === 'fit' ? 'Ajustar' : Math.round(z * 100) + '%';
     overlay();
   }
@@ -825,18 +826,32 @@
     IN.bin = null; IN.info = null; Object.assign(E.esp.intro, { name: '', frames: 0, kb: 0 });
     await flush(); E.esp = await inv('esp:save', E.esp); drawSettings(); apply(true);
   }
-  // prévia com os mesmos quadros que vão para a placa
-  function introPreview(cv) {
-    clearTimeout(IN.playT); if (!IN.bin || !IN.info || !cv) return;
-    const info = IN.info; const g = cv.getContext('2d'); const t0 = performance.now(); let last = -1;
+  // toca os mesmos quadros que vão para a placa, no tempo da placa (atrasou, pula quadro); onEnd no fim
+  function introPlay(cv, slot, onEnd) {
+    clearTimeout(IN[slot]); if (!IN.bin || !IN.info || !cv) return;
+    const bin = IN.bin; const info = IN.info; const g = cv.getContext('2d'); const t0 = performance.now(); let last = -1;
     const tickP = async () => {
-      if (!cv.isConnected) return;
+      if (!cv.isConnected || IN.bin !== bin) return;
       const i = Math.floor((performance.now() - t0) * info.fps / 1000);
-      if (i >= info.n) return;
-      if (i !== last) { last = i; try { const bm = await createImageBitmap(new Blob([XI.frame(IN.bin, info, i)], { type: 'image/jpeg' })); g.drawImage(bm, 0, 0); bm.close(); } catch (_) { /* */ } }
-      IN.playT = setTimeout(tickP, 8);
+      if (i >= info.n) { if (onEnd) onEnd(); return; }
+      if (i !== last) { last = i; try { const bm = await createImageBitmap(new Blob([XI.frame(bin, info, i)], { type: 'image/jpeg' })); g.drawImage(bm, 0, 0); bm.close(); } catch (_) { /* */ } }
+      IN[slot] = setTimeout(tickP, 8);
     };
     tickP();
+  }
+  function introPreview(cv) { introPlay(cv, 'playT'); }
+  // na placa virtual: tela por cima do simulador, um toque pula e o toque não chega na página (como na placa)
+  function introSimStop() { clearTimeout(IN.simT); if (IN.sim) { IN.sim.remove(); IN.sim = null; } if (E.dev) E.dev.dirty = true; }
+  function introSim() {
+    if (!IN.bin || !IN.info) return;
+    setView('pages');
+    const base = $('esp-cv'); const bez = base && base.parentElement; if (!bez) return;
+    introSimStop();
+    const cv = h('canvas', { class: 'esp-intro-sim', width: SPEC.W, height: SPEC.H, title: 'Toque para pular', style: { width: base.style.width, height: base.style.height } });
+    cv.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
+    cv.addEventListener('pointerup', (e) => { e.preventDefault(); e.stopPropagation(); introSimStop(); });
+    bez.append(cv); IN.sim = cv;
+    introPlay(cv, 'simT', introSimStop);
   }
   function introCard() {
     introLoad();
@@ -871,6 +886,7 @@
           row('Quando o PC conectar', 'Ex.: ao ligar o PC com a placa já ligada', U.sw(it.pc, set('pc')))] : null,
         h('div', { class: 'esp-btns' },
           h('button', { class: 'btn sm', text: 'Prévia', onclick: () => introPreview(cv) }),
+          h('button', { class: 'btn sm', text: 'Ver na placa virtual', onclick: introSim }),
           h('button', { class: 'btn sm', text: 'Tocar na placa', disabled: !on, onclick: async () => { const r = await inv('esp:intro-play'); if (!r.ok) toast(r.error, true); } }),
           h('button', { class: 'btn sm', text: 'Trocar vídeo…', onclick: introPick }),
           h('button', { class: 'btn sm danger', text: 'Remover', onclick: introRemove })),
