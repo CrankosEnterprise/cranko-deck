@@ -85,6 +85,7 @@
 .cyd .led { position: absolute; right: 16px; top: 12px; width: 6px; height: 6px; border-radius: 50%; background: #333; }
 .cyd .led.on { background: #30d158; box-shadow: 0 0 6px #30d158; } .cyd .led.blue { background: #0a84ff; box-shadow: 0 0 6px #0a84ff; }
 .cyd .ov { position: absolute; left: 5px; top: 5px; pointer-events: none; }
+.cyd .esp-intro-sim { position: absolute; left: 5px; top: 5px; z-index: 3; background: #000; cursor: pointer; }
 .cyd .ov .slot { position: absolute; border-radius: 4px; pointer-events: auto; cursor: pointer; }
 .cyd .ov .slot:hover { box-shadow: inset 0 0 0 2px rgba(255,255,255,.55); }
 .cyd .ov .slot.sel { box-shadow: inset 0 0 0 2px #fff, 0 0 0 3px var(--accent), 0 0 24px 4px color-mix(in srgb, var(--accent) 45%, transparent); }
