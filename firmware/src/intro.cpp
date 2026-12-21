@@ -2,8 +2,6 @@
 #include "intro.h"
 #include "core/assets.h"
 
-static const char* PATH = "/intro.bin";
-static const char* TMP = "/intro.tmp";
 static const uint16_t MAX_FRAMES = 1000;
 
 static uint32_t u32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
@@ -50,10 +48,10 @@ bool Intro::recvData(uint32_t off, const uint8_t* p, uint32_t len) {
 bool Intro::recvEnd(uint32_t hash, String& err) {
   if (!rx) { err = "nada recebido"; return false; }
   rx.close();
-  if (got != want) { err = "abertura incompleta"; LittleFS.remove(TMP); return false; }
+  if (got != want) { err = "vídeo incompleto"; LittleFS.remove(TMP); return false; }
   File x = LittleFS.open(TMP, "r"); uint16_t nn = 0; uint8_t ff = 0; uint32_t hh = 0;
   const bool ok = x && check(x, nn, ff, hh, true) && (!hash || hh == hash); if (x) x.close();
-  if (!ok) { err = "conferência da abertura falhou"; LittleFS.remove(TMP); return false; }
+  if (!ok) { err = "conferência do vídeo falhou"; LittleFS.remove(TMP); return false; }
   if (!LittleFS.rename(TMP, PATH)) { err = "não consegui salvar"; LittleFS.remove(TMP); return false; }
   return begin();
 }

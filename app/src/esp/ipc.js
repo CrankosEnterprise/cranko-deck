@@ -53,14 +53,17 @@ function wireEspIpc({ ipcMain, dialog, BrowserWindow, store, secrets, esp, onCha
     const r = await esp.link.sync(false);
     return Object.assign({ saved: true, sent: !!r.ok }, r);
   });
-  // abertura: a interface converte o vídeo e manda o arquivo pronto; vai para a placa no próximo Aplicar
-  h('esp:intro-get', () => esp.link.loadIntro());
+  // vídeos da placa (k = 'intro' abertura, 'susp' descanso): a interface converte e manda o arquivo pronto; vai para a placa no próximo Aplicar.
+  // Os dois dividem o mesmo espaço (SPEC.INTRO_MAX).
+  const vk = (p) => (p.k === 'susp' ? 'susp' : 'intro');
+  h('esp:intro-get', (p) => esp.link.loadIntro(vk(p)));
   h('esp:intro-save', (p) => {
-    const buf = p.bin ? Buffer.from(p.bin) : null;
-    if (buf && (buf.length > SPEC.INTRO_MAX || !INTRO.valid(buf))) return { ok: false, error: 'Abertura inválida ou grande demais' };
-    esp.link.saveIntro(buf); return { ok: true };
+    const k = vk(p); const buf = p.bin ? Buffer.from(p.bin) : null;
+    const other = esp.link.loadIntro(k === 'susp' ? 'intro' : 'susp');
+    if (buf && (buf.length + (other ? other.length : 0) > SPEC.INTRO_MAX || !INTRO.valid(buf))) return { ok: false, error: 'Vídeo inválido ou sem espaço na placa' };
+    esp.link.saveIntro(buf, k); return { ok: true };
   });
-  h('esp:intro-play', () => esp.link.playIntro());
+  h('esp:intro-play', (p) => esp.link.playIntro(vk(p)));
   h('esp:resync', () => esp.link.sync(true));
   h('esp:reboot', () => { esp.link.reboot(); return { ok: true }; });
   h('esp:calibrate', () => { esp.link.calibrate(); return { ok: true }; });

@@ -1,5 +1,6 @@
-// Cranko Deck - abertura: vídeo curto em quadros JPEG 320x240 guardado em /intro.bin no LittleFS
-// (formato em shared/esp/intro.js). Toca sem travar o loop: a conexão com o PC continua respondendo.
+// Cranko Deck - vídeos curtos da placa em quadros JPEG 320x240 no LittleFS (formato em shared/esp/intro.js):
+// a abertura (/intro.bin, ao ligar ou quando o PC conecta) e o vídeo de descanso (/susp.bin, quando a tela
+// de descanso começa). Tocam sem travar o loop: a conexão com o PC continua respondendo.
 #pragma once
 #include <Arduino.h>
 #include <LittleFS.h>
@@ -8,6 +9,7 @@
 
 class Intro {
  public:
+  Intro(const char* path, const char* tmp) : PATH(path), TMP(tmp) {}
   bool begin();                                  // lê o cabeçalho do arquivo salvo
   bool has() const { return n > 0; }
   uint32_t hash() const { return n ? h : 0; }
@@ -28,6 +30,7 @@ class Intro {
   uint32_t lastPlay = 0;                         // quando começou a última vez (0 = nunca)
 
  private:
+  const char* PATH; const char* TMP;
   uint16_t n = 0; uint8_t fps = 12; uint32_t h = 0;
   // recebendo
   File rx; uint32_t want = 0, got = 0;
