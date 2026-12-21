@@ -651,16 +651,27 @@
     if (refresh) return;
     const top = box.scrollTop; box.textContent = '';
     ({ look: lookTab, board: boardTab, more: moreTab })[E.view](box);
+    const cols = CARD_COLS[E.view];
+    if (cols) for (const c of box.children) { const t = c.querySelector('h3'); const n = t && cols[t.textContent.trim()]; if (n) c.dataset.col = n; }
     packCards(box); box.scrollTop = top;
   }
+  // coluna fixa de cada cartão quando cabem 3 colunas (pelo título); mais estreito, o mural encaixa sozinho
+  const CARD_COLS = {
+    board: { 'Tela': 1, 'Tela de descanso': 1, 'Abertura': 2, 'Agenda de brilho': 2, 'Vídeo de descanso': 2, 'Manutenção': 2, 'Som e LED': 3, 'Sem o PC': 3 }
+  };
   // mural dos cartões: cada um ocupa as linhas de 4px que a sua altura pede (ver .esp1-set no CSS);
   // muda sozinho quando um cartão cresce ou a janela muda de largura
   let packRO = null;
   function packCards(box) {
     if (packRO) packRO.disconnect();
     const span = (c) => { const ht = c.getBoundingClientRect().height; if (ht) c.style.gridRowEnd = 'span ' + Math.max(1, Math.ceil((ht + 14) / 4)); };
-    packRO = new ResizeObserver((ents) => ents.forEach((e) => span(e.target)));
-    for (const c of box.children) { span(c); packRO.observe(c); }
+    const place = () => {
+      const n = getComputedStyle(box).gridTemplateColumns.split(' ').filter(Boolean).length;
+      for (const c of box.children) c.style.gridColumn = n >= 3 && c.dataset.col ? c.dataset.col : '';
+    };
+    packRO = new ResizeObserver((ents) => ents.forEach((e) => (e.target === box ? place() : span(e.target))));
+    place(); for (const c of box.children) { span(c); packRO.observe(c); }
+    packRO.observe(box);
   }
 
   // visual geral
