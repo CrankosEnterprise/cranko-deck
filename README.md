@@ -266,7 +266,7 @@ npm run test:esp   # testa o protocolo serial e o pacote de ícones/fontes
 
 **Primeira gravação:** conecte a placa no USB (driver CH340 se a porta COM não aparecer), abra **Placa ESP32 › Conexão**, clique em **Baixar** (esptool) e depois em **Instalar / atualizar firmware**. Na primeira inicialização a placa pede a calibração do toque. Depois disso é só clicar em **Aplicar na placa**.
 
-> A CYD de **duas portas USB** usa o controlador ST7789: descomente `-DCYD_ST7789` em `firmware/platformio.ini`.
+> O firmware detecta sozinho o controlador da tela (ILI9341 ou ST7789, comum na CYD de **duas portas USB**). Se a detecção falhar, descomente `-DCYD_ST7789` em `firmware/platformio.ini`.
 
 ---
 

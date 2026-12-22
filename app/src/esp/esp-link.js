@@ -113,15 +113,25 @@ class EspLink extends EventEmitter {
     this.t = t; this.dec = new Decoder(); this.sentVals = {}; this.state.via = t.kind; this.state.port = t.path; this.state.status = 'connecting'; this.state.error = '';
     this.dec.on('frame', (f) => this._frame(f));
     this.dec.on('noise', (b) => { const s = b.toString('latin1').replace(/[^\x20-\x7E\r\n]/g, '').trim(); if (s) this._log('placa: ' + s.slice(0, 200)); });
-    t.on('data', (d) => { this.state.lastSeen = Date.now(); this.dec.feed(d); });
+    t.on('data', (d) => { if (this.t !== t) return; this.state.lastSeen = Date.now(); this.dec.feed(d); });
     t.on('close', () => { if (this.t === t) this._detach('closed'); });
     t.on('error', () => { if (this.t === t) this._detach('error'); });
     this.nonce = crypto.randomBytes(16).toString('hex');
-    this._send(T.HELLO, { pc: 1, v: SPEC.FW_VERSION, n: this.nonce });
+    const hello = () => this._send(T.HELLO, { pc: 1, v: SPEC.FW_VERSION, n: this.nonce });
+    if (t.kind === 'usb') {
+      // pede a velocidade mais segura e repete o "hello": uma resposta perdida não pode virar "placa sem firmware".
+      // Firmware antigo não conhece o pedido: se não responder, a próxima tentativa fica na velocidade padrão
+      if (!this.baseBaud) {
+        this._send(T.BAUD, { baud: SPEC.BAUD_RUN });
+        this.chain = this.chain.then(() => sleep(80)).then(() => (this.t === t ? t.setBaud(SPEC.BAUD_RUN) : false)).then(() => sleep(40));
+      }
+      hello();
+      const again = setInterval(() => { if (this.t === t && this.state.status === 'connecting') hello(); else clearInterval(again); }, 700);
+    } else hello();
     const tm = setTimeout(() => {
       if (this.t === t && this.state.status === 'connecting') {
         this._log('sem resposta em ' + t.path + ' (firmware do Cranko Deck instalado?)');
-        if (t.kind === 'usb') { this.state.noFwPorts = Array.from(new Set(this.state.noFwPorts.concat(t.path))); this.noFwUntil.set(t.path, Date.now() + 12000); }
+        if (t.kind === 'usb') { this.baseBaud = !this.baseBaud; this.state.noFwPorts = Array.from(new Set(this.state.noFwPorts.concat(t.path))); this.noFwUntil.set(t.path, Date.now() + 12000); }
         this._detach('nofw');
       }
     }, 3500);
@@ -155,6 +165,7 @@ class EspLink extends EventEmitter {
     switch (f.type) {
       case T.HELLO: {
         const h = p(); const esp = this.getEsp();
+        if (this.t && this.t.kind === 'usb' && this.state.status === 'connected') return;   // resposta a um "hello" repetido
         if (this.t && this.t.kind === 'wifi') {
           // a placa prova que tem a chave; depois o PC prova o mesmo respondendo ao desafio dela (só então ela aceita comandos)
           const key = this.getLanKey();
@@ -274,6 +285,7 @@ class EspLink extends EventEmitter {
     const k = Buffer.from(String(key).slice(0, 24), 'latin1'); const head = Buffer.alloc(1 + k.length + 4);
     head[0] = k.length; k.copy(head, 1); head.writeUInt16LE(w, 1 + k.length); head.writeUInt16LE(h, 3 + k.length);
     this._send(T.COVER, Buffer.concat([head, rgb565]));
+    this.chain = this.chain.then(() => sleep(120));   // várias capas seguidas não podem encher o buffer da placa (16 KB) enquanto ela desenha
     return true;
   }
   goto(id) { if (this.state.status === 'connected') this._send(T.GOTO, { id }); }

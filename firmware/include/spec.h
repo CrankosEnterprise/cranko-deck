@@ -8,7 +8,7 @@
 #define SPEC_PAD 6
 #define SPEC_GAP 5
 #define SPEC_DOTS_H 6
-#define SPEC_FW_VERSION 6
+#define SPEC_FW_VERSION 11
 #define SPEC_BAUD 921600
 #define SPEC_COVER 84
 #define SPEC_IMG_SLOTS 8
@@ -23,6 +23,7 @@
 
 // tipos de quadro do protocolo
 #define FR_SYNC 0xA5
+#define FR_BAUD 0x3E
 #define FR_HELLO 0x01
 #define FR_PRESS 0x02
 #define FR_CMD 0x03

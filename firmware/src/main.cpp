@@ -158,6 +158,25 @@ static bool sameText(const char* a, const String& b) {   // sem sair no primeiro
   return x == 0;
 }
 
+// ---------- calibração do toque ("cal2": a tela detectada mudou a orientação, a calibração antiga não vale) ----------
+static void calibrate() {
+  uint16_t cal[8];
+  lcd.fillScreen(TFT_BLACK); lcd.setTextDatum(textdatum_t::middle_center); lcd.setTextColor(TFT_WHITE); lcd.setFont(&fonts::Font2);
+  lcd.drawString("Toque nas pontas das setas", SPEC_W / 2, SPEC_H / 2);
+  lcd.calibrateTouch(cal, TFT_WHITE, TFT_BLACK, 20); prefs.putBytes("cal2", cal, sizeof cal); dev.dirty = true;
+}
+// Primeira vez: oferece a calibração por alguns segundos, já respondendo ao PC. calibrateTouch espera os toques para sempre,
+// então só começa se alguém tocar; sem toque, segue com os valores padrão (dá para calibrar depois pelo app).
+static void offerCalibration() {
+  systemScreen("Toque na tela para calibrar", "ou espere para continuar", "", -1);
+  const uint32_t t0 = millis(); lgfx::touch_point_t tp;
+  while (millis() - t0 < 10000 && !receiving) {
+    link_.loop();
+    if (lcd.getTouchRaw(&tp) > 0) { while (lcd.getTouchRaw(&tp) > 0) delay(5); calibrate(); return; }
+    delay(5);
+  }
+}
+
 // ---------- quadros do PC ----------
 static void hello(Via via, const char* pcNonce) {
   JsonDocument d;
@@ -190,6 +209,7 @@ static void onFrame(Via via, uint8_t t, const uint8_t* p, uint32_t n) {
       break;
     }
     case FR_PONG: break;
+    case FR_BAUD: { JsonDocument d; if (via == Via::Usb && json(d)) link_.setBaud(d["baud"] | 0u); break; }
     case FR_PING: link_.send(FR_PONG, nullptr, 0); break;
     case FR_TIME: {
       JsonDocument d; if (!json(d)) break;
@@ -279,9 +299,18 @@ static void onFrame(Via via, uint8_t t, const uint8_t* p, uint32_t n) {
     }
     case FR_REBOOT: delay(100); ESP.restart(); break;
     case FR_CALIBRATE: {
-      uint16_t cal[8]; lcd.fillScreen(TFT_BLACK); lcd.setTextDatum(textdatum_t::middle_center); lcd.setTextColor(TFT_WHITE); lcd.setFont(&fonts::Font2);
-      lcd.drawString("Toque nas pontas das setas", SPEC_W / 2, SPEC_H / 2);
-      lcd.calibrateTouch(cal, TFT_WHITE, TFT_BLACK, 20); prefs.putBytes("cal", cal, sizeof cal); dev.dirty = true;
+      JsonDocument d;
+      if (n && json(d) && !d["panel"].isNull()) {   // ajuste da tela pelo cabo: {panel, inv, rgb}; vale depois de reiniciar
+        if (via != Via::Usb) break;
+        prefs.putInt("panel", d["panel"] | 0); prefs.putBool("inv", (d["inv"] | 0) != 0); prefs.putBool("rgb", (d["rgb"] | 0) != 0);
+        delay(100); ESP.restart();
+      }
+      if (n && (d["touch"] | 0)) {                  // diagnóstico: conta as leituras do toque por 8 s
+        lgfx::touch_point_t tp; int hits = 0, x = 0, y = 0; const uint32_t t0 = millis();
+        while (millis() - t0 < 8000) { if (lcd.getTouchRaw(&tp) > 0) { hits++; x = tp.x; y = tp.y; } delay(20); }
+        logPc("toque: " + String(hits) + " leituras, ultima " + String(x) + "," + String(y)); break;
+      }
+      calibrate();
       break;
     }
     default: break;
@@ -355,25 +384,24 @@ void setup() {
   ledcSetup(2, 2400, 8); ledcAttachPin(pin::SPK, 2); ledcWrite(2, 0);
   analogSetPinAttenuation(pin::LDR, ADC_0db);
 
+  prefs.begin("cranko", false);
+  delay(120); lcd.detectPanel(prefs.getInt("panel", 0), prefs.getBool("inv", false), prefs.getBool("rgb", false));
   lcd.init(); lcd.setRotation(1); lcd.setBrightness(160); lcd.fillScreen(TFT_BLACK);
   stripA = (uint16_t*)heap_caps_malloc(SPEC_W * STRIP * 2, MALLOC_CAP_DMA);
   stripB = (uint16_t*)heap_caps_malloc(SPEC_W * STRIP * 2, MALLOC_CAP_8BIT);
 
-  prefs.begin("cranko", false);
   tzMin = prefs.getInt("tz", -180); lanKey = prefs.getString("key", "");
   uint16_t cal[8];
-  if (prefs.getBytes("cal", cal, sizeof cal) == sizeof cal) lcd.setTouchCalibrate(cal);
-  else {   // primeira vez: calibrar o toque
-    lcd.setTextDatum(textdatum_t::middle_center); lcd.setTextColor(TFT_WHITE); lcd.setFont(&fonts::Font2);
-    lcd.drawString("Toque nas pontas das setas", SPEC_W / 2, SPEC_H / 2);
-    lcd.calibrateTouch(cal, TFT_WHITE, TFT_BLACK, 20); prefs.putBytes("cal", cal, sizeof cal);
-  }
+  const bool hasCal = prefs.getBytes("cal2", cal, sizeof cal) == sizeof cal;
+  if (hasCal) lcd.setTouchCalibrate(cal);
 
   link_.onFrame = onFrame; link_.begin();
+  Serial.printf("tela: %s (id %08x)\n", lcd.st7789 ? "ST7789" : "ILI9341", (unsigned)lcd.panelId);
   const bool fsOk = store.begin();
   dev.begin(&app, &assets);
   store.mapPack(assets);
   reloadConfig();
+  if (!hasCal) offerCalibration();
   if (!fsOk) systemScreen("Erro na memoria", "LittleFS ou particao assets", "Regrave o firmware pelo app", -1);
   intro.begin(); susp.begin();
   if (fsOk && dev.cfg.loaded && dev.cfg.introOn && dev.cfg.introBoot) intro.start(millis());
@@ -383,8 +411,8 @@ void setup() {
 }
 
 void loop() {
-  const uint32_t now = millis();
   link_.loop();
+  const uint32_t now = millis();   // depois de ler o PC: antes, lastRx podia ficar à frente de now, a conta dava a volta e piscava "sem PC"
   if (clickOff && now > clickOff) { ledcWrite(2, 0); clickOff = 0; }
 
   // presença do PC: pede "pong" de vez em quando; sem resposta, entra no modo sem PC
@@ -392,6 +420,10 @@ void loop() {
   const bool pc = link_.connected(now);
   dev.setOffline(!pc, WiFi.status() == WL_CONNECTED ? "Sem conex\xC3\xA3o com o PC" : "Sem PC e sem Wi\xE2\x80\x91" "Fi");
   if (!pc) dev.setLink("");
+  static bool hadPc = false; static uint32_t lostAt = 0;   // registra as quedas no log do app
+  if (hadPc && !pc) lostAt = now ? now : 1;
+  if (pc && !hadPc && lostAt) { logPc("voltou do sem PC apos " + String(now - lostAt) + " ms"); lostAt = 0; }
+  hadPc = pc;
   alertTick(now, pc);
   if (!pc && !timeOk && time(nullptr) > 1600000000) timeOk = true;   // hora veio do NTP
   offlineWeather(now);
@@ -401,7 +433,7 @@ void loop() {
   if (pc && !wasPc && dev.cfg.loaded && dev.cfg.introOn && dev.cfg.introPc && intro.has() && !intro.playing() && (!intro.lastPlay || now - intro.lastPlay > 60000)) { dev.wake(now); intro.start(now); }
   wasPc = pc;
 
-  if (receiving && now - link_.lastRx > 15000) { receiving = false; if (rxVid) rxVid->recvAbort(); rxVid = nullptr; store.mapPack(assets); reloadConfig(); }   // transferência caiu no meio
+  if (receiving && (int32_t)(now - link_.lastRx) > 15000) { receiving = false; if (rxVid) rxVid->recvAbort(); rxVid = nullptr; store.mapPack(assets); reloadConfig(); }   // transferência caiu no meio
   if (receiving) { intro.stop(); susp.stop(); delay(1); return; }
   Intro* pv = intro.playing() ? &intro : (susp.playing() ? &susp : nullptr);
   if (pv) {   // um toque pula o vídeo (no de descanso, também acorda a placa)

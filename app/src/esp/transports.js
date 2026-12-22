@@ -42,6 +42,7 @@ class SerialTransport extends EventEmitter {
     });
   }
   write(buf) { return new Promise((resolve) => { if (!this.port) return resolve(false); this.port.write(buf, (e) => (e ? resolve(false) : this.port && this.port.drain(() => resolve(true)))); }); }
+  setBaud(baud) { return new Promise((resolve) => { if (!this.port) return resolve(false); this.port.update({ baudRate: baud }, (e) => { if (!e) this.baud = baud; resolve(!e); }); }); }
   close() { const p = this.port; this.port = null; if (p) { try { p.close(); } catch (_) { /* */ } } }
   // reinicia a placa pelos sinais do cabo (EN), como o botão RST
   reset() { const p = this.port; if (!p) return; p.set({ dtr: false, rts: true }, () => setTimeout(() => p.set({ dtr: false, rts: false }), 120)); }
