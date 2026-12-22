@@ -601,6 +601,7 @@ public static class Media {
 //   on: aparelho ligado; pct: 0-100 ou -1 (não informa bateria); st: discharge|charging|full|sleep|""
 public static class Bat {
   [DllImport("hid.dll")] static extern void HidD_GetHidGuid(out Guid g);
+  [DllImport("hid.dll", SetLastError = true)] static extern bool HidD_SetFeature(Microsoft.Win32.SafeHandles.SafeFileHandle h, byte[] b, int n);
   [DllImport("setupapi.dll", CharSet = CharSet.Unicode)] static extern IntPtr SetupDiGetClassDevs(ref Guid g, string e, IntPtr h, int f);
   [DllImport("setupapi.dll", CharSet = CharSet.Unicode)] static extern bool SetupDiEnumDeviceInterfaces(IntPtr s, IntPtr d, ref Guid g, int i, ref IfData data);
   [DllImport("setupapi.dll", CharSet = CharSet.Unicode)] static extern bool SetupDiGetDeviceInterfaceDetail(IntPtr s, ref IfData d, IntPtr detail, int size, out int req, IntPtr di);
@@ -614,6 +615,7 @@ public static class Bat {
     public string OffMatch;   // trecho que existe quando só o receptor está no PC (aparelho desligado); null = não dá para saber
     public string BatMatch;   // interface que responde à leitura de bateria; null = não informa
     public Func<string, int[]> Read;   // lê { pct, estado } ou null (sem resposta)
+    public int Every = 60;    // segundos entre leituras
     public int Pct = -1; public string St = ""; public bool On; public DateTime ReadAt = DateTime.MinValue; public int Fails;
   }
 
@@ -622,7 +624,9 @@ public static class Bat {
     new Dev { Id = "mchose-v9pro", Name = "MCHOSE V9 PRO", Kind = "headset", OnMatch = "vid_291d&pid_385d", OffMatch = null, BatMatch = "vid_291d&pid_385d&mi_00&col05", Read = ReadBlk },
     // 8BitDo Ultimate 2C: o receptor vira 310A (modo XInput) com o controle ligado e fica 301C ("IDLE") com ele desligado.
     // A família 2C não informa bateria (nem pelo XInput, que diz sempre "com fio").
-    new Dev { Id = "8bitdo-u2c", Name = "8BitDo Ultimate 2C", Kind = "gamepad", OnMatch = "vid_2dc8&pid_310a", OffMatch = "vid_2dc8&pid_301c", BatMatch = null, Read = null }
+    new Dev { Id = "8bitdo-u2c", Name = "8BitDo Ultimate 2C", Kind = "gamepad", OnMatch = "vid_2dc8&pid_310a", OffMatch = "vid_2dc8&pid_301c", BatMatch = null, Read = null },
+    // Mouse E-YOOSO X-33 (receptor CompX 2.4 GHz): comandos do programa oficial (OemDrv.exe). Só informa de 10 em 10%.
+    new Dev { Id = "eyooso-x33", Name = "E-YOOSO X-33", Kind = "mouse", OnMatch = "vid_25a7&pid_fa07", OffMatch = null, BatMatch = "vid_25a7&pid_fa07&mi_01&col07", Read = ReadCompx, Every = 10 }
   };
 
   static List<string> HidPaths() {
@@ -670,6 +674,36 @@ public static class Bat {
     if (r == null || r.Length < 4) return null;
     return new[] { (int)r[2], (int)r[3] };
   }
+  // CompX: pergunta por relatório de recurso (id 8, 17 bytes: comando no byte 1, soma de todos = 0x55 no último) e a
+  // resposta chega na coleção vizinha (id 9: comando, 0 = ok, dados a partir do byte 6). Comandos só de leitura:
+  // 3 = mouse em contato com o receptor (1/0), 4 = bateria de 0 a 10. O mouse dorme uns 10 s depois de parar e aí o
+  // comando 3 dá 0, igual a desligado: não dá para separar os dois. A bateria continua vindo (última conhecida) e a
+  // consulta não acorda o mouse. O estado de carga não é conhecido: acordado fica 0 (a página mostra só "Ligado").
+  static int[] ReadCompx(string path) {
+    string inPath = HidPaths().Find(p => p.Contains("vid_25a7&pid_fa07&mi_01&col05")); if (inPath == null) return null;
+    int link = AskCompx(path, inPath, 3); if (link < 0) return null;
+    int lv = AskCompx(path, inPath, 4);
+    if (lv < 0 || lv > 10 || (link != 1 && lv == 0)) return null;   // sem contato e nível 0: receptor sem leitura guardada
+    return new[] { lv * 10, link == 1 ? 0 : 26 };
+  }
+  static int AskCompx(string path, string inPath, byte cmd) {
+    var req = new byte[17]; req[0] = 8; req[1] = cmd; req[16] = (byte)(0x55 - 8 - cmd);
+    using (var hf = CreateFile(path, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) {
+      var hi = CreateFile(inPath, 0x80000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero);
+      if (hf.IsInvalid || hi.IsInvalid) { hi.Dispose(); return -1; }
+      using (var fs = new FileStream(hi, FileAccess.Read, 64, true)) {
+        var buf = new byte[64]; var read = fs.ReadAsync(buf, 0, 64);
+        if (!HidD_SetFeature(hf, req, req.Length)) return -1;
+        var until = DateTime.UtcNow.AddMilliseconds(1000);
+        while (true) {
+          var left = until - DateTime.UtcNow; if (left <= TimeSpan.Zero || !read.Wait(left)) return -1;
+          int n = read.Result; if (n <= 0) return -1;
+          if (n >= 7 && buf[0] == 9 && buf[1] == cmd) return buf[2] == 0 ? buf[6] : -1;
+          read = fs.ReadAsync(buf, 0, 64);
+        }
+      }
+    }
+  }
   static string StateName(int code) { return code == 2 ? "discharge" : code == 3 ? "charging" : code == 4 ? "full" : code == 26 ? "sleep" : ""; }
 
   public static void Run() {
@@ -682,8 +716,8 @@ public static class Bat {
           bool on = paths.Exists(p => p.Contains(d.OnMatch)); bool off = d.OffMatch != null && paths.Exists(p => p.Contains(d.OffMatch));
           if (!on && !off) { d.On = false; d.Pct = -1; d.St = ""; d.ReadAt = DateTime.MinValue; continue; }   // receptor fora do PC: não lista
           if (on && d.Read != null) {
-            // lê ao aparecer e depois a cada 60 s; sem resposta, tenta de novo em 10 s
-            var wait = d.Fails > 0 ? 10 : 60;
+            // lê ao aparecer e depois a cada d.Every s; sem resposta, tenta de novo em 10 s
+            var wait = d.Fails > 0 ? 10 : d.Every;
             if (!d.On || (DateTime.UtcNow - d.ReadAt).TotalSeconds >= wait) {
               string bp = paths.Find(p => p.Contains(d.BatMatch)); int[] r = null;
               if (bp != null) { try { r = d.Read(bp); } catch (Exception) { r = null; } }

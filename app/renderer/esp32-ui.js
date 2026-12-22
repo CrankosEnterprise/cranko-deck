@@ -518,7 +518,7 @@
       case 'media': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Mostra o que toca no Windows (YouTube, Spotify, players).' })); break;
       case 'spotify': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Usa a conta do Spotify conectada em Ajustes › Música e Discord. Barra de baixo: Tocando, Playlists, Fila e Tocar em. Controlar a reprodução exige Premium.' })); break;
       case 'discord': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Usa a conexão do Discord de Ajustes › Música e Discord.' })); break;
-      case 'battery': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Mostra os aparelhos sem fio que o app conhece, com o receptor ligado no PC. Hoje: fone MCHOSE V9 PRO (com bateria) e controle 8BitDo Ultimate 2C (só ligado ou desligado: ele não informa bateria). A bateria é lida a cada minuto.' })); break;
+      case 'battery': body.append(h('div', { class: 'esp-note', style: { margin: '12px 14px 0' }, text: 'Mostra os aparelhos sem fio que o app conhece, com o receptor ligado no PC. Hoje: fone MCHOSE V9 PRO e mouse E-YOOSO X-33 (com bateria, de 10 em 10%) e controle 8BitDo Ultimate 2C (só ligado ou desligado: ele não informa bateria). A bateria é lida a cada minuto.' })); break;
       default:
     }
     body.append(sec('p-page', 'Página', 'sliders', (b) => b.append(
