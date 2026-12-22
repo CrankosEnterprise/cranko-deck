@@ -736,7 +736,7 @@
       row('Clique ao tocar', 'Pelo alto-falante da placa', U.sw(b.click, (v) => { b.click = v; save(); drawSettings(); })),
       b.click ? row('Volume do clique', null, range(b.volume, 0, 100, (v) => { b.volume = v; save(); })) : null,
       row('LED RGB de status', 'Verde conectada · azul Wi‑Fi · vermelho sem PC', U.sw(b.led, (v) => { b.led = v; save(); drawSettings(); })),
-      b.led ? row('Brilho do LED', on && E.st.link.board && E.st.link.board.fw < 12 ? 'Precisa do firmware v12: atualize em Conexão' : 'Vale também para os alertas', range(b.ledLevel, 1, 100, (v) => { b.ledLevel = v; save(); })) : null));
+      b.led ? row('Brilho do LED', on && E.st.link.board && E.st.link.board.fw < 13 ? 'Precisa do firmware v13: atualize em Conexão' : 'Vale também para os alertas', range(b.ledLevel, 1, 100, (v) => { b.ledLevel = v; save(); })) : null));
     const off = E.esp.offline; const setOff = (k, redraw) => (v) => { off[k] = v; save(); if (redraw) drawSettings(); };
     const macIn = h('input', { type: 'text', value: off.mac || '', placeholder: 'AA:BB:CC:DD:EE:FF', maxlength: 17, style: { width: '150px', fontFamily: 'monospace' } });
     macIn.addEventListener('change', () => {

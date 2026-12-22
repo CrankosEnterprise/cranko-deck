@@ -16,7 +16,7 @@
     STATUS_H: 18,          // barra de status no topo
     PAD: 6, GAP: 5,        // margem da tela e espaço entre botões
     DOTS_H: 6,             // indicador de páginas (pontinhos) na base
-    FW_VERSION: 12,         // versão do protocolo/firmware esperada pelo app
+    FW_VERSION: 13,         // versão do protocolo/firmware esperada pelo app
     BAUD: 921600,          // velocidade ao ligar
     BAUD_RUN: 460800,      // pedida pelo app ao conectar (quadro BAUD): a 921600 o CH340 perde bytes no sentido placa > PC
     COVER: 84,             // capa do "Tocando agora" (quadrada, em pixels)

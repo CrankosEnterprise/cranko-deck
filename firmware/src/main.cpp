@@ -69,12 +69,12 @@ static void systemScreen(const char* title, const String& line1, const String& l
 constexpr int LED_CH = 8, LED_BITS = 12, LED_MAX = (1 << LED_BITS) - 1;
 static void ledBegin() {
   const int pins[3] = { pin::LED_R, pin::LED_G, pin::LED_B };
-  for (int i = 0; i < 3; i++) { ledcSetup(LED_CH + i, 5000, LED_BITS); ledcWrite(LED_CH + i, LED_MAX); ledcAttachPin(pins[i], LED_CH + i); }   // nível alto = apagado
+  for (int i = 0; i < 3; i++) { ledcSetup(LED_CH + i, 5000, LED_BITS); ledcAttachPin(pins[i], LED_CH + i); ledcWrite(LED_CH + i, LED_MAX); }   // nível alto = apagado; escrever só depois do attach, que relê o duty do hardware (ainda 0 = aceso)
 }
 static void led(uint8_t r, uint8_t g, uint8_t b) {
   if (!dev.cfg.led) r = g = b = 0;
   const int lv = constrain(dev.cfg.ledLevel, 1, 100), on = max(1, LED_MAX * lv * lv / 10000);   // curva ao quadrado: o olho percebe melhor os níveis baixos
-  const int want[3] = { r ? on : 0, g ? on : 0, b ? on : 0 }; static int cur[3] = { 0, 0, 0 };
+  const int want[3] = { r ? on : 0, g ? on : 0, b ? on : 0 }; static int cur[3] = { -1, -1, -1 };   // -1: a primeira chamada escreve as três cores
   for (int i = 0; i < 3; i++) if (want[i] != cur[i]) { cur[i] = want[i]; ledcWrite(LED_CH + i, LED_MAX - want[i]); }
 }
 static void clickNow() {
