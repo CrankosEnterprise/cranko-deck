@@ -301,7 +301,7 @@ class EspLink extends EventEmitter {
   }
   // capa do álbum: [u8 tamanho da chave][chave][u16 w][u16 h][RGB565 LE]
   sendCover(key, w, h, rgb565) {
-    if (this.state.status !== 'connected' || this.syncing) return false;
+    if (this.state.status !== 'connected' || this.syncing || this.wifiTesting) return false;
     const k = Buffer.from(String(key).slice(0, 24), 'latin1'); const head = Buffer.alloc(1 + k.length + 4);
     head[0] = k.length; k.copy(head, 1); head.writeUInt16LE(w, 1 + k.length); head.writeUInt16LE(h, 3 + k.length);
     this._send(T.COVER, Buffer.concat([head, rgb565]));
@@ -311,7 +311,19 @@ class EspLink extends EventEmitter {
   dropCover(key) { const k = Buffer.from(String(key || '').slice(0, 24), 'latin1'); this._send(T.COVER, Buffer.concat([Buffer.from([k.length]), k, Buffer.alloc(4)])); }   // sem chave: solta todas
   goto(id) { if (this.state.status === 'connected') this._send(T.GOTO, { id }); }
   toast(text, err) { if (this.state.status === 'connected') this._send(T.TOAST, { text: String(text).slice(0, 80), err: err ? 1 : 0 }); }
-  setWifi(ssid, pass, port) { if (this.state.status !== 'connected' || !this.t || this.t.kind !== 'usb') return { ok: false, error: 'Conecte a placa pelo cabo USB para enviar o Wi-Fi' }; this._send(T.WIFI, { ssid, pass, port, key: this.getLanKey() }); return { ok: true }; }
+  // manda a rede pelo cabo. Firmware v16+: a placa testa na hora (conecta e busca a hora) e responde se deu certo
+  async setWifi(ssid, pass, port) {
+    if (this.state.status !== 'connected' || !this.t || this.t.kind !== 'usb') return { ok: false, error: 'Conecte a placa pelo cabo USB para enviar o Wi-Fi' };
+    if (this.syncing || this.wifiTesting) return { ok: false, error: 'A placa está ocupada, espere terminar' };
+    this._send(T.WIFI, { ssid, pass, port, key: this.getLanKey() });
+    if (!(this.state.fw >= 16)) return { ok: true, tested: false };
+    this.wifiTesting = true;
+    try {
+      const r = await this._waitAck(T.WIFI, 45000);
+      this._log('teste do Wi-Fi: ' + (r.ok ? 'ok ' + (r.ip || '') : r.e || 'falhou'));
+      return r.ok ? { ok: true, tested: !!ssid, ip: r.ip || '', rssi: r.rssi } : { ok: false, error: r.e || 'A placa não conseguiu usar essa rede' };
+    } finally { this.wifiTesting = false; this.emit('wifi-tested'); }
+  }
   reboot() { if (this.t) { this._send(T.REBOOT, null); } }
   calibrate() { if (this.state.status === 'connected') this._send(T.CALIBRATE, null); }
   // libera a porta para o gravador de firmware

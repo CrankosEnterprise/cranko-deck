@@ -90,11 +90,12 @@ int textW(const Font& font, const std::u32string& s) { int w = 0; Glyph g; for (
 static std::u32string ellipsize(const Font& font, const std::u32string& s, int w) {
   if (textW(font, s) <= w) return s;
   const std::u32string dots(1, (char32_t)0x2026); const int dw = textW(font, dots); std::u32string cps = s;
-  while (!cps.empty() && textW(font, cps) + dw > w) cps.pop_back();
+  int tw = textW(font, s); Glyph g;   // desconta letra por letra: medir tudo de novo a cada corte é lento num texto longo
+  while (!cps.empty() && tw + dw > w) { if (font.glyph(cps.back(), g)) tw -= g.adv; cps.pop_back(); }
   while (!cps.empty() && cps.back() == ' ') cps.pop_back();
   return cps + dots;
 }
-static std::vector<std::u32string> wrap(const Font& font, const std::u32string& s, int w, int maxLines) {
+static std::vector<std::u32string> wrapPara(const Font& font, const std::u32string& s, int w, int maxLines) {
   std::vector<std::u32string> lines;
   if (maxLines <= 1) { lines.push_back(ellipsize(font, s, w)); return lines; }
   std::vector<std::u32string> words; { std::u32string cur; for (char32_t c : s) { if (c == ' ') { words.push_back(cur); cur.clear(); } else cur.push_back(c); } words.push_back(cur); }
@@ -107,6 +108,20 @@ static std::vector<std::u32string> wrap(const Font& font, const std::u32string& 
   }
   if (!cur.empty()) lines.push_back(cur);
   for (auto& ln : lines) ln = ellipsize(font, ln, w);
+  return lines;
+}
+// várias linhas: cada \n começa um parágrafo; se faltar espaço, a última linha termina em "…"
+static std::vector<std::u32string> wrap(const Font& font, const std::u32string& s, int w, int maxLines) {
+  if (maxLines <= 1 || s.find(U'\n') == std::u32string::npos) return wrapPara(font, s, w, maxLines);
+  std::vector<std::u32string> lines; size_t at = 0;
+  for (;;) {
+    if ((int)lines.size() >= maxLines) { lines.back() = ellipsize(font, lines.back() + (char32_t)0x2026, w); break; }
+    const size_t nl = s.find(U'\n', at);
+    auto part = wrapPara(font, s.substr(at, nl == std::u32string::npos ? nl : nl - at), w, maxLines - (int)lines.size());
+    if (part.empty()) lines.push_back(std::u32string()); else for (auto& p : part) lines.push_back(std::move(p));
+    if (nl == std::u32string::npos) break;
+    at = nl + 1;
+  }
   return lines;
 }
 static void drawGlyph(Frame& F, const Glyph& g, int gx, int gy, uint32_t col, int a) {
@@ -122,12 +137,12 @@ static void drawGlyph(Frame& F, const Glyph& g, int gx, int gy, uint32_t col, in
     }
   }
 }
-void text(Frame& F, const Font* font, const std::string& s8, int x, int y, int w, int h, uint32_t col, int al, int ml, int a) {
+void text(Frame& F, const Font* font, const std::string& s8, int x, int y, int w, int h, uint32_t col, int al, int ml, int a, bool vt) {
   if (!font || !font->ok || s8.empty()) return;
   x += F.ox; y += F.oy;
   const std::u32string s = utf8(s8);
   const auto lines = wrap(*font, s, w, ml ? ml : 1); const int lh = font->asc + font->desc;
-  int base = y + ((h - lh * (int)lines.size()) >> 1) + font->asc;
+  int base = y + (vt ? 0 : (h - lh * (int)lines.size()) >> 1) + font->asc;
   Glyph g;
   for (const auto& ln : lines) {
     const int tw = textW(*font, ln);
@@ -255,7 +270,7 @@ static void drawItem(Frame& F, const Item& base, const ValView& vals, const Asse
       }
       break;
     }
-    case 't': text(F, it.f < SPEC_FONTS ? &A.fonts[it.f] : nullptr, fillTpl(it.v, vals), it.x, it.y, it.w, it.h, col(it.c), it.al, it.ml, a); break;
+    case 't': text(F, it.f < SPEC_FONTS ? &A.fonts[it.f] : nullptr, fillTpl(it.v, vals), it.x, it.y, it.w, it.h, col(it.c), it.al, it.ml, a, it.vt); break;
     case 'i': {
       int32_t id = it.id;
       if (!it.v.empty()) {

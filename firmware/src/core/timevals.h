@@ -6,6 +6,7 @@
 
 struct TimeParts { int mo, d, h, mi, s, dow; };   // mo 0-11, dow 0 = domingo
 void timeVals(const TimeParts& t, Vals& out);
+void noTimeVals(Vals& out);                       // ainda sem hora certa: "--:--" em vez de nada
 
 const char* wxKind(int code, bool isDay);
 const char* wxText(int code);

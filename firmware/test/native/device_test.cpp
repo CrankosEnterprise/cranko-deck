@@ -50,6 +50,21 @@ int main(int argc, char** argv) {
   d.onDown(60, 120, t); d.onMove(200, 120, t += 30); d.onUp(200, 120, t += 30);
   expect(d.page == 0, "deslizar para o outro lado volta");
   for (int k = 0; k < 10; k++) d.tick(t += 40, 12);
+  // menu de páginas: a barra do topo abre, o toque num quadro vai para a página, a barra de novo ou deslizar volta
+  {
+    auto tapAt = [&](int x, int y) { d.onDown(x, y, t); d.onUp(x, y, t += 40); for (int k = 0; k < 10; k++) d.tick(t += 40, 12); };
+    const std::string home = d.cur.id;
+    tapAt(160, 8); expect(d.inMenu() && truthy(d.local.get("cur." + home)), "a barra do topo abre o menu e marca a página atual");
+    const Hit far = d.cur.hits[5]; tapAt(far.x + far.w / 2, far.y + far.h / 2);
+    expect(d.cur.id == far.p && !d.inMenu(), "um toque no menu abre a página escolhida");
+    const std::string there = d.cur.id;
+    tapAt(160, 8); expect(d.inMenu() && truthy(d.local.get("cur." + there)) && !truthy(d.local.get("cur." + home)), "o menu marca só a página de onde veio");
+    tapAt(160, 8); expect(d.cur.id == there, "a barra do topo no menu volta");
+    tapAt(160, 8); H.log.clear(); d.onDown(160, 200, t); d.onMove(160, 120, t += 30); d.onUp(160, 100, t += 30);
+    expect(d.cur.id == there && !has(H, "gesture"), "deslizar no menu volta");
+    for (int k = 0; k < 10; k++) d.tick(t += 40, 12);
+    d.gotoId(home, t); for (int k = 0; k < 10; k++) d.tick(t += 40, 12);
+  }
   // gesto para cima
   H.log.clear(); d.onDown(160, 200, t); d.onMove(160, 120, t += 30); d.onUp(160, 100, t += 30);
   expect(has(H, "gesture up"), "arrastar para cima = gesto");
@@ -59,7 +74,7 @@ int main(int argc, char** argv) {
   H.log.clear(); d.onDown(cx, cy, t); d.onUp(cx, cy, t += 40);
   expect(!d.saver && H.log.empty(), "toque na tela de descanso só acorda");
   // sem PC: nada dispara
-  d.setOffline(true, "x"); H.log.clear(); d.onDown(cx, cy, t); d.onUp(cx, cy, t += 40);
+  d.setOffline(true, "x"); d.setOffline(true, "y"); expect(d.local.get("off.msg")->s == "y", "o recado da tela sem PC se atualiza"); H.log.clear(); d.onDown(cx, cy, t); d.onUp(cx, cy, t += 40);
   expect(H.log.empty(), "sem PC os toques não vão para o PC");
   // sem PC: o botão Ligar o PC chama o comando local
   if (!d.offlinePg.hits.empty()) {

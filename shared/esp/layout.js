@@ -757,6 +757,47 @@
     return { items, hits };
   }
 
+  // ---------- nota ----------
+  // o texto é um valor ao vivo (note.<id>.t): mudou no app, muda na placa sem precisar aplicar
+  const NOTE_FONT = { sm: 1, md: 2, lg: 4, xl: 5 };
+  function pageNotes(ctx, page, a) {
+    const { t } = ctx; const o = page.opts || {}; const items = []; const k = 'note.' + page.id;
+    const card = hexOk(o.color) ? o.color : t.surface; const own = hexOk(o.color);
+    const ink = own ? textColorOn(card) : t.text; const soft = own ? textColorOn(card) : t.muted;
+    const f = NOTE_FONT[o.size] == null ? 2 : NOTE_FONT[o.size]; const center = o.align === 'center'; const al = center ? 1 : 0;
+    const P = 10; const x = a.x + P; const w = a.w - 2 * P; const HH = 32;
+    items.push({ k: 'r', x: a.x, y: a.y, w: a.w, h: a.h, r: Math.min(Math.max(t.radius, 8), 14), c: card });
+    items.push({ k: 't', x, y: a.y + 6, w, h: 20, f: 3, c: ink, al, v: '{' + k + '.h}', if: k + '.h' });
+    items.push({ k: 'r', x, y: a.y + 28, w, h: 1, c: soft, a: 90, if: k + '.h' });
+    const body = (y, h, cond) => items.push(Object.assign({ k: 't', x, y, w, h, f, c: ink, al, ml: Math.max(1, Math.floor(h / LH[f])), vt: center ? 0 : 1, v: '{' + k + '.t}' }, cond));
+    body(a.y + P, a.h - 2 * P, { nif: k + '.h' });
+    body(a.y + HH + 2, a.h - HH - 2 - P, { if: k + '.h' });
+    items.push({ k: 't', x, y: a.y, w, h: a.h, f: 1, c: soft, al: 1, v: 'Escreva a nota no app do PC', nif: k + '.on' });
+    return { items, hits: [] };
+  }
+
+  // ---------- menu de páginas ----------
+  // símbolo e cor de cada tipo de página (menu da placa e editor do app)
+  const PAGE_LOOK = {
+    buttons: ['grid', '#0A84FF'], apps: ['rocket', '#30D158'], clock: ['clock', '#22D3EE'], weather: ['cloud', '#5AC8FA'], hardware: ['cpu', '#30D158'], storage: ['drive', '#FFD60A'],
+    media: ['music', '#1DB954'], spotify: ['spotify', '#1DB954'], discord: ['discord', '#5865F2'], mixer: ['sliders', '#FF9F0A'], net: ['wifi', '#22D3EE'], battery: ['battery', '#30D158'],
+    dash: ['layers', '#BF5AF2'], notes: ['text', '#FFD60A']
+  };
+  // é uma página comum e oculta, a última da lista: a placa abre e fecha como qualquer outra
+  function menuPage(ctx, all) {
+    const { esp } = ctx; const items = []; const hits = []; const n = all.length;
+    const cols = n <= 4 ? 2 : n <= 9 ? 3 : 4; const rows = Math.ceil(n / cols);
+    const named = Object.assign({}, ctx, { esp: Object.assign({}, esp, { style: Object.assign({}, esp.style, { labels: true }) }) });   // aqui o nome sempre aparece
+    const list = all.filter((p) => !p.hidden).concat(all.filter((p) => p.hidden));
+    cells(frameArea(esp, false), cols, rows, SPEC.GAP).forEach((box, i) => {
+      const p = list[i]; if (!p) return; const look = p.hidden ? ['folder', '#FFD60A'] : PAGE_LOOK[p.type] || PAGE_LOOK.buttons;
+      const r = tile(named, { id: 'mn' + i, label: p.name || 'Página', color: look[1], icon: { type: 'glyph', value: look[0] }, action: { type: 'page', page: p.id } }, box, i, null, { labels: true, labelSize: cols > 3 ? 'sm' : 'md', iconSize: 'md' });
+      items.push(...r.items); if (r.hit) hits.push(Object.assign(r.hit, { p: p.id }));
+      items.push({ k: 'r', x: box.x, y: box.y, w: box.w, h: box.h, r: r.hit.r, c: ctx.t.text, o: 1, bw: 3, bc: ctx.t.text, if: 'cur.' + p.id });   // de onde veio
+    });
+    return { items, hits };
+  }
+
   // ---------- tela de descanso e modo sem PC ----------
   // relógio analógico: centro (cx,cy), raio R. o = { col (ponteiros), sec (cor do ponteiro de segundos, ou nada),
   // dial 'full' (aro + 12 marcadores) | 'dots' (4 pontos), face (fundo do mostrador, opcional), ring, tick, mv (dx/dy) }
@@ -891,21 +932,30 @@
     return { items, hits };
   }
 
-  const BUILDERS = { buttons: pageButtons, apps: pageButtons, clock: pageClock, weather: pageWeather, hardware: pageHardware, storage: pageStorage, media: pageMedia, spotify: pageSpotify, discord: pageDiscord, mixer: pageMixer, net: pageNet, battery: pageBattery, dash: pageDash };
+  const BUILDERS = { buttons: pageButtons, apps: pageButtons, clock: pageClock, weather: pageWeather, hardware: pageHardware, storage: pageStorage, media: pageMedia, spotify: pageSpotify, discord: pageDiscord, mixer: pageMixer, net: pageNet, battery: pageBattery, dash: pageDash, notes: pageNotes };
 
   function build(esp) {
     const icons = new Icons(); const t = themeOf(esp); const ctx = { esp, t, icons };
     const all = (esp.pages || []).slice(0, SPEC.PAGE_MAX);
     const visible = all.filter((p) => !p.hidden);
     const dotsOn = (esp.style || {}).dots !== false && visible.length > 1;
+    const menuOn = all.length > 1; const tap = menuOn && (esp.status || {}).on !== false && (esp.menu || {}).tap !== false;
+    // toque na barra do topo: abre o menu; no menu, volta
+    const bar = (to) => ({ t: 'page', p: to, x: 0, y: 0, w: W, h: SPEC.STATUS_H + 4, r: 0 });
+    // puxador na barra: mostra que ela abre alguma coisa
+    const grip = tap ? [{ k: 'r', x: (W >> 1) - 14, y: SPEC.STATUS_H + 1, w: 28, h: 3, r: 2, c: t.muted, a: 170 }] : [];
     const pages = all.map((p) => {
       const idx = visible.indexOf(p);
       const area = frameArea(esp, dotsOn && idx >= 0);
       const fn = BUILDERS[p.type] || pageButtons;
       const r = fn(ctx, p, area);
-      const items = [background(t, p)].concat(r.items, statusBar(esp, t, p), dotsOn ? dotsBar(t, idx, visible.length) : []);
-      return { id: p.id, name: p.name, type: p.type, hidden: !!p.hidden, items, hits: r.hits };
+      const items = [background(t, p)].concat(r.items, statusBar(esp, t, p), grip, dotsOn ? dotsBar(t, idx, visible.length) : []);
+      return { id: p.id, name: p.name, type: p.type, hidden: !!p.hidden, items, hits: tap ? r.hits.concat(bar(SPEC.MENU_ID)) : r.hits };
     });
+    if (menuOn) {
+      const m = { id: SPEC.MENU_ID, name: 'Páginas', type: 'menu', hidden: true }; const r = menuPage(ctx, all);
+      pages.push(Object.assign(m, { items: [background(t)].concat(r.items, statusBar(esp, t, m), grip), hits: tap ? r.hits.concat(bar('@back')) : r.hits }));
+    }
     return { pages, saver: saverPage(ctx), offline: offlinePage(ctx), icons: icons.list, accent: t.accent, theme: t };
   }
 
@@ -918,5 +968,5 @@
     return cells(folderArea(page, frameArea(esp, dotsOn)), o.cols || (apps ? 4 : g.cols), o.rows || (apps ? 2 : g.rows), SPEC.GAP);
   }
 
-  return { SP: { PL: SP_PL, Q: SP_Q, DEV: SP_DEV, LY: SP_LY, LYN: SP_LYN }, build, themeOf, cells, slotBoxes, folderParent, dashBoxes, dashWidgets, DASH_SLOTS, WX_KINDS, LH, shade, lum, HW_LABEL };
+  return { SP: { PL: SP_PL, Q: SP_Q, DEV: SP_DEV, LY: SP_LY, LYN: SP_LYN }, build, themeOf, cells, slotBoxes, folderParent, dashBoxes, dashWidgets, DASH_SLOTS, PAGE_LOOK, WX_KINDS, LH, shade, lum, HW_LABEL };
 });

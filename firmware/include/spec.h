@@ -8,13 +8,14 @@
 #define SPEC_PAD 6
 #define SPEC_GAP 5
 #define SPEC_DOTS_H 6
-#define SPEC_FW_VERSION 15
+#define SPEC_FW_VERSION 16
 #define SPEC_BAUD 921600
 #define SPEC_COVER 84
 #define SPEC_IMG_SLOTS 8
 #define SPEC_PACK_MAX 1048576
 #define SPEC_INTRO_MAX 737280
 #define SPEC_PAGE_MAX 12
+#define SPEC_MENU_ID "__menu"
 #define SPEC_LONG_MS 550
 #define SPEC_DOUBLE_MS 300
 #define SPEC_SWIPE_PX 40

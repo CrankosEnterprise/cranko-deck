@@ -49,7 +49,9 @@ function sampleEsp() {
   const appsOf = (id, opts, ex) => ({ id, name: id, type: 'apps', opts, buttons: Array.from({ length: opts.cols * opts.rows }, (_, i) => appBtn(i, (ex || {})[i])) });
   const s5 = sanitizeEsp({ theme: 'sunset' });
   s5.pages = [base.pages[0], appsOf('fill54', { cols: 5, rows: 4, fill: true, radius: -1, labels: false }), appsOf('fill42', { cols: 4, rows: 2, fill: true, radius: 0, labels: true }, { 1: { stateFrom: 'media.playing', color2: '#30D158' }, 2: { stateFrom: 'media.playing', icon2: 'pause' }, 3: { style: { fill: 'off', radius: 30 } } }),
-    appsOf('round', { cols: 3, rows: 2, fill: true, radius: 40, labels: true })];
+    appsOf('round', { cols: 3, rows: 2, fill: true, radius: 40, labels: true })].concat(
+    // notas: tamanhos, alinhamento, papel colorido, texto que não cabe, vazia
+    [['n1', { size: 'md' }], ['n2', { size: 'xl', align: 'center', color: '#FFD60A' }], ['n3', { size: 'sm', align: 'center' }], ['n4', { size: 'lg', color: '#30343C' }], ['n5', {}]].map(([id, opts]) => ({ id, name: id, type: 'notes', opts })));
   return [Object.assign(base, { pages, saver: s2.saver }), Object.assign(s1, { pages: pagesG, theme: 'neon', transition: 'fade' }), Object.assign(s3, { pages: pagesB, theme: 'light', style: Object.assign({}, base.style, { radius: 0, labels: false }) }), s4, Object.assign(s5, { svg })];
 }
 
@@ -92,6 +94,10 @@ function sampleVals(X) {
   bt.forEach(([name, k, conn, pct, st, low, chg], i) => Object.assign(V, { ['bt.' + i + '.on']: 1, ['bt.' + i + '.name']: name, ['bt.' + i + '.k']: k, ['bt.' + i + '.conn']: conn, ['bt.' + i + '.has']: pct >= 0 ? 1 : 0,
     ['bt.' + i + '.pct']: pct >= 0 ? pct + '%' : '', ['bt.' + i + '.p']: Math.max(0, pct) * 10, ['bt.' + i + '.low']: low, ['bt.' + i + '.chg']: chg, ['bt.' + i + '.st']: st }));
   V['bt.msg'] = '';
+  const note = (id, h, t) => Object.assign(V, { ['note.' + id + '.h']: h, ['note.' + id + '.t']: t, ['note.' + id + '.on']: h || t ? 1 : 0 });
+  note('n1', 'Compras', 'Café\nPão de queijo\n\nLigar para o João às 15:00 e confirmar a reunião de quinta-feira'); note('n2', '', 'Não esquecer: água!');
+  note('n3', 'Texto longo', 'Lorem ipsum dolor sit amet consectetur '.repeat(15)); note('n4', '', 'Linha de lista\n'.repeat(20)); note('n5', '', '');
+  V['cur.n1'] = 1; V['cur.t1'] = 1;   // página de onde o menu foi aberto
   return V;
 }
 

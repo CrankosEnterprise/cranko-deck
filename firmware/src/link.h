@@ -33,7 +33,11 @@ class Link {
   void begin();
   void setBaud(uint32_t b);          // velocidade do cabo pedida pelo PC; sem PC por 10 s, volta para SPEC_BAUD
   void loop();
-  void startWifi(const String& ssid, const String& pass);
+  // Wi-Fi: setWifi guarda a rede; radio() liga e desliga. Desligado devolve ~50 KB, que as páginas usam com o PC no cabo
+  void setWifi(const String& ssid, const String& pass);
+  void radio(bool on);
+  bool radioOn = false;
+  volatile uint8_t wifiReason = 0;   // último motivo de queda (wifi_err_reason_t)
   bool send(uint8_t type, const uint8_t* data, uint32_t len) { return sendTo(active, type, data, len); }
   bool sendTo(Via v, uint8_t type, const uint8_t* data, uint32_t len);
   bool sendJson(uint8_t type, const String& json) { return send(type, (const uint8_t*)json.c_str(), json.length()); }
@@ -48,5 +52,6 @@ class Link {
   uint32_t usbByteAt = 0;            // último byte recebido pelo cabo (ms)
   WiFiUDP udp; WiFiClient tcp; bool udpOn = false; uint32_t wifiTry = 0, tcpTry = 0;
   IPAddress pcIp; uint16_t pcPort = 0;
+  String ssid, pass;
   void writeTo(Via v, const uint8_t* p, size_t n);
 };

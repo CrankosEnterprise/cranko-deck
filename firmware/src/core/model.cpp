@@ -87,7 +87,7 @@ bool parseItem(JsonObjectConst o, Item& it) {
   it.c = hexColor(o["c"]); it.c2 = hexColor(o["c2"]); it.bg = hexColor(o["bg"]); it.bc = hexColor(o["bc"]);
   it.a = o["a"].isNull() ? 255 : num(o["a"]);
   it.f = num(o["f"]); it.al = num(o["al"]); it.ml = num(o["ml"]); it.fa = num(o["fa"]); it.bw = num(o["bw"]);
-  it.o = num(o["o"]) != 0; it.vert = num(o["vert"]) != 0;
+  it.o = num(o["o"]) != 0; it.vert = num(o["vert"]) != 0; it.vt = num(o["vt"]) != 0;
   it.id = num(o["id"]);
   if (o["v"].is<const char*>()) it.v = str(o["v"]);
   else if (!o["v"].isNull()) { char b[16]; snprintf(b, sizeof b, "%ld", (long)num(o["v"])); it.v = b; }   // texto numérico fixo

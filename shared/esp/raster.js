@@ -4,7 +4,7 @@
 
    Lista de desenho (itens):
      r   retângulo  {x,y,w,h,r?,c,c2?(degradê vertical),a?(0-255),bw?,bc?(borda),o?(só contorno)}
-     t   texto      {x,y,w,h,f(fonte),c,al?(0 esq,1 centro,2 dir),ml?(linhas),v(texto com {chave})}
+     t   texto      {x,y,w,h,f(fonte),c,al?(0 esq,1 centro,2 dir),ml?(linhas; com mais de uma, \n quebra),vt?(começa no topo da caixa),v(texto com {chave})}
      i   ícone      {x,y,id? | v(chave com o id)}
      b   barra      {x,y,w,h,r?,c,bg,v(chave, 0-1000),vert?}
      g   gráfico    {x,y,w,h,c,v(chave com lista 0-1000),fa?(alfa do preenchimento)}
@@ -122,11 +122,23 @@
   function ellipsize(font, s, w) {
     if (textW(font, s) <= w) return s;
     const dots = '…'; const dw = textW(font, dots); const cps = Array.from(s);
-    while (cps.length && textW(font, cps.join('')) + dw > w) cps.pop();
+    let tw = textW(font, s);   // desconta letra por letra: medir tudo de novo a cada corte é lento num texto longo
+    while (cps.length && tw + dw > w) tw -= textW(font, cps.pop());
     while (cps.length && cps[cps.length - 1] === ' ') cps.pop();
     return cps.join('') + dots;
   }
+  // várias linhas: cada \n começa um parágrafo; se faltar espaço, a última linha termina em "…"
   function wrap(font, s, w, maxLines) {
+    if (maxLines <= 1 || s.indexOf('\n') < 0) return wrapPara(font, s, w, maxLines);
+    const lines = []; const paras = s.split('\n');
+    for (let i = 0; i < paras.length; i++) {
+      if (lines.length >= maxLines) { lines[lines.length - 1] = ellipsize(font, lines[lines.length - 1] + '…', w); break; }
+      const part = wrapPara(font, paras[i], w, maxLines - lines.length);
+      if (part.length) lines.push(...part); else lines.push('');
+    }
+    return lines;
+  }
+  function wrapPara(font, s, w, maxLines) {
     if (maxLines <= 1) return [ellipsize(font, s, w)];
     const words = s.split(' '); const lines = []; let cur = '';
     for (let i = 0; i < words.length; i++) {
@@ -152,11 +164,11 @@
       }
     }
   }
-  function text(F, font, s, x, y, w, h, col, al, ml, a) {
+  function text(F, font, s, x, y, w, h, col, al, ml, a, vt) {
     if (!font || !s) return;
     x += F.ox; y += F.oy;
     const lines = wrap(font, s, w, ml || 1); const lh = font.asc + font.desc;
-    let base = y + ((h - lh * lines.length) >> 1) + font.asc;
+    let base = y + (vt ? 0 : (h - lh * lines.length) >> 1) + font.asc;
     for (const ln of lines) {
       const tw = textW(font, ln);
       let pen = al === 1 ? x + ((w - tw) >> 1) : (al === 2 ? x + w - tw : x);
@@ -270,7 +282,7 @@
         }
         break;
       }
-      case 't': text(F, assets.fonts[it.f | 0], fill(it.v, vals), it.x, it.y, it.w, it.h, hex888(it.c), it.al | 0, it.ml | 0, a); break;
+      case 't': text(F, assets.fonts[it.f | 0], fill(it.v, vals), it.x, it.y, it.w, it.h, hex888(it.c), it.al | 0, it.ml | 0, a, it.vt | 0); break;
       case 'i': { const id = it.v ? (it.map ? (it.map[vals[it.v]] | 0) : (vals[it.v] | 0)) : (it.id | 0); icon(F, assets.icons.get(id), it.x, it.y); break; }
       case 'b': {
         let p = vals[it.v] | 0; if (p < 0) p = 0; if (p > 1000) p = 1000;

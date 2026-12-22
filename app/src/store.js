@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { PLATFORM_BY_ID } = require('../../shared/platforms');
+const { NOTE_MAX } = require('../../shared/esp/spec');
 
 const MAX_IMG = 450 * 1024;
 const ACTION_TYPES = ['none', 'app', 'url', 'hotkey', 'text', 'media', 'system', 'command', 'page', 'webhook', 'obs', 'macro'];
@@ -261,7 +262,7 @@ function defaultPages(n) {
 }
 
 // ---- placa ESP32 (CYD 2.8") ----
-const ESP_PAGE_TYPES = ['buttons', 'apps', 'clock', 'weather', 'hardware', 'storage', 'media', 'spotify', 'discord', 'mixer', 'net', 'battery', 'dash'];
+const ESP_PAGE_TYPES = ['buttons', 'apps', 'clock', 'weather', 'hardware', 'storage', 'media', 'spotify', 'discord', 'mixer', 'net', 'battery', 'dash', 'notes'];
 const ESP_THEMES = ['dark', 'light', 'neon', 'retro', 'ocean', 'sunset'];
 const ESP_TILES = ['auto', 'solid', 'gradient', 'outline'];
 const ESP_SIZES = ['sm', 'md', 'lg'];
@@ -307,6 +308,7 @@ function sanitizeEspOpts(type, raw) {
     case 'net': return { unit: oneOf(r.unit, ['bits', 'bytes'], 'bits'), auto: int(r.auto, 0, 1440, 0) };
     case 'storage': { const seen = new Set(); const d = Array.isArray(r.drives) ? r.drives.map((x) => str(x, 1).toUpperCase()).filter((x) => /^[A-Z]$/.test(x) && !seen.has(x) && seen.add(x)).slice(0, 6) : []; return { template: oneOf(r.template, ['bars', 'graphs', 'big'], 'bars'), drives: d, mono: !!r.mono }; }
     case 'mixer': return { count: int(r.count, 2, 6, 5), apps: Array.isArray(r.apps) ? r.apps.slice(0, 6).map((x) => str(x, 60).toLowerCase()).filter(Boolean) : [] };
+    case 'notes': return { title: str(r.title, 40), text: str(r.text, NOTE_MAX), size: oneOf(r.size, ['sm', 'md', 'lg', 'xl'], 'md'), align: oneOf(r.align, ['left', 'center'], 'left'), color: hex(r.color, '') };
     default: return {};
   }
 }
@@ -348,7 +350,9 @@ function sanitizeEsp(raw) {
   const sched = { on: bool(sc.on, false), items: (Array.isArray(sc.items) ? sc.items : []).slice(0, 6).map((x) => (x && typeof x === 'object' ? x : {}))
     .map((x) => ({ from: int(x.from, 0, 1439, 1320), to: int(x.to, 0, 1439, 420), level: int(x.level, 1, 100, 15), days: int(x.days, 1, 127, 127) })) };
   const grid = { cols: int(g.cols, 1, 5, 4), rows: int(g.rows, 1, 4, 3) };
-  const gestures = {}; for (const k of ESP_GESTURES) gestures[k] = sanitizeAction(ge[k]);
+  const gestures = {}; for (const k of ESP_GESTURES) gestures[k] = ge[k] && ge[k].type === 'menu' ? { type: 'menu' } : sanitizeAction(ge[k]);
+  // o menu de páginas é novo: quem não usava o deslizar para cima passa a abrir o menu com ele (só na primeira vez)
+  if (!r.menu && gestures.up.type === 'none') gestures.up = { type: 'menu' };
   return {
     enabled: bool(r.enabled, true), transport: oneOf(r.transport, ['auto', 'serial', 'wifi'], 'auto'), port: str(r.port, 20),
     wifi: { on: bool(wf.on, false), ssid: str(wf.ssid, 32), tcpPort: int(wf.tcpPort, 1024, 65000, 47801) },
@@ -370,7 +374,7 @@ function sanitizeEsp(raw) {
     // vídeo de descanso (como o vídeo de suspensão do Steam Deck): em susp.bin; toca quando a tela de descanso começa
     susp: { on: bool(sp.on, true), loop: bool(sp.loop, false), name: str(sp.name, 80), frames: int(sp.frames, 0, 1000, 0), fps: int(sp.fps, 5, 30, 12), kb: int(sp.kb, 0, 4096, 0),
       fit: oneOf(sp.fit, ['cover', 'contain'], 'cover') },
-    gestures,
+    gestures, menu: { tap: bool(o('menu').tap, true) },
     profiles: Array.isArray(r.profiles) ? r.profiles.slice(0, 20).map((p) => ({ exe: str(p && p.exe, 80).toLowerCase().trim(), page: str(p && p.page, 30) })).filter((p) => p.exe && p.page) : [],
     profileBack: bool(r.profileBack, true),
     offline: { on: bool(off.on, true), clock: oneOf(off.clock, ['digital', 'analog'], 'digital'), forecast: bool(off.forecast, true), since: bool(off.since, true),
