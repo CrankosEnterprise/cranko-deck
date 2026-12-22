@@ -43,7 +43,14 @@ function sampleEsp() {
     .map(([template, metrics], i) => ({ id: 'h' + i, name: 'HW ' + template, type: 'hardware', opts: { template, metrics } }));
   const s4 = sanitizeEsp({ theme: 'ocean', status: { center: 'time', left: 'date' }, board: { sched: { on: true, items: [{ from: 1320, to: 420, level: 15, days: 62 }] } },
     pages: [opener].concat(dash.map(([layout, slots], i) => ({ id: 'd' + i, name: 'Painel ' + (i + 1), type: 'dash', opts: { layout, slots } })), [folder], hwNew, [{ id: 'sp0', name: 'Spotify', type: 'spotify', opts: {} }, { id: 'bt0', name: 'Baterias', type: 'battery', opts: {} }]) });
-  return [Object.assign(base, { pages, saver: s2.saver }), Object.assign(s1, { pages: pagesG, theme: 'neon', transition: 'fade' }), Object.assign(s3, { pages: pagesB, theme: 'light', style: Object.assign({}, base.style, { radius: 0, labels: false }) }), s4];
+  // Apps com o ícone no botão inteiro: quadrado, redondo, logotipo solto e foto, com e sem nome, cantos e estado
+  const svg = [`<rect width="64" height="64" rx="14" fill="#5865F2"/><circle cx="32" cy="32" r="12" fill="#fff"/>`, `<circle cx="32" cy="32" r="30" fill="#1DB954"/><path d="M18 26h28M20 34h24" stroke="#000" stroke-width="4"/>`, `<path d="M10 54L32 8l22 46" stroke="#fff" stroke-width="6" fill="none"/>`, `<rect width="64" height="64" fill="#246"/><path d="M0 64L30 20 64 64" fill="#fa0"/>`];
+  const appBtn = (i, extra) => Object.assign({ id: 'a' + i, label: 'App ' + i, color: '#3A3A3C', icon: { type: 'image', value: '@svg' + (i % 4) }, action: { type: 'app', path: 'C:\\a.exe', args: '' } }, extra);
+  const appsOf = (id, opts, ex) => ({ id, name: id, type: 'apps', opts, buttons: Array.from({ length: opts.cols * opts.rows }, (_, i) => appBtn(i, (ex || {})[i])) });
+  const s5 = sanitizeEsp({ theme: 'sunset' });
+  s5.pages = [base.pages[0], appsOf('fill54', { cols: 5, rows: 4, fill: true, radius: -1, labels: false }), appsOf('fill42', { cols: 4, rows: 2, fill: true, radius: 0, labels: true }, { 1: { stateFrom: 'media.playing', color2: '#30D158' }, 2: { stateFrom: 'media.playing', icon2: 'pause' }, 3: { style: { fill: 'off', radius: 30 } } }),
+    appsOf('round', { cols: 3, rows: 2, fill: true, radius: 40, labels: true })];
+  return [Object.assign(base, { pages, saver: s2.saver }), Object.assign(s1, { pages: pagesG, theme: 'neon', transition: 'fade' }), Object.assign(s3, { pages: pagesB, theme: 'light', style: Object.assign({}, base.style, { radius: 0, labels: false }) }), s4, Object.assign(s5, { svg })];
 }
 
 function sampleVals(X) {
@@ -94,7 +101,7 @@ async function makeFixtures() {
   const sets = sampleEsp(); const out = [];
   for (let s = 0; s < sets.length; s++) {
     const json = await win.webContents.executeJavaScript(`(async () => {
-      const X = XESP; const esp = ${JSON.stringify(sets[s])}; const L = X.build(esp);
+      const X = XESP; const esp = ${JSON.stringify(sets[s])}; for (const p of esp.pages) for (const b of p.buttons || []) if (b && /^@svg/.test(b.icon.value)) b.icon.value = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64">' + esp.svg[b.icon.value.slice(4)] + '</svg>'); const L = X.build(esp);
       const fonts = await X.assetgen.fonts(); const icons = []; for (const r of L.icons) icons.push(await X.assetgen.rasterIcon(r));
       const pack = X.buildPack(fonts, icons); const P = X.parsePack(pack);
       const vals = (${sampleVals.toString()})(X);

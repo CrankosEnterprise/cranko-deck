@@ -282,7 +282,7 @@ function sanitizeEspButton(b) {
   const s = b.style && typeof b.style === 'object' ? b.style : {};
   base.stateFrom = oneOf(b.stateFrom, ESP_STATES, '');
   base.icon2 = str(b.icon2, 30);
-  base.style = { tile: oneOf(s.tile, ESP_TILES, 'auto'), iconSize: oneOf(s.iconSize, ESP_SIZES, ''), labelSize: oneOf(s.labelSize, ESP_SIZES, ''), textColor: hex(s.textColor, ''), iconColor: hex(s.iconColor, '') };
+  base.style = { tile: oneOf(s.tile, ESP_TILES, 'auto'), iconSize: oneOf(s.iconSize, ESP_SIZES, ''), labelSize: oneOf(s.labelSize, ESP_SIZES, ''), textColor: hex(s.textColor, ''), iconColor: hex(s.iconColor, ''), fill: oneOf(s.fill, ['on', 'off'], ''), radius: int(s.radius, -1, 40, -1) };
   return base;
 }
 function espSlots(p, grid) {
@@ -295,7 +295,7 @@ function sanitizeEspOpts(type, raw) {
   switch (type) {
     // back/autoBack: só valem quando a página é uma pasta (oculta)
     case 'buttons': return { cols: int(r.cols, 0, 5, 0), rows: int(r.rows, 0, 4, 0), back: bool(r.back, true), autoBack: bool(r.autoBack, false) };
-    case 'apps': return { cols: int(r.cols, 1, 5, 4), rows: int(r.rows, 1, 4, 2), back: bool(r.back, true), autoBack: bool(r.autoBack, false) };
+    case 'apps': return { cols: int(r.cols, 1, 5, 4), rows: int(r.rows, 1, 4, 2), back: bool(r.back, true), autoBack: bool(r.autoBack, false), fill: bool(r.fill, false), radius: int(r.radius, -1, 40, -1), labels: bool(r.labels, true) };
     case 'dash': {
       const src = Array.isArray(r.slots) ? r.slots : [];
       const slots = ESP_DASH_DEFAULT.map((d, i) => (i < src.length ? oneOf(src[i], ESP_DASH_WIDGETS, d) : d));

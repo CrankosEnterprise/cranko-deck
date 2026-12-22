@@ -420,7 +420,12 @@
         body.append(sec('p-apps', 'Programas', tn, (b) => b.append(
           row('Colunas', null, num(o.cols || 4, 1, 5, (v) => set('cols', v, true))), row('Linhas', null, num(o.rows || 2, 1, 4, (v) => set('rows', v, true))),
           h('button', { class: 'btn', style: { width: '100%', marginTop: '6px' }, text: '+ Adicionar programa…', onclick: async () => { const r = await inv('pick:app'); if (!r) return; const i = p.buttons.findIndex((x) => !x); if (i < 0) return toast('A página está cheia', true); p.buttons[i] = appButton(r); save(); toast(r.name + ' adicionado'); drawInspector(); } }),
-          h('div', { class: 'mini', text: 'Ou arraste um .exe ou atalho para um espaço vazio da placa.' }))));
+          h('div', { class: 'mini', text: 'Ou arraste um .exe ou atalho para um espaço vazio da placa.' }))),
+          sec('p-applook', 'Aparência dos botões', 'eye', (b) => b.append(
+            row('Ícone no botão inteiro', 'O ícone do programa ocupa todo o quadrado', U.sw(!!o.fill, (v) => { set('fill', v); drawInspector(); })),
+            corners(o, 'Do tema'),
+            row('Mostrar os nomes', null, U.sw(o.labels !== false, (v) => set('labels', v))),
+            h('div', { class: 'mini', text: 'Vale para a página toda. Cada botão pode ter o próprio ajuste. Símbolos e emojis continuam no tamanho normal.' }))));
         break;
       case 'clock':
         body.append(sec('p-clock', 'Relógio', tn, (b) => b.append(
@@ -563,12 +568,26 @@
     await saveReload(); toast('Pasta "' + name + '" criada');
   }
 
+  // cantos (0 = quadrado). -1 = herda; `inherit` diz de quem
+  function corners(o, inherit) {
+    const own = o.radius >= 0; const st = E.esp.style; const pg = cur().type === 'apps' ? (cur().opts || {}).radius : -1;
+    const from = own ? o.radius : pg >= 0 ? pg : st.radius >= 0 ? st.radius : SPEC.THEMES[E.esp.theme].radius;
+    // o máximo é a metade do menor lado do botão (daí em diante já é um círculo)
+    const po = cur().opts || {}; const ap = cur().type === 'apps'; const co = po.cols || (ap ? 4 : E.esp.grid.cols); const ro = po.rows || (ap ? 2 : E.esp.grid.rows);
+    const max = Math.max(8, Math.min(40, Math.ceil(Math.min(313 / co - 5, 215 / ro - 5) / 2)));
+    const rg = range(Math.min(from, max), 0, max, (n) => { o.radius = n; save(); }, ' px');
+    if (!own) rg.addEventListener('change', () => drawInspector());   // ao soltar, mostra o botão que volta a herdar
+    return row('Cantos', own ? '0 = quadrado' : inherit, h('span', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, rg,
+      own ? h('button', { class: 'btn sm', text: inherit, onclick: () => { o.radius = -1; save(); drawInspector(); } }) : null));
+  }
+  const fills = (b) => b.icon.type === 'image' && ((b.style || {}).fill === 'on' || ((b.style || {}).fill !== 'off' && cur().type === 'apps' && !!(cur().opts || {}).fill));
+
   // botão selecionado
   function tilePreview(b) {
     const t = h('div', { class: 'esp-tile', style: { background: 'linear-gradient(180deg,' + b.color + ',' + b.color + 'cc)' } });
     if (b.icon.type === 'glyph') t.append(h('span', { class: 'ic', html: G(b.icon.value) }));
     else if (b.icon.type === 'emoji') t.append(h('span', { class: 'em', text: b.icon.value }));
-    else t.append(h('img', { src: b.icon.value }));
+    else t.append(h('img', { src: b.icon.value, class: fills(b) ? 'full' : '' }));
     if (b.showLabel !== false) t.append(h('small', { text: b.label }));
     return t;
   }
@@ -615,6 +634,9 @@
         if (b.action.type === 'app' && b.action.path) bar.append(h('button', { class: 'btn sm', text: 'Ícone do programa', onclick: async () => { const r = await inv('app:describe', b.action.path); if (r && r.icon) { b.icon = { type: 'image', value: r.icon }; save(); drawInspector(); } else toast('Não consegui extrair o ícone', true); } }));
         if (b.action.type === 'url' && b.action.url) bar.append(h('button', { class: 'btn sm', text: 'Ícone do site', onclick: async () => { const d = await inv('icon:favicon', b.action.url); if (d) { b.icon = { type: 'image', value: d }; save(); drawInspector(); } else toast('Site sem ícone (ou sem internet)', true); } }));
         ib.append(bar);
+        if (b.icon.type === 'image') ib.append(cur().type === 'apps'
+          ? row('Ícone no botão inteiro', null, sel([['', 'Da página'], ['on', 'Sim'], ['off', 'Não']], b.style.fill || '', (v) => { b.style.fill = v; save(); drawInspector(); }))
+          : row('Ícone no botão inteiro', null, U.sw(b.style.fill === 'on', (v) => { b.style.fill = v ? 'on' : ''; save(); drawInspector(); })));
       }
       x.append(tabs, ib, F('Cor do botão', U.swatches(b.color, (c) => { b.color = c; save(); drawInspector(); })));
     }));
@@ -629,9 +651,10 @@
       }
     }, { closed: true, sum: stName }));
     // visual do botão
-    const st = b.style; const custom = (st.tile && st.tile !== 'auto') || st.iconSize || st.labelSize || st.textColor || st.iconColor;
+    const st = b.style; const custom = (st.tile && st.tile !== 'auto') || st.iconSize || st.labelSize || st.textColor || st.iconColor || st.radius >= 0;
     body.append(sec('b-style', 'Estilo avançado', 'pen', (x) => x.append(
       row('Estilo', null, sel([['auto', 'Do tema'], ['solid', 'Sólido'], ['gradient', 'Degradê'], ['outline', 'Contorno']], st.tile || 'auto', (v) => { st.tile = v; save(); })),
+      corners(st, p.type === 'apps' ? 'Da página' : 'Do tema'),
       row('Tamanho do ícone', null, sel([['', 'Do tema'], ['sm', 'Pequeno'], ['md', 'Médio'], ['lg', 'Grande']], st.iconSize || '', (v) => { st.iconSize = v; save(); })),
       row('Tamanho do nome', null, sel([['', 'Do tema'], ['sm', 'Pequeno'], ['md', 'Médio'], ['lg', 'Grande']], st.labelSize || '', (v) => { st.labelSize = v; save(); })),
       row('Cor do texto', null, color(st.textColor, (c) => { st.textColor = c; save(); }, true)),

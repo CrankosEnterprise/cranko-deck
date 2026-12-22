@@ -94,19 +94,54 @@
   }
   function loadImg(src) { return new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; }); }
 
+  // Analisa a imagem: área sem as margens transparentes, quanto dela é opaca e a cor predominante da borda
+  function analyze(im) {
+    const k = Math.min(1, 96 / Math.max(im.width, im.height)); const w = Math.max(1, Math.round(im.width * k)); const h = Math.max(1, Math.round(im.height * k));
+    const c = canvas(w, h); const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(im, 0, 0, w, h);
+    const d = ctx.getImageData(0, 0, w, h).data; const al = (x, y) => d[(y * w + x) * 4 + 3];
+    let x0 = w; let y0 = h; let x1 = -1; let y1 = -1; let n = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (al(x, y) > 100) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) return null;
+    const bins = new Map(); let tot = 0;
+    const add = (x, y) => { const o = (y * w + x) * 4; const key = (d[o] >> 5) << 6 | (d[o + 1] >> 5) << 3 | d[o + 2] >> 5; const b = bins.get(key) || [0, 0, 0, 0]; b[0]++; b[1] += d[o]; b[2] += d[o + 1]; b[3] += d[o + 2]; bins.set(key, b); tot++; };
+    // um pouco para dentro da borda, para não pegar o serrilhado nem um contorno fino
+    const inset = Math.max(1, Math.round(Math.min(x1 - x0, y1 - y0) * 0.04));
+    for (let y = y0; y <= y1; y++) { let a = x0; while (a <= x1 && al(a, y) < 200) a++; let b = x1; while (b >= x0 && al(b, y) < 200) b--; if (b - a > inset * 2) { add(a + inset, y); add(b - inset, y); } }
+    for (let x = x0; x <= x1; x++) { let a = y0; while (a <= y1 && al(x, a) < 200) a++; let b = y1; while (b >= y0 && al(x, b) < 200) b--; if (b - a > inset * 2) { add(x, a + inset); add(x, b - inset); } }
+    let best = null; for (const b of bins.values()) if (!best || b[0] > best[0]) best = b;
+    return { x: x0 / k, y: y0 / k, w: Math.min(im.width, (x1 - x0 + 1) / k), h: Math.min(im.height, (y1 - y0 + 1) / k), solid: n / ((x1 - x0 + 1) * (y1 - y0 + 1)),
+      edge: best && best[0] / tot >= 0.4 ? 'rgb(' + [1, 2, 3].map((i) => Math.round(best[i] / best[0])).join(',') + ')' : '' };
+  }
+  // Imagem no botão inteiro. Ícone quadrado (mesmo com cantos redondos) cobre tudo e os cantos vazios recebem a cor da borda dele;
+  // redondo aparece inteiro sobre essa cor; logotipo solto (ou borda de várias cores) aparece inteiro sobre a cor do botão.
+  function drawFill(ctx, im, q) {
+    const { w, h } = q; const r = Math.min(q.r, w / 2, h / 2);
+    ctx.save(); ctx.beginPath(); ctx.roundRect(0, 0, w, h, r); ctx.clip();
+    const a = im && analyze(im); const cover = a && a.solid >= 0.9;
+    ctx.fillStyle = (a && a.solid >= 0.7 && a.edge) || q.c || '#2C2F36'; ctx.fillRect(0, 0, w, h);
+    if (a) {
+      const pad = cover ? 0 : a.solid >= 0.7 ? 1 : Math.round(Math.min(w, h) * 0.1);
+      const k = (cover ? Math.max : Math.min)((w - pad * 2) / a.w, (h - pad * 2) / a.h); const dw = a.w * k; const dh = a.h * k;
+      ctx.drawImage(im, a.x, a.y, a.w, a.h, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    }
+    if (q.sc) { const y = Math.max(0, h - q.sc); const g = ctx.createLinearGradient(0, y, 0, h); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.5, 'rgba(0,0,0,.6)'); g.addColorStop(1, 'rgba(0,0,0,.8)'); ctx.fillStyle = g; ctx.fillRect(0, y, w, h - y); }
+    ctx.restore();
+  }
+
   const cache = new Map();
   async function rasterIcon(req) {
     const hit = cache.get(req.key); if (hit) return Object.assign({ id: req.id }, hit);
-    const s = req.s; const c = canvas(s, s); const ctx = c.getContext('2d', { willReadFrequently: true });
+    const s = req.s; const cw = req.w || s; const ch = req.h || s; const c = canvas(cw, ch); const ctx = c.getContext('2d', { willReadFrequently: true });
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     if (req.k === 'g') drawGlyph(ctx, req.v, req.c || '#FFFFFF', s);
     else if (req.k === 'w') drawWeather(ctx, req.v, s);
     else if (req.k === 'e') { ctx.font = Math.round(s * 0.82) + 'px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(req.v, s / 2, s / 2 + s * 0.04); }
+    else if (req.k === 'm' && req.w) drawFill(ctx, await loadImg(req.v), req);
     else if (req.k === 'm') {
       const im = await loadImg(req.v);
       if (im) { const r = Math.min(s / im.width, s / im.height); const w = im.width * r; const h = im.height * r; ctx.drawImage(im, (s - w) / 2, (s - h) / 2, w, h); }
     }
-    const v = { w: s, h: s, data: toPixels(c) };
+    const v = { w: cw, h: ch, data: toPixels(c) };
     if (cache.size > 600) cache.clear();
     cache.set(req.key, v);
     return Object.assign({ id: req.id }, v);

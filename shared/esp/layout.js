@@ -1,7 +1,8 @@
 /* Cranko Deck ESP32 - monta cada página da placa como lista de desenho + áreas de toque.
    Roda no processo principal (para enviar à placa) e na interface (simulador). Saída:
      { pages:[{id,name,type,hidden,items,hits}], saver:{items}, offline:{items}, icons:[pedidos], accent, theme }
-   Ícones são pedidos ({k:'g'|'e'|'m'|'w', v, c, s}) e viram bitmaps no pacote enviado à placa. */
+   Ícones são pedidos ({k:'g'|'e'|'m'|'w', v, c, s}) e viram bitmaps no pacote enviado à placa.
+   Imagem que preenche o botão: {k:'m', v, c(fundo), w, h, r(cantos), sc(altura do escurecido para o nome)}. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./spec'));
   else root.XESP = Object.assign(root.XESP || {}, factory(root.XESP.SPEC));
@@ -22,7 +23,7 @@
   function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16); }
   function Icons() { this.byKey = new Map(); this.list = []; }
   Icons.prototype.id = function (req) {
-    const key = req.k + '|' + (req.k === 'm' ? fnv(req.v) + ':' + req.v.length : req.v) + '|' + (req.c || '') + '|' + req.s;
+    const key = req.k + '|' + (req.k === 'm' ? fnv(req.v) + ':' + req.v.length : req.v) + '|' + (req.c || '') + '|' + (req.w ? req.w + 'x' + req.h + 'r' + req.r + 'n' + req.sc : req.s);
     let id = this.byKey.get(key);
     if (!id) { id = this.list.length + 1; this.byKey.set(key, id); this.list.push(Object.assign({ id, key }, req)); }
     return id;
@@ -85,7 +86,8 @@
   // botão / atalho
   function tile(ctx, b, box, i, page, opts) {
     const { t, icons, esp } = ctx; const st = esp.style || {};
-    const items = []; const r = t.radius;
+    const items = []; const bs = b.style || {};
+    const r = Math.min(bs.radius >= 0 ? bs.radius : opts.radius >= 0 ? opts.radius : t.radius, box.w >> 1, box.h >> 1);
     const col = hexOk(b.color) ? b.color : t.accent;
     const tileStyle = (b.style && b.style.tile && b.style.tile !== 'auto') ? b.style.tile : t.tile;
     const fillOf = (cc) => {
@@ -96,7 +98,6 @@
     const base = Object.assign({ k: 'r', x: box.x, y: box.y, w: box.w, h: box.h, r }, fillOf(col));
     const stateKey = b.stateFrom ? 'st.' + b.id : (b.toggle ? 'tg.' + b.id : '');
     if (stateKey) { const c2 = hexOk(b.color2) ? b.color2 : t.ok; const f2 = fillOf(c2); base.s = stateKey; base.alt = { c: f2.c, c2: f2.c2 || f2.c, bc: f2.bc }; if (!f2.c2) base.alt.c2 = f2.c; }
-    items.push(base);
     const showLabel = (opts.labels !== false) && st.labels !== false && b.showLabel !== false && !!b.label;
     const lf = SPEC.LABEL_FONT[(b.style && b.style.labelSize) || st.labelSize || opts.labelSize || 'md'] ?? 1;
     const lh = showLabel ? LH[lf] : 0;
@@ -107,11 +108,24 @@
     const ic = b.icon || { type: 'glyph', value: 'grid' };
     const req = ic.type === 'image' ? { k: 'm', v: ic.value, s } : ic.type === 'emoji' ? { k: 'e', v: ic.value, s } : { k: 'g', v: ic.value || 'grid', c: glyphColor, s };
     const ix = box.x + ((box.w - s) >> 1); const iy = box.y + (showLabel ? 3 + ((ih - s) >> 1) : ((box.h - s) >> 1));
-    const icItem = { k: 'i', x: ix, y: iy, id: icons.id(req) };
-    if (b.icon2 && stateKey) icItem.s = stateKey, icItem.alt = { id: icons.id({ k: 'g', v: b.icon2, c: glyphColor, s }) };
-    items.push(icItem);
+    // imagem no botão inteiro: os cantos e o fundo já vão desenhados no bitmap, então a placa só o copia
+    const fill = ic.type === 'image' && (bs.fill === 'on' || (bs.fill !== 'off' && !!opts.fill));
+    if (fill) {
+      const full = { k: 'i', x: box.x, y: box.y, id: icons.id({ k: 'm', v: ic.value, c: col, w: box.w, h: box.h, r, sc: showLabel ? lh + 12 : 0 }) };
+      if (stateKey && b.icon2) {   // ativo com outro símbolo: volta ao botão comum
+        items.push(Object.assign(base, { if: stateKey }), Object.assign(full, { nif: stateKey }), { k: 'i', x: ix, y: iy, id: icons.id({ k: 'g', v: b.icon2, c: glyphColor, s }), if: stateKey });
+      } else {
+        items.push(full);
+        if (stateKey) items.push({ k: 'r', x: box.x, y: box.y, w: box.w, h: box.h, r, c: '#000000', o: 1, bw: 3, bc: hexOk(b.color2) ? b.color2 : t.ok, if: stateKey });
+      }
+    } else {
+      items.push(base);
+      const icItem = { k: 'i', x: ix, y: iy, id: icons.id(req) };
+      if (b.icon2 && stateKey) icItem.s = stateKey, icItem.alt = { id: icons.id({ k: 'g', v: b.icon2, c: glyphColor, s }) };
+      items.push(icItem);
+    }
     if (showLabel) {
-      const lc = tileStyle === 'outline' ? t.text : (hexOk(b.style && b.style.textColor) ? b.style.textColor : textColorOn(col));
+      const lc = fill ? (hexOk(bs.textColor) ? bs.textColor : '#FFFFFF') : tileStyle === 'outline' ? t.text : (hexOk(b.style && b.style.textColor) ? b.style.textColor : textColorOn(col));
       const li = { k: 't', x: box.x + 3, y: box.y + box.h - lh - 2, w: box.w - 6, h: lh, f: lf, c: lc, al: 1, v: b.label };
       if (stateKey && b.label2) { li.s = stateKey; li.alt = { v: b.label2 }; }
       items.push(li);
@@ -168,7 +182,7 @@
     const list = page.buttons || [];
     boxes.forEach((box, i) => {
       const b = list[i]; if (!b) return;
-      const r = tile(ctx, b, box, i, page, apps ? { iconSize: 'lg', labelSize: 'sm' } : {});
+      const r = tile(ctx, b, box, i, page, apps ? { iconSize: 'lg', labelSize: 'sm', fill: o.fill, radius: o.radius, labels: o.labels } : {});
       items.push(...r.items); if (r.hit) hits.push(r.hit);
     });
     return { items, hits };
