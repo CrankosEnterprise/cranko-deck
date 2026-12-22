@@ -12,11 +12,21 @@ const { fnv1a } = require('../../../shared/esp/pack');
 const INTRO = require('../../../shared/esp/intro');
 
 const CHUNK = 4096;
+// motivo do último início da placa (esp_reset_reason): separa travamento de queda de energia no Diagnóstico
+const RESET = { 1: 'energia ligada', 2: 'botão de reset', 3: 'reinício pedido', 4: 'travamento do firmware', 5: 'travamento (watchdog)', 6: 'travamento (watchdog)', 7: 'travamento (watchdog)', 9: 'queda de tensão no cabo' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // compara a chave sem vazar pelo tempo; chave vazia nunca vale
 const keyOk = (got, want) => { const a = Buffer.from(String(got || '')); const b = Buffer.from(String(want || '')); return b.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b); };
 // prova da chave no Wi-Fi (igual a hmacHex do firmware): a chave nunca trafega, só HMAC-SHA256 sobre um número de uso único
 const proof = (key, msg) => crypto.createHmac('sha256', String(key)).update(msg).digest('hex');
+
+// valores que as páginas aplicadas usam: "{chave}" nos textos e os campos que são a própria chave
+function valRefs(pages) {
+  const refs = new Set();
+  const add = (s) => { if (typeof s !== 'string' || !s) return; refs.add(s); for (const m of s.matchAll(/\{([^}]+)\}/g)) refs.add(m[1]); };
+  for (const p of pages) for (const x of (p.items || []).concat(p.hits || [])) { for (const k of ['v', 'if', 'nif', 's', 'dx', 'dy']) add(x[k]); if (x.alt) add(x.alt.v); }
+  return refs;
+}
 
 class EspLink extends EventEmitter {
   constructor({ dir, getEsp, getLanKey, getWeatherPos }) {
@@ -173,10 +183,11 @@ class EspLink extends EventEmitter {
           this.nonce = '';
           this._send(T.AUTH, { a: proof(key, 'pc:' + h.n) });
         }
-        this.state.board = { fw: h.fw | 0, pack: h.pack >>> 0, cfg: h.cfg >>> 0, intro: h.intro == null ? null : h.intro >>> 0, susp: h.susp == null ? null : h.susp >>> 0, w: h.w, h: h.h, ip: h.ip || '', rssi: h.rssi, heap: h.heap, mac: h.mac || '' };
+        this.state.board = { fw: h.fw | 0, pack: h.pack >>> 0, cfg: h.cfg >>> 0, intro: h.intro == null ? null : h.intro >>> 0, susp: h.susp == null ? null : h.susp >>> 0, w: h.w, h: h.h, page: h.page || '', ip: h.ip || '', rssi: h.rssi, heap: h.heap, mac: h.mac || '' };
         this.state.fw = h.fw | 0; this.state.status = 'connected'; this.state.lastSeen = Date.now();
         if (this.t && this.t.kind === 'usb') this.noFwUntil.delete(this.t.path);
         this._log('placa conectada (' + (this.t ? this.t.kind : '') + ', firmware v' + h.fw + ')');
+        if (h.rst != null) this._log('placa ligada há ' + (h.up | 0) + ' s, último início: ' + (RESET[h.rst] || 'código ' + h.rst) + ' · memória livre ' + Math.round(h.heap / 1024) + ' KB (mínimo ' + Math.round(h.min / 1024) + ', maior bloco ' + Math.round(h.blk / 1024) + ')');
         this.sendTime(); this.sync().catch(() => { /* */ });
         this.emit('connected', this.state.board, esp);
         break;
@@ -187,7 +198,12 @@ class EspLink extends EventEmitter {
       case T.PAGEVIEW: this.emit('pageview', p().id); break;
       case T.PING: this._send(T.PONG, null); break;
       case T.LOG: this._log('placa: ' + f.payload.toString('utf8').slice(0, 300)); break;
-      case T.ACK: { const a = p(); const w = this.acks.find((x) => x.type === a.t); if (w) w.done(a); break; }
+      case T.ACK: {
+        const a = p();
+        // a placa ficou sem memória para isto: esquece que mandou, para mandar de novo
+        if (a.ok === false && a.t === T.VALS) { this.sentVals = {}; this._log('placa sem memória para os valores: reenviando'); }
+        if (a.ok === false && a.t === T.COVER) { this._log('placa sem memória para uma capa'); this.emit('cover-failed', a.k); }
+        const w = this.acks.find((x) => x.type === a.t); if (w) w.done(a); break; }
       default:
     }
   }
@@ -200,6 +216,7 @@ class EspLink extends EventEmitter {
   async sync(force) {
     if (this.state.status !== 'connected' || this.syncing) return { ok: false, error: 'Placa não conectada' };
     const b = this.loadBundle(); if (!b) { this.toast('Abra o Cranko Deck e clique em Aplicar', true); return { ok: false, error: 'Nada aplicado ainda' }; }
+    this.refs = valRefs(b.board.pages);
     this.syncing = true;
     try {
       const bd = this.state.board || {};
@@ -272,8 +289,11 @@ class EspLink extends EventEmitter {
   // manda só o que mudou
   sendVals(vals) {
     if (this.state.status !== 'connected' || this.syncing) return;
+    // um quadro perdido no cabo deixaria o valor antigo na tela para sempre: de tempos em tempos manda tudo de novo
+    if (Date.now() - (this.fullAt || 0) > 20000) { this.fullAt = Date.now(); this.sentVals = {}; }
     const diff = {}; let n = 0;
     for (const k of Object.keys(vals)) {
+      if (this.refs && !this.refs.has(k) && !k.startsWith('alert')) continue;   // nenhuma página da placa usa: não gasta a memória dela
       const v = vals[k]; const s = Array.isArray(v) ? JSON.stringify(v) : v;
       if (this.sentVals[k] !== s) { this.sentVals[k] = s; diff[k] = v; n++; }
     }
@@ -288,6 +308,7 @@ class EspLink extends EventEmitter {
     this.chain = this.chain.then(() => sleep(120));   // várias capas seguidas não podem encher o buffer da placa (16 KB) enquanto ela desenha
     return true;
   }
+  dropCover(key) { const k = Buffer.from(String(key || '').slice(0, 24), 'latin1'); this._send(T.COVER, Buffer.concat([Buffer.from([k.length]), k, Buffer.alloc(4)])); }   // sem chave: solta todas
   goto(id) { if (this.state.status === 'connected') this._send(T.GOTO, { id }); }
   toast(text, err) { if (this.state.status === 'connected') this._send(T.TOAST, { text: String(text).slice(0, 80), err: err ? 1 : 0 }); }
   setWifi(ssid, pass, port) { if (this.state.status !== 'connected' || !this.t || this.t.kind !== 'usb') return { ok: false, error: 'Conecte a placa pelo cabo USB para enviar o Wi-Fi' }; this._send(T.WIFI, { ssid, pass, port, key: this.getLanKey() }); return { ok: true }; }
@@ -299,4 +320,4 @@ class EspLink extends EventEmitter {
   snapshot() { return Object.assign({}, this.state, { applied: this.applied(), logs: this.logs.slice(0, 20) }); }
 }
 
-module.exports = { EspLink };
+module.exports = { EspLink, valRefs };

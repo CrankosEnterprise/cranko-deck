@@ -37,16 +37,17 @@ class EspService {
     this.book = new ValueBook(); this.simSeen = 0; this.timer = null; this.obs = { rec: 0, str: 0, at: 0 };
     this.cover = { key: '', w: 0, h: 0, data: null };
     // capas que a placa tem: a mesma fila de vagas do firmware (Assets::putImage), para não reenviar nem achar que ainda está lá
-    this.imgSlots = []; this.imgNext = 0;
+    this.imgSlots = []; this.imgNext = 0; this.imgs = new Map(); this.imgWait = new Map();
     this.spPage = new SpotifyPage({ spotify: o.spotify, lyrics: o.lyrics, nativeImage: o.nativeImage, onChange: () => this.soon() });
     this.nav = { seq: 0, id: '' }; this.boardPage = ''; this.profile = null;
     this.alerts = {}; this.alertBeep = 0;   // estado de cada alerta (id -> { since, on, msg }) e marca do último bipe
     this.link.on('press', (m) => this.press(m.page, m.i, !!m.long).then((r) => { if (!r.ok) this.link.toast(r.error || 'Falhou', true); }));
     this.link.on('cmd', (m) => this.cmd(m.n, m.a).then((r) => { if (r && r.ok === false && r.error) this.link.toast(r.error, true); }));
     this.link.on('gesture', (m) => this.gesture(m.g));
-    this.link.on('pageview', (id) => { this.boardPage = id; });
-    this.link.on('need-vals', () => { this.resetImages(); this.tick(); });
-    this.link.on('connected', () => { this.resetImages(); });
+    this.link.on('pageview', (id) => { this.boardPage = id; this.soon(); });
+    this.link.on('need-vals', () => this.tick());   // as capas continuam na placa depois de Aplicar
+    this.link.on('connected', (b) => { if (b && b.page) this.boardPage = b.page; this.resetImages(); });
+    this.link.on('cover-failed', (k) => { this.imgs.delete(k); this.imgWait.set(k, Date.now() + 5000); });
     this.fg.on('change', (exe) => this.onForeground(exe));
   }
   esp() { return this.o.store.get().esp32; }
@@ -196,19 +197,38 @@ class EspService {
     this.autoSpeed();
     if (this.boardOn()) {
       const v = this.vals(); this.link.sendVals(v);
-      for (const im of this.images(n, v)) this.sendImage(im);
+      this.syncImages(this.images(n, v));
     }
   }
   // depois de um toque ou de dados novos do Spotify: manda logo (sem esperar o próximo segundo)
   soon() { if (this.soonT) return; this.soonT = setTimeout(() => { this.soonT = null; this.tick(); }, 30); }
   // imagens que a tela usa agora: capa do "Tocando agora" e capas da página Spotify
   images(n, v) {
-    const out = []; const c = n.media ? this.coverPixels() : null; if (c) out.push(c);
-    if (n.spotify) out.push(...this.spPage.images(v));
+    const out = []; const pg = this.esp().pages.find((p) => p.id === this.boardPage); const onSp = !!pg && pg.type === 'spotify';
+    // firmware v15+: só as capas da página aberta (as outras ficam guardadas até o espaço fazer falta); antes disso, todas
+    const all = !(this.link.state.fw >= 15) || !pg;
+    const c = n.media && (all || !onSp) ? this.coverPixels() : null; if (c) out.push(c);
+    if (n.spotify && (all || onSp)) out.push(...this.spPage.images(v));
     return out.slice(0, SPEC.IMG_SLOTS);
   }
   image(key) { if (this.cover.key === key && this.cover.data) return this.cover; return this.spPage.image(key); }
-  resetImages() { this.imgSlots = []; this.imgNext = 0; }
+  resetImages() { this.imgSlots = []; this.imgNext = 0; this.imgs.clear(); this.imgWait.clear(); if (this.link.state.fw >= 15) this.link.dropCover(''); }
+  // firmware v15+: o PC decide o que fica na placa (até IMG_BYTES) e manda soltar o resto. A lista vem em ordem de prioridade
+  syncImages(list) {
+    if (!(this.link.state.fw >= 15)) { for (const im of list) this.sendImage(im); return; }
+    const rank = new Map(list.map((im, i) => [im.key, i])); const now = Date.now();
+    list.forEach((im, i) => {
+      if (this.imgs.has(im.key) || this.imgWait.get(im.key) > now) return;
+      const size = im.w * im.h * 2; const used = () => [...this.imgs.values()].reduce((a, b) => a + b, 0);
+      const drop = [];   // primeiro as que ninguém usa (mais antigas antes), depois as menos importantes que esta
+      let free = SPEC.IMG_BYTES - used(); let left = this.imgs.size;
+      const cand = [...this.imgs.keys()].filter((k) => !rank.has(k)).concat([...this.imgs.keys()].filter((k) => rank.get(k) > i).sort((a, b) => rank.get(b) - rank.get(a)));
+      while ((free < size || left >= SPEC.IMG_SLOTS) && cand.length) { const k = cand.shift(); drop.push(k); free += this.imgs.get(k); left--; }
+      if (free < size || left >= SPEC.IMG_SLOTS || this.link.state.status !== 'connected' || this.link.syncing) return;
+      for (const k of drop) { this.link.dropCover(k); this.imgs.delete(k); }
+      if (this.link.sendCover(im.key, im.w, im.h, im.data)) this.imgs.set(im.key, size);
+    });
+  }
   sendImage(im) {
     if (this.imgSlots.includes(im.key)) return;
     if (!this.link.sendCover(im.key, im.w, im.h, im.data)) return;

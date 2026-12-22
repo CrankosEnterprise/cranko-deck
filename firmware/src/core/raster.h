@@ -28,7 +28,7 @@ inline uint32_t col(int32_t c) { return c < 0 ? 0u : (uint32_t)c; }
 void rect(Frame& F, int x, int y, int w, int h, int r, uint32_t c1, uint32_t c2, int a, int ring);
 void text(Frame& F, const Font* font, const std::string& s, int x, int y, int w, int h, uint32_t col, int al, int ml, int a);
 int textW(const Font& font, const std::u32string& s);
-void drawList(Frame& F, const std::vector<Item>& list, const ValView& vals, const Assets& A);
+void drawList(Frame& F, const std::deque<Item>& list, const ValView& vals, const Assets& A);
 
 struct Box { int x, y, w, h; };
 struct ConfirmBox { int x, y; Box no, yes; };

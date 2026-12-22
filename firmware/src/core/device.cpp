@@ -72,8 +72,12 @@ std::vector<int> Device::visible() const { std::vector<int> v; for (size_t i = 0
 // ---------- navegação ----------
 void Device::go(int i, int dir, uint32_t now) {
   if (!cfg.loaded || i == page || i < 0 || i >= (int)cfg.pages.size()) return;
-  Page next; if (!host || !host->loadPage(i, next)) return;
-  const bool none = cfg.transition == "none";
+  if (!host) return;
+  Page next; bool none = cfg.transition == "none";
+  if (!host->loadPage(i, next)) {   // pode ser falta de memória: solta a página atual e tenta de novo, sem transição
+    next = Page(); from = Page(); cur = Page(); tr.on = false; none = true; dirty = true;
+    if (!host->loadPage(i, next)) { next = Page(); if (!host->loadPage(page, cur)) cur = Page(); return; }
+  }
   if (!none) { from = std::move(cur); tr.on = true; tr.fade = cfg.transition == "fade"; tr.dir = dir ? dir : 1; tr.t0 = now; tr.ms = tr.fade ? 220 : 240; }
   else { tr.on = false; from.clear(); }
   cur = std::move(next); page = i; dirty = true; confirm.on = false;

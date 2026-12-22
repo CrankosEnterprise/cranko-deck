@@ -43,12 +43,26 @@ bool Store::loadCfg(BoardCfg& out) {
   JsonDocument d; const bool ok = !deserializeJson(d, f); f.close();
   return ok && out.parse(d.as<JsonObjectConst>());
 }
+template <class Fn> static bool readArray(File& f, const char* key, JsonDocument& d, Fn each) {
+  if (!f.find(key)) return false;
+  if (f.peek() == ']') { f.read(); return true; }
+  for (;;) {
+    if (deserializeJson(d, f)) return false;
+    each(d.as<JsonObjectConst>());
+    const int c = f.read(); if (c == ']') return true; if (c != ',') return false;
+  }
+}
 bool Store::loadPage(int idx, Page& out) {
   File f = LittleFS.open(pagePath("/p", idx), "r"); if (!f) return false;
-  JsonDocument d; const DeserializationError e = deserializeJson(d, f); f.close();
-  if (e) return false;
-  parsePage(d.as<JsonObjectConst>(), out);
-  return true;
+  // um item por vez, direto do arquivo {"i":..,"id":"..","items":[..],"hits":[..]}: o JSON inteiro da página Spotify não cabe com folga na memória
+  out.clear(); out.idx = idx; f.setTimeout(20);
+  bool ok = f.find("\"id\":");
+  JsonDocument d;
+  if (ok) { ok = !deserializeJson(d, f); if (ok) out.id = d.as<const char*>() ? d.as<const char*>() : ""; }
+  ok = ok && readArray(f, "\"items\":[", d, [&](JsonObjectConst o) { Item it; if (parseItem(o, it)) out.items.push_back(std::move(it)); });
+  ok = ok && readArray(f, "\"hits\":[", d, [&](JsonObjectConst o) { Hit h; if (parseHit(o, h)) out.hits.push_back(std::move(h)); });
+  f.close();
+  return ok;
 }
 
 // ---------- pacote ----------

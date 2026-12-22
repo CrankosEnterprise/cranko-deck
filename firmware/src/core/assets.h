@@ -25,6 +25,7 @@ struct Assets {
   // capas recebidas do PC: poucas vagas, a mais antiga sai primeiro (o PC espelha a mesma fila para saber o que já está aqui)
   struct Slot { std::string key; Image im; uint16_t* buf = nullptr; uint32_t cap = 0; };
   Slot imgs[SPEC_IMG_SLOTS]; uint8_t imgNext = 0;
+  void dropImage(const std::string& k);     // chave vazia = todas
   bool putImage(const std::string& k, uint16_t w, uint16_t h, const uint8_t* rgb565le);
 
   bool load(const uint8_t* p, uint32_t len);

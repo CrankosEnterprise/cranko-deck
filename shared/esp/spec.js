@@ -16,11 +16,12 @@
     STATUS_H: 18,          // barra de status no topo
     PAD: 6, GAP: 5,        // margem da tela e espaço entre botões
     DOTS_H: 6,             // indicador de páginas (pontinhos) na base
-    FW_VERSION: 13,         // versão do protocolo/firmware esperada pelo app
+    FW_VERSION: 15,         // versão do protocolo/firmware esperada pelo app
     BAUD: 921600,          // velocidade ao ligar
     BAUD_RUN: 460800,      // pedida pelo app ao conectar (quadro BAUD): a 921600 o CH340 perde bytes no sentido placa > PC
     COVER: 84,             // capa do "Tocando agora" (quadrada, em pixels)
     IMG_SLOTS: 8,          // capas guardadas na placa ao mesmo tempo (a mais antiga sai primeiro; o PC espelha a fila)
+    IMG_BYTES: 52 * 1024,  // total de capas na placa: cabe a página Spotify inteira (6 playlists + a música) sem faltar memória
     PACK_MAX: 1024 * 1024, // partição "assets" do firmware (fontes + ícones)
     INTRO_MAX: 720 * 1024, // abertura + vídeo de descanso juntos (quadros JPEG) no LittleFS da placa; o resto fica para as páginas
     INTRO_FPS: [10, 12, 15],

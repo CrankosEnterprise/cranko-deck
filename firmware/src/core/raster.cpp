@@ -223,15 +223,15 @@ static void hand(Frame& F, int x, int y, int deg, int l0, int l1, int w, uint32_
 static bool outside(const Frame& F, const Item& it, int dy) {
   const int top = -F.oy, bot = top + F.h; int y0 = it.y + dy, y1 = it.y + dy + it.h;
   if (it.k == 'i') return false;               // altura do ícone só é conhecida no pacote
-  if (it.k == 'h') { const int e = imax(iabs(it.l0), iabs(it.l1)) + it.w + 2; y0 = it.y + dy - e; y1 = it.y + dy + e; return y1 <= top || y0 >= bot; }
+  if (it.k == 'h') { const int e = imax(iabs(it.extra().l0), iabs(it.extra().l1)) + it.w + 2; y0 = it.y + dy - e; y1 = it.y + dy + e; return y1 <= top || y0 >= bot; }
   if (it.k == 't') { y0 -= 64; y1 += 64; } else { y0 -= 2; y1 += 2; }
   return y1 <= top || y0 >= bot;
 }
 
 static void drawItem(Frame& F, const Item& base, const ValView& vals, const Assets& A) {
-  const Item* itp = &base; Item tmp;
-  if (base.hasAlt && truthy(vals.get(base.sk))) {
-    tmp = base; const ItemAlt& al = base.alt;
+  const Item* itp = &base; Item tmp; const ItemExtra& ex = base.extra();
+  if (base.hasAlt && truthy(vals.get(ex.sk))) {
+    tmp = base; const ItemAlt& al = ex.alt;
     if (al.mask & ALT_C) tmp.c = al.c;
     if (al.mask & ALT_C2) tmp.c2 = al.c2;
     if (al.mask & ALT_BC) tmp.bc = al.bc;
@@ -241,7 +241,7 @@ static void drawItem(Frame& F, const Item& base, const ValView& vals, const Asse
   }
   const Item& it = *itp;
   const int ox = F.ox, oy = F.oy;
-  const int dx = it.dxk.empty() ? 0 : toInt(vals.get(it.dxk)), dy = it.dyk.empty() ? 0 : toInt(vals.get(it.dyk));
+  const int dx = ex.dxk.empty() ? 0 : toInt(vals.get(ex.dxk)), dy = ex.dyk.empty() ? 0 : toInt(vals.get(ex.dyk));
   if (outside(F, it, dy)) return;
   F.ox += dx; F.oy += dy;
   const int a = it.a;
@@ -260,7 +260,7 @@ static void drawItem(Frame& F, const Item& base, const ValView& vals, const Asse
       int32_t id = it.id;
       if (!it.v.empty()) {
         const Val* v = vals.get(it.v);
-        if (it.hasMap) { id = 0; const std::string key = vstr(v); for (auto& m : it.map) if (m.first == key) { id = m.second; break; } }
+        if (it.hasMap) { id = 0; const std::string key = vstr(v); for (auto& m : ex.map) if (m.first == key) { id = m.second; break; } }
         else id = toInt(v);
       }
       icon(F, A.icon(id), it.x, it.y);
@@ -275,16 +275,16 @@ static void drawItem(Frame& F, const Item& base, const ValView& vals, const Asse
     }
     case 'g': spark(F, vals.get(it.v), it.x, it.y, it.w, it.h, col(it.c), it.fa); break;
     case 'm': image(F, A.image(vstr(vals.get(it.v))), it.x, it.y, it.w, it.h, it.r); break;
-    case 'h': hand(F, it.x, it.y, it.v.empty() ? it.an : toInt(vals.get(it.v)), it.l0, it.l1, it.w, col(it.c), a); break;
+    case 'h': hand(F, it.x, it.y, it.v.empty() ? ex.an : toInt(vals.get(it.v)), ex.l0, ex.l1, it.w, col(it.c), a); break;
     default: break;
   }
   F.ox = ox; F.oy = oy;
 }
 
-void drawList(Frame& F, const std::vector<Item>& list, const ValView& vals, const Assets& A) {
+void drawList(Frame& F, const std::deque<Item>& list, const ValView& vals, const Assets& A) {
   for (const Item& it : list) {
     if (!it.ifk.empty() && !truthy(vals.get(it.ifk))) continue;
-    if (!it.nifk.empty() && truthy(vals.get(it.nifk))) continue;
+    if (it.ex && !it.ex->nifk.empty() && truthy(vals.get(it.ex->nifk))) continue;
     drawItem(F, it, vals, A);
   }
 }

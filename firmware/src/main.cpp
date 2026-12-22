@@ -7,6 +7,8 @@
 #include <WiFiUdp.h>
 #include <ArduinoJson.h>
 #include <esp_random.h>
+#include <esp_system.h>
+#include <new>
 #include <mbedtls/md.h>
 #include <sys/time.h>
 #include "spec.h"
@@ -131,7 +133,10 @@ static void wakePc() {
 // ---------- interface com a lógica da tela ----------
 class App : public Host {
  public:
-  bool loadPage(int idx, Page& out) override { return store.loadPage(idx, out); }
+  bool loadPage(int idx, Page& out) override {
+    try { return store.loadPage(idx, out); }
+    catch (const std::bad_alloc&) { out = Page(); logPc("sem memoria para a pagina " + String(idx) + " (livre " + String(heap_caps_get_free_size(MALLOC_CAP_8BIT)) + ", maior bloco " + String(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)) + ")"); return false; }   // sem isto a placa reiniciava
+  }
   void press(const std::string& page, int i, bool lg) override {
     JsonDocument d; d["page"] = page.c_str(); d["i"] = i; d["long"] = lg; sendJson(FR_PRESS, d);
   }
@@ -190,7 +195,9 @@ static void hello(Via via, const char* pcNonce) {
   JsonDocument d;
   d["fw"] = SPEC_FW_VERSION; d["pack"] = assets.ok ? assets.hash : 0; d["cfg"] = dev.cfg.loaded ? dev.cfg.hash : 0;
   d["intro"] = intro.hash(); d["susp"] = susp.hash();
-  d["w"] = SPEC_W; d["h"] = SPEC_H; d["heap"] = ESP.getFreeHeap(); d["mac"] = WiFi.macAddress();
+  d["w"] = SPEC_W; d["h"] = SPEC_H; d["heap"] = heap_caps_get_free_size(MALLOC_CAP_8BIT); d["blk"] = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT); d["min"] = heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT);   // 8BIT: ESP.getFreeHeap() soma ~40 KB que não servem para dados
+  d["page"] = dev.currentId();
+  d["nv"] = dev.vals.m.size(); d["rst"] = (int)esp_reset_reason(); d["up"] = millis() / 1000; d["mac"] = WiFi.macAddress();
   if (WiFi.status() == WL_CONNECTED) { d["ip"] = WiFi.localIP().toString(); d["rssi"] = WiFi.RSSI(); }
   if (via == Via::Wifi) {
     char n[33]; for (int i = 0; i < 4; i++) snprintf(n + i * 8, 9, "%08x", (unsigned)esp_random());
@@ -226,14 +233,18 @@ static void onFrame(Via via, uint8_t t, const uint8_t* p, uint32_t n) {
       break;
     }
     case FR_VALS: {
-      JsonDocument d; if (!json(d)) break;
-      dev.vals.merge(d.as<JsonObjectConst>()); dev.dirty = true; break;
+      bool ok = false;   // sem memória: avisa o PC, que manda de novo (antes o valor sumia da tela para sempre)
+      try { JsonDocument d; ok = json(d); if (ok) dev.vals.merge(d.as<JsonObjectConst>()); } catch (const std::bad_alloc&) { ok = false; }
+      dev.dirty = true; if (!ok) ack(t, false, "memoria"); break;
     }
     case FR_COVER: {   // capa: [u8 tamanho da chave][chave][u16 w][u16 h][RGB565 LE] (várias vagas, ver Assets::putImage)
       if (n < 1) break; const uint8_t kl = p[0]; if (n < 1u + kl + 4u) break;
       const uint16_t w = p[1 + kl] | (p[2 + kl] << 8), h = p[3 + kl] | (p[4 + kl] << 8);
+      const std::string key((const char*)p + 1, kl);
+      if (!w || !h) { assets.dropImage(key); dev.dirty = true; break; }   // 0 x 0 = soltar a capa (chave vazia: todas)
       if (w > 128 || h > 128 || n < 5u + kl + (uint32_t)w * h * 2u) break;
-      assets.putImage(std::string((const char*)p + 1, kl), w, h, p + 5 + kl); dev.dirty = true;
+      if (!assets.putImage(key, w, h, p + 5 + kl)) { JsonDocument d; d["t"] = t; d["ok"] = false; d["k"] = key; sendJson(FR_ACK, d); }
+      dev.dirty = true;
       break;
     }
     case FR_GOTO: { JsonDocument d; if (json(d)) dev.gotoId(d["id"] | "", now); break; }

@@ -89,21 +89,26 @@ bool parseItem(JsonObjectConst o, Item& it) {
   it.f = num(o["f"]); it.al = num(o["al"]); it.ml = num(o["ml"]); it.fa = num(o["fa"]); it.bw = num(o["bw"]);
   it.o = num(o["o"]) != 0; it.vert = num(o["vert"]) != 0;
   it.id = num(o["id"]);
-  it.l0 = num(o["l0"]); it.l1 = num(o["l1"]); it.an = num(o["an"]);
   if (o["v"].is<const char*>()) it.v = str(o["v"]);
   else if (!o["v"].isNull()) { char b[16]; snprintf(b, sizeof b, "%ld", (long)num(o["v"])); it.v = b; }   // texto numérico fixo
-  it.ifk = str(o["if"]); it.nifk = str(o["nif"]); it.sk = str(o["s"]); it.dxk = str(o["dx"]); it.dyk = str(o["dy"]);
-  JsonObjectConst mp = o["map"];
-  if (!mp.isNull()) { it.hasMap = true; for (JsonPairConst p : mp) it.map.emplace_back(p.key().c_str(), num(p.value())); }
-  JsonObjectConst al = o["alt"];
+  it.ifk = str(o["if"]);
+  JsonObjectConst mp = o["map"], al = o["alt"];
+  bool need = !mp.isNull() || !al.isNull();
+  for (const char* key : { "l0", "l1", "an", "nif", "s", "dx", "dy" }) if (!o[key].isNull()) need = true;
+  if (!need) return true;
+  auto ex = std::make_shared<ItemExtra>();
+  ex->l0 = num(o["l0"]); ex->l1 = num(o["l1"]); ex->an = num(o["an"]);
+  ex->nifk = str(o["nif"]); ex->sk = str(o["s"]); ex->dxk = str(o["dx"]); ex->dyk = str(o["dy"]);
+  if (!mp.isNull()) { it.hasMap = true; ex->map.reserve(mp.size()); for (JsonPairConst p : mp) ex->map.emplace_back(p.key().c_str(), num(p.value())); }
   if (!al.isNull()) {
     it.hasAlt = true;
-    if (!al["c"].isNull()) { it.alt.mask |= ALT_C; it.alt.c = hexColor(al["c"]); }
-    if (!al["c2"].isNull()) { it.alt.mask |= ALT_C2; it.alt.c2 = hexColor(al["c2"]); }
-    if (!al["bc"].isNull()) { it.alt.mask |= ALT_BC; it.alt.bc = hexColor(al["bc"]); }
-    if (!al["id"].isNull()) { it.alt.mask |= ALT_ID; it.alt.id = num(al["id"]); }
-    if (!al["v"].isNull()) { it.alt.mask |= ALT_V; it.alt.v = str(al["v"]); }
+    if (!al["c"].isNull()) { ex->alt.mask |= ALT_C; ex->alt.c = hexColor(al["c"]); }
+    if (!al["c2"].isNull()) { ex->alt.mask |= ALT_C2; ex->alt.c2 = hexColor(al["c2"]); }
+    if (!al["bc"].isNull()) { ex->alt.mask |= ALT_BC; ex->alt.bc = hexColor(al["bc"]); }
+    if (!al["id"].isNull()) { ex->alt.mask |= ALT_ID; ex->alt.id = num(al["id"]); }
+    if (!al["v"].isNull()) { ex->alt.mask |= ALT_V; ex->alt.v = str(al["v"]); }
   }
+  it.ex = std::move(ex);
   return true;
 }
 
@@ -122,7 +127,6 @@ bool parsePage(JsonObjectConst o, Page& pg) {
   pg.clear();
   pg.id = str(o["id"]); pg.idx = num(o["i"], -1);
   JsonArrayConst items = o["items"]; JsonArrayConst hits = o["hits"];
-  pg.items.reserve(items.size()); pg.hits.reserve(hits.size());
   for (JsonObjectConst x : items) { Item it; if (parseItem(x, it)) pg.items.push_back(std::move(it)); }
   for (JsonObjectConst x : hits) { Hit h; if (parseHit(x, h)) pg.hits.push_back(std::move(h)); }
   return true;
