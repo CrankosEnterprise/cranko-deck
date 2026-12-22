@@ -32,7 +32,7 @@ void Parser::feed(uint8_t b) {
 void Link::begin() {
   Serial.setRxBufferSize(16384);
   Serial.begin(SPEC_BAUD);
-  pUsb.onFrame = [this](uint8_t t, const uint8_t* d, uint32_t n) { active = Via::Usb; lastRx = millis(); if (onFrame) onFrame(Via::Usb, t, d, n); };
+  pUsb.onFrame = [this](uint8_t t, const uint8_t* d, uint32_t n) { active = Via::Usb; lastRx = usbFrameAt = millis(); if (onFrame) onFrame(Via::Usb, t, d, n); };
   pWifi.onFrame = [this](uint8_t t, const uint8_t* d, uint32_t n) {
     // o cabo tem prioridade: com o USB ativo, o Wi-Fi só responde ao "hello"
     if (active == Via::Usb && millis() - lastRx < 10000 && t != FR_HELLO) return;
@@ -42,6 +42,12 @@ void Link::begin() {
   };
 }
 
+void Link::setBaud(uint32_t b) {
+  if (b < 115200 || b > 921600) return;
+  usbFrameAt = millis(); if (b == baud) return;
+  Serial.flush(); Serial.updateBaudRate(b); baud = b;
+}
+
 void Link::startWifi(const String& ssid, const String& pass) {
   if (!ssid.length()) { wifiWanted = false; WiFi.disconnect(true); WiFi.mode(WIFI_OFF); return; }
   wifiWanted = true; WiFi.mode(WIFI_STA); WiFi.setSleep(false); WiFi.setAutoReconnect(true);
@@ -49,8 +55,19 @@ void Link::startWifi(const String& ssid, const String& pass) {
 }
 
 void Link::loop() {
+  // em blocos: byte a byte não acompanha uma rajada de capas a 921600 e o buffer transborda
+  static uint8_t chunk[1024];
   int n = Serial.available();
-  while (n-- > 0) pUsb.feed((uint8_t)Serial.read());
+  if (n > 0) {
+    while (n > 0) {
+      const size_t got = Serial.read(chunk, min(n, (int)sizeof chunk)); if (!got) break;
+      for (size_t i = 0; i < got; i++) pUsb.feed(chunk[i]);
+      n -= (int)got;
+    }
+    usbByteAt = millis();
+  } else if (pUsb.midFrame() && millis() - usbByteAt > 300) pUsb.reset();   // quadro incompleto (bytes perdidos): sem isto ele engoliria os próximos
+
+  if (baud != SPEC_BAUD && millis() - usbFrameAt > 10000) setBaud(SPEC_BAUD);
 
   if (!wifiWanted) return;
   const uint32_t now = millis();

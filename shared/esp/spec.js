@@ -16,8 +16,9 @@
     STATUS_H: 18,          // barra de status no topo
     PAD: 6, GAP: 5,        // margem da tela e espaço entre botões
     DOTS_H: 6,             // indicador de páginas (pontinhos) na base
-    FW_VERSION: 6,         // versão do protocolo/firmware esperada pelo app
-    BAUD: 921600,
+    FW_VERSION: 11,         // versão do protocolo/firmware esperada pelo app
+    BAUD: 921600,          // velocidade ao ligar
+    BAUD_RUN: 460800,      // pedida pelo app ao conectar (quadro BAUD): a 921600 o CH340 perde bytes no sentido placa > PC
     COVER: 84,             // capa do "Tocando agora" (quadrada, em pixels)
     IMG_SLOTS: 8,          // capas guardadas na placa ao mesmo tempo (a mais antiga sai primeiro; o PC espelha a fila)
     PACK_MAX: 1024 * 1024, // partição "assets" do firmware (fontes + ícones)
@@ -55,7 +56,7 @@
 
     // tipos de quadro do protocolo (PC <-> placa)
     FRAME: {
-      SYNC: 0xA5,
+      SYNC: 0xA5, BAUD: 0x3E,
       HELLO: 0x01, PRESS: 0x02, CMD: 0x03, GESTURE: 0x04, PING: 0x05, ACK: 0x06, LOG: 0x07, PAGEVIEW: 0x08,
       CFG_BEGIN: 0x10, PAGE: 0x11, CFG_END: 0x12, VALS: 0x13, PACK_BEGIN: 0x14, PACK_DATA: 0x15, PACK_END: 0x16,
       COVER: 0x17, GOTO: 0x18, TOAST: 0x19, TIME: 0x1A, WIFI: 0x1B, PONG: 0x1C, REBOOT: 0x1D, CALIBRATE: 0x1E, AUTH: 0x1F,
