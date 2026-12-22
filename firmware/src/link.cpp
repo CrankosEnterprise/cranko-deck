@@ -48,10 +48,22 @@ void Link::setBaud(uint32_t b) {
   Serial.flush(); Serial.updateBaudRate(b); baud = b;
 }
 
-void Link::startWifi(const String& ssid, const String& pass) {
-  if (!ssid.length()) { wifiWanted = false; WiFi.disconnect(true); WiFi.mode(WIFI_OFF); return; }
-  wifiWanted = true; WiFi.mode(WIFI_STA); WiFi.setSleep(false); WiFi.setAutoReconnect(true);
-  WiFi.begin(ssid.c_str(), pass.c_str()); wifiTry = millis();
+void Link::setWifi(const String& s, const String& p) { radio(false); ssid = s; pass = p; wifiWanted = ssid.length() > 0; }
+void Link::radio(bool on) {
+  if (on && !wifiWanted) on = false;
+  if (on == radioOn) return;
+  radioOn = on;
+  if (on) {
+    static bool hooked = false;
+    if (!hooked) { hooked = true; WiFi.persistent(false); WiFi.onEvent([this](arduino_event_id_t, arduino_event_info_t i) { if (i.wifi_sta_disconnected.reason != 8) wifiReason = i.wifi_sta_disconnected.reason; }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED); }
+    wifiReason = 0; WiFi.mode(WIFI_STA); WiFi.setSleep(false); WiFi.setAutoReconnect(true);
+    WiFi.begin(ssid.c_str(), pass.c_str()); wifiTry = millis();
+    return;
+  }
+  if (udpOn) { udp.stop(); udpOn = false; }
+  tcp.stop(); pWifi.reset(); wifiAuth = false; pcPort = 0;
+  if (active == Via::Wifi) active = Via::None;
+  WiFi.disconnect(true); WiFi.mode(WIFI_OFF);
 }
 
 void Link::loop() {
@@ -69,9 +81,15 @@ void Link::loop() {
 
   if (baud != SPEC_BAUD && millis() - usbFrameAt > 10000) setBaud(SPEC_BAUD);
 
-  if (!wifiWanted) return;
+  if (!radioOn) return;
   const uint32_t now = millis();
-  if (WiFi.status() != WL_CONNECTED) { if (udpOn) { udp.stop(); udpOn = false; } return; }
+  if (WiFi.status() != WL_CONNECTED) { if (udpOn) { udp.stop(); udpOn = false; }
+    // depois de faltar energia o roteador demora mais que a placa para voltar, e a reconexão automática às vezes desiste
+    if (now - wifiTry > 20000) { wifiTry = now; WiFi.disconnect(); WiFi.begin(ssid.c_str(), pass.c_str()); }
+    return;
+  }
+  wifiTry = now;
+  if (active == Via::Usb && now - lastRx < 10000) return;   // PC no cabo (teste da rede): não procura o PC pelo Wi-Fi
   if (!udpOn) udpOn = udp.begin(47800);
   // anúncio do PC: {"cd":1,"port":47801,"name":"..."}
   int sz = udpOn ? udp.parsePacket() : 0;

@@ -11,6 +11,7 @@
 #include <new>
 #include <mbedtls/md.h>
 #include <sys/time.h>
+#include <esp_sntp.h>
 #include "spec.h"
 #include "hw.h"
 #include "link.h"
@@ -34,7 +35,8 @@ static uint16_t* stripA = nullptr;   // faixa da tela
 static uint16_t* stripB = nullptr;   // segunda faixa (transição esmaecer)
 
 static int32_t tzMin = -180;         // fuso do PC (minutos); salvo para o modo sem PC
-static bool timeOk = false;
+static volatile bool ntpOk = false;  // a hora chegou pela internet (desde que o Wi-Fi ligou)
+static uint32_t trialAt = 0;         // teste da rede pedido pelo app em andamento (0 = não)
 static String lanKey;
 static uint32_t lastPing = 0, lastWx = 0, clickOff = 0, lastLvl = 0;
 static int curBright = -1; static float ldrAvg = -1;
@@ -121,7 +123,7 @@ static void alertTick(uint32_t now, bool pc) {
 static void wakePc() {
   const uint32_t now = millis();
   if (!dev.cfg.hasMac) { dev.showToast("Falta o PC: abra o app > Placa > Sem o PC", true, now); return; }
-  if (WiFi.status() != WL_CONNECTED) { dev.showToast("Sem Wi\xE2\x80\x91" "Fi: n\xC3\xA3o consigo ligar o PC", true, now); return; }
+  if (WiFi.status() != WL_CONNECTED) { dev.showToast("Sem Wi-Fi: n\xC3\xA3o consigo ligar o PC", true, now); return; }
   uint8_t pkt[102]; memset(pkt, 0xFF, 6);
   for (int i = 0; i < 16; i++) memcpy(pkt + 6 + i * 6, dev.cfg.mac, 6);
   WiFiUDP udp; const IPAddress targets[2] = { WiFi.broadcastIP(), IPAddress(255, 255, 255, 255) };
@@ -228,7 +230,7 @@ static void onFrame(Via via, uint8_t t, const uint8_t* p, uint32_t n) {
     case FR_PING: link_.send(FR_PONG, nullptr, 0); break;
     case FR_TIME: {
       JsonDocument d; if (!json(d)) break;
-      struct timeval tv = { (time_t)(d["epoch"] | 0LL), 0 }; settimeofday(&tv, nullptr); timeOk = true;
+      struct timeval tv = { (time_t)(d["epoch"] | 0LL), 0 }; settimeofday(&tv, nullptr);
       const int32_t tz = d["tz"] | -180; if (tz != tzMin) { tzMin = tz; prefs.putInt("tz", tz); }
       break;
     }
@@ -283,8 +285,8 @@ static void onFrame(Via via, uint8_t t, const uint8_t* p, uint32_t n) {
       const String ssid = d["ssid"] | ""; prefs.putString("ssid", ssid);
       if (!d["pass"].isNull()) prefs.putString("pass", (const char*)(d["pass"] | ""));
       lanKey = (const char*)(d["key"] | ""); prefs.putString("key", lanKey);
-      link_.startWifi(ssid, prefs.getString("pass", ""));
-      logPc("wifi: " + ssid);
+      link_.setWifi(ssid, prefs.getString("pass", ""));
+      if (ssid.length()) trialAt = now ? now : 1; else { trialAt = 0; ack(t, true); }   // a resposta sai em wifiTick, com o resultado do teste
       break;
     }
     case FR_INTRO_BEGIN: {   // vídeo: {k: "intro" | "susp", size, hash}; tamanho 0 apaga
@@ -336,7 +338,45 @@ static void onFrame(Via via, uint8_t t, const uint8_t* p, uint32_t n) {
   }
 }
 
-// ---------- sem PC: hora pela internet e clima direto do Open-Meteo ----------
+// ---------- Wi-Fi: ligado só quando o PC não está no cabo (a memória não dá para o rádio e as páginas cheias) ----------
+static const char* wifiError() {
+  if (WiFi.status() == WL_CONNECTED) return "Conectou no Wi-Fi, mas a internet n\xC3\xA3o respondeu a hora";
+  switch (link_.wifiReason) {
+    case 201: return "Rede n\xC3\xA3o encontrada. Confira o nome: a placa s\xC3\xB3 usa redes de 2,4 GHz";
+    case 2: case 15: case 202: case 204: return "A rede recusou a senha. Confira e envie de novo";
+    default: return "N\xC3\xA3o consegui conectar nessa rede";
+  }
+}
+static void wifiTick(uint32_t now, bool pc) {
+  static uint32_t lastUsb = 0; static bool wasUp = false;
+  const bool usb = pc && link_.active == Via::Usb; if (usb) lastUsb = now;
+  const bool want = trialAt || now - lastUsb > 4000;   // a folga evita ligar à toa quando a placa e o PC ligam juntos
+  if (want && !link_.radioOn && link_.wifiWanted) { ntpOk = false; assets.dropImage(""); dev.dirty = true; link_.radio(true); }   // sem as capas sobra memória; o PC manda de novo
+  if (!want && link_.radioOn) {
+    link_.radio(false); sntp_stop();
+    logPc("wifi desligado (PC no cabo), memoria livre " + String(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024) + " KB");
+  }
+  const bool up = link_.radioOn && WiFi.status() == WL_CONNECTED;
+  if (up && !wasUp) {   // a cada conexão pede a hora na mesma hora, sem esperar a próxima tentativa
+    sntp_set_time_sync_notification_cb([](struct timeval*) { ntpOk = true; });
+    configTime(0, 0, "pool.ntp.org", "time.google.com", "a.st1.ntp.br");
+  }
+  wasUp = up;
+  if (trialAt && ((up && ntpOk) || now - trialAt > 35000)) {
+    JsonDocument d; d["t"] = FR_WIFI; const bool ok = up && ntpOk; d["ok"] = ok;
+    if (ok) { d["ip"] = WiFi.localIP().toString(); d["rssi"] = WiFi.RSSI(); } else d["e"] = wifiError();
+    trialAt = 0; sendJson(FR_ACK, d);
+  }
+}
+// recado da tela sem PC: diz também por que a hora não apareceu
+static const char* offMsg(bool hasTime) {
+  const bool up = link_.radioOn && WiFi.status() == WL_CONNECTED;
+  if (hasTime) return up ? "Sem conex\xC3\xA3o com o PC" : "Sem PC e sem Wi-Fi";
+  if (!link_.wifiWanted) return "Configure o Wi-Fi no app";
+  return up ? "Buscando a hora..." : "Procurando o Wi-Fi...";
+}
+
+// ---------- sem PC: clima direto do Open-Meteo ----------
 static void offlineWeather(uint32_t now) {
   if (!dev.offline || !dev.cfg.offlineOn || !dev.cfg.hasPos || WiFi.status() != WL_CONNECTED) return;
   if (lastWx && now - lastWx < 15 * 60000u) return;
@@ -402,7 +442,7 @@ void setup() {
   ledcSetup(2, 2400, 8); ledcAttachPin(pin::SPK, 2); ledcWrite(2, 0);
   analogSetPinAttenuation(pin::LDR, ADC_0db);
 
-  prefs.begin("cranko", false);
+  prefs.begin("cranko", false); noTimeVals(dev.timev);
   delay(120); lcd.detectPanel(prefs.getInt("panel", 0), prefs.getBool("inv", false), prefs.getBool("rgb", false));
   lcd.init(); lcd.setRotation(1); lcd.setBrightness(160); lcd.fillScreen(TFT_BLACK);
   stripA = (uint16_t*)heap_caps_malloc(SPEC_W * STRIP * 2, MALLOC_CAP_DMA);
@@ -425,7 +465,7 @@ void setup() {
   if (fsOk && dev.cfg.loaded && dev.cfg.introOn && dev.cfg.introBoot) intro.start(millis());
 
   const String ssid = prefs.getString("ssid", "");
-  if (ssid.length()) { link_.startWifi(ssid, prefs.getString("pass", "")); configTime(0, 0, "pool.ntp.org", "time.google.com"); }
+  link_.setWifi(ssid, prefs.getString("pass", ""));   // o rádio liga em wifiTick
 }
 
 void loop() {
@@ -436,14 +476,14 @@ void loop() {
   // presença do PC: pede "pong" de vez em quando; sem resposta, entra no modo sem PC
   if (link_.active != Via::None && now - lastPing > 2500) { lastPing = now; link_.send(FR_PING, nullptr, 0); }
   const bool pc = link_.connected(now);
-  dev.setOffline(!pc, WiFi.status() == WL_CONNECTED ? "Sem conex\xC3\xA3o com o PC" : "Sem PC e sem Wi\xE2\x80\x91" "Fi");
+  wifiTick(now, pc);
+  struct tm nowTm; dev.setOffline(!pc, offMsg(localTime(nowTm)));
   if (!pc) dev.setLink("");
   static bool hadPc = false; static uint32_t lostAt = 0;   // registra as quedas no log do app
   if (hadPc && !pc) lostAt = now ? now : 1;
   if (pc && !hadPc && lostAt) { logPc("voltou do sem PC apos " + String(now - lostAt) + " ms"); lostAt = 0; }
   hadPc = pc;
   alertTick(now, pc);
-  if (!pc && !timeOk && time(nullptr) > 1600000000) timeOk = true;   // hora veio do NTP
   offlineWeather(now);
 
   // abertura quando o PC conecta (não repete se acabou de tocar, ex.: ao ligar a placa)

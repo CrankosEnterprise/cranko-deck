@@ -24,6 +24,12 @@ void timeVals(const TimeParts& t, Vals& o) {
   o.setNum("time.ah", (t.h % 12) * 30 + (t.mi >> 1)); o.setNum("time.am", t.mi * 6 + t.s / 10); o.setNum("time.as", t.s * 6);
 }
 
+void noTimeVals(Vals& o) {
+  for (const char* k : { "time.hm", "time.hm12" }) o.setStr(k, "--:--");
+  for (const char* k : { "time.hms", "time.hms12" }) o.setStr(k, "--:--:--");
+  o.setStr("time.dow", "Sem hora"); o.setStr("time.dm", "sem data"); o.setStr("time.date", "sem data");
+}
+
 const char* wxKind(int code, bool isDay) {
   const char* k = "cloudy";
   if (code == 0 || code == 1) k = "clear"; else if (code == 2) k = "partly"; else if (code == 3) k = "cloudy";

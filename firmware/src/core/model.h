@@ -56,7 +56,7 @@ struct ItemExtra {
 struct Item {
   char k = 0;                                   // r t i b g m(imagem) h(ponteiro)
   uint8_t f = 0, al = 0, ml = 0, fa = 0;
-  bool o = false, vert = false, hasMap = false, hasAlt = false;
+  bool o = false, vert = false, vt = false, hasMap = false, hasAlt = false;
   int16_t x = 0, y = 0, w = 0, h = 0, r = 0, a = 255, bw = 0;
   int32_t c = -1, c2 = -1, bg = -1, bc = -1;    // -1 = ausente
   int32_t id = 0;

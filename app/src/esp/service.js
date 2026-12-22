@@ -19,6 +19,8 @@ const ALERT_INFO = {
   gpuTemp: ['Temp. GPU', '°C', (s) => gpuMax(s, (g) => g.temp)], gpu: ['GPU', '%', (s) => gpuMax(s, (g) => g.load)],
   vram: ['VRAM', '%', (s) => gpuMax(s, (g) => (g.memTotal ? g.memUsed / g.memTotal * 100 : null))], gpuPower: ['Consumo GPU', ' W', (s) => gpuMax(s, (g) => g.power)]
 };
+// a placa só tem as letras do pacote: troca aspas curvas, tabulação e hífen especial pelos comuns
+const noteText = (s) => String(s || '').replace(/\r\n?/g, '\n').replace(/\t/g, '  ').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2010\u2011]/g, '-').replace(/[\u200B-\u200D\uFE0F]/g, '').trimEnd();
 function gpuMax(s, f) { let m = null; for (const g of (s.gpus || (s.gpu ? [s.gpu] : []))) { const v = f(g); if (v != null && Number.isFinite(Number(v)) && (m == null || v > m)) m = Number(v); } return m; }
 
 class EspService {
@@ -39,18 +41,22 @@ class EspService {
     // capas que a placa tem: a mesma fila de vagas do firmware (Assets::putImage), para não reenviar nem achar que ainda está lá
     this.imgSlots = []; this.imgNext = 0; this.imgs = new Map(); this.imgWait = new Map();
     this.spPage = new SpotifyPage({ spotify: o.spotify, lyrics: o.lyrics, nativeImage: o.nativeImage, onChange: () => this.soon() });
-    this.nav = { seq: 0, id: '' }; this.boardPage = ''; this.profile = null;
+    this.nav = { seq: 0, id: '' }; this.boardPage = '';   // boardPage: página aberta na placa (o menu também conta)
+    this.lastPage = '';                                   // a última que não é o menu
+    this.profile = null;
     this.alerts = {}; this.alertBeep = 0;   // estado de cada alerta (id -> { since, on, msg }) e marca do último bipe
     this.link.on('press', (m) => this.press(m.page, m.i, !!m.long).then((r) => { if (!r.ok) this.link.toast(r.error || 'Falhou', true); }));
     this.link.on('cmd', (m) => this.cmd(m.n, m.a).then((r) => { if (r && r.ok === false && r.error) this.link.toast(r.error, true); }));
     this.link.on('gesture', (m) => this.gesture(m.g));
-    this.link.on('pageview', (id) => { this.boardPage = id; this.soon(); });
+    this.link.on('pageview', (id) => { this.setBoardPage(id); this.soon(); });
     this.link.on('need-vals', () => this.tick());   // as capas continuam na placa depois de Aplicar
-    this.link.on('connected', (b) => { if (b && b.page) this.boardPage = b.page; this.resetImages(); });
+    this.link.on('connected', (b) => { if (b && b.page) this.setBoardPage(b.page); this.resetImages(); });
+    this.link.on('wifi-tested', () => { this.resetImages(); this.soon(); });   // a placa solta as capas para ligar o Wi-Fi
     this.link.on('cover-failed', (k) => { this.imgs.delete(k); this.imgWait.set(k, Date.now() + 5000); });
     this.fg.on('change', (exe) => this.onForeground(exe));
   }
   esp() { return this.o.store.get().esp32; }
+  setBoardPage(id) { this.boardPage = id; if (id !== SPEC.MENU_ID) this.lastPage = id; }
   start() { this.link.start(); this.timer = setInterval(() => this.tick(), 1000); }
   stop() { clearInterval(this.timer); this.link.stop(); this.mixer.stop(); this.fg.stop(); this.bat.stop(); this.speed.stop(); }
   boardOn() { return this.link.state.status === 'connected'; }
@@ -92,6 +98,12 @@ class EspService {
     }
     return out;
   }
+  // texto das páginas de nota: vai como valor ao vivo
+  notes() {
+    const out = {};
+    for (const p of this.esp().pages) if (p.type === 'notes') { const k = 'note.' + p.id; const t = noteText(p.opts.text); const h = noteText(p.opts.title); out[k + '.t'] = t; out[k + '.h'] = h; out[k + '.on'] = t || h ? 1 : 0; }
+    return out;
+  }
   async pollObs() {
     if (Date.now() - this.obs.at < 3000) return; this.obs.at = Date.now();
     const c = this.o.obsCfg();
@@ -101,7 +113,7 @@ class EspService {
   vals() {
     const n = this.needs(); const b = this.book; const o = this.o;
     const no = this.netOpts() || {};                  // sem página Rede: unidade padrão (Mb/s)
-    const v = Object.assign({}, b.hw(o.hw.latest), b.weather(o.weather.get()), b.media(o.media.get()), b.discord(o.discord.get()), b.mixer(this.mixer.list()), b.netTest(this.speed.snapshot(), no.unit !== 'bytes'), this.states(), n.spotify ? this.spPage.vals() : {}, n.battery ? this.bat.vals() : {});
+    const v = Object.assign({}, b.hw(o.hw.latest), b.weather(o.weather.get()), b.media(o.media.get()), b.discord(o.discord.get()), b.mixer(this.mixer.list()), b.netTest(this.speed.snapshot(), no.unit !== 'bytes'), this.states(), this.notes(), n.spotify ? this.spPage.vals() : {}, n.battery ? this.bat.vals() : {});
     const act = this.activeAlerts();
     v.alert = act.length ? act[0].msg : '';
     const ledA = act.find((x) => x.a.led); v['alert.led'] = ledA ? (parseInt(ledA.a.color.slice(1), 16) || 0xFF0000) : 0;
@@ -204,6 +216,7 @@ class EspService {
   soon() { if (this.soonT) return; this.soonT = setTimeout(() => { this.soonT = null; this.tick(); }, 30); }
   // imagens que a tela usa agora: capa do "Tocando agora" e capas da página Spotify
   images(n, v) {
+    if (this.boardPage === SPEC.MENU_ID && this.link.state.fw >= 15) return [];   // o menu não mostra capas
     const out = []; const pg = this.esp().pages.find((p) => p.id === this.boardPage); const onSp = !!pg && pg.type === 'spotify';
     // firmware v15+: só as capas da página aberta (as outras ficam guardadas até o espaço fazer falta); antes disso, todas
     const all = !(this.link.state.fw >= 15) || !pg;
@@ -260,6 +273,7 @@ class EspService {
   async gesture(g) {
     const act = this.esp().gestures[g];
     if (!act || act.type === 'none') return { ok: true };
+    if (act.type === 'menu') { this.goto(SPEC.MENU_ID); return { ok: true }; }
     if (act.type === 'page') { this.goto(act.page); return { ok: true }; }
     return this.o.actions.run(act);
   }
@@ -269,7 +283,7 @@ class EspService {
   onForeground(exe) {
     const esp = this.esp(); const prof = esp.profiles.find((p) => p.exe === exe || p.exe === exe.replace(/\.exe$/, ''));
     if (prof && esp.pages.some((p) => p.id === prof.page)) {
-      if (!this.profile) this.profile = { back: this.boardPage || this.nav.id || '' };
+      if (!this.profile) this.profile = { back: this.lastPage || this.nav.id || '' };
       this.profile.page = prof.page; this.goto(prof.page);
     } else if (this.profile) {
       const back = this.profile.back; this.profile = null;

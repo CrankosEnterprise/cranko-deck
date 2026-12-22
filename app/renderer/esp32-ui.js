@@ -8,20 +8,22 @@
   const G = (n) => XD.glyphSvg(n);
 
   const TYPES = {
-    buttons: ['Botões', 'Atalhos, programas, sites e comandos', 'grid', '#0A84FF'],
-    apps: ['Apps', 'Seus programas com o ícone de verdade', 'rocket', '#30D158'],
-    clock: ['Relógio', 'Hora grande, data e clima', 'clock', '#22D3EE'],
-    weather: ['Clima', 'Agora, próximas horas ou dias', 'cloud', '#5AC8FA'],
-    hardware: ['Hardware', 'CPU, GPU, RAM, temperaturas e rede', 'cpu', '#30D158'],
-    storage: ['Armazenamento', 'Atividade de cada disco: % de uso, leitura e escrita', 'drive', '#FFD60A'],
-    media: ['Tocando agora', 'Capa, música e controles', 'music', '#1DB954'],
-    spotify: ['Spotify', 'Playlists, curtir, fila, aparelhos e volume', 'spotify', '#1DB954'],
-    discord: ['Discord', 'Mudo e surdo com um toque', 'discord', '#5865F2'],
-    mixer: ['Mixer de volume', 'Volume de cada app com barras', 'sliders', '#FF9F0A'],
-    net: ['Rede', 'Teste de velocidade: download, upload e ping', 'wifi', '#22D3EE'],
-    battery: ['Baterias', 'Fone, controle e outros aparelhos sem fio', 'battery', '#30D158'],
-    dash: ['Painel', 'Relógio, clima, hardware e música numa tela só', 'layers', '#BF5AF2']
+    buttons: ['Botões', 'Atalhos, programas, sites e comandos'],
+    apps: ['Apps', 'Seus programas com o ícone de verdade'],
+    clock: ['Relógio', 'Hora grande, data e clima'],
+    weather: ['Clima', 'Agora, próximas horas ou dias'],
+    hardware: ['Hardware', 'CPU, GPU, RAM, temperaturas e rede'],
+    storage: ['Armazenamento', 'Atividade de cada disco: % de uso, leitura e escrita'],
+    media: ['Tocando agora', 'Capa, música e controles'],
+    spotify: ['Spotify', 'Playlists, curtir, fila, aparelhos e volume'],
+    discord: ['Discord', 'Mudo e surdo com um toque'],
+    mixer: ['Mixer de volume', 'Volume de cada app com barras'],
+    net: ['Rede', 'Teste de velocidade: download, upload e ping'],
+    battery: ['Baterias', 'Fone, controle e outros aparelhos sem fio'],
+    dash: ['Painel', 'Relógio, clima, hardware e música numa tela só'],
+    notes: ['Nota', 'Um texto seu fixo na tela']
   };
+  for (const k of Object.keys(TYPES)) TYPES[k].push(...X.PAGE_LOOK[k]);   // símbolo e cor (os mesmos do menu da placa)
   const DASH_LAYOUTS = [['quad', '2 × 2', '1fr 1fr', '1fr 1fr', null], ['left', '1 grande + 2', '1fr 1fr', '1fr 1fr', [['1', '1 / 3']]], ['top', 'Faixa + 2', '1fr 1fr', '1fr 1fr', [['1 / 3', '1']]], ['cols3', '3 colunas', '1fr 1fr 1fr', '1fr', null], ['six', '3 × 2', '1fr 1fr 1fr', '1fr 1fr', null]];
   const DASH_WIDGETS = [['none', 'Vazio'], ['clock', 'Relógio'], ['weather', 'Clima'], ['media', 'Tocando agora'], ['discord', 'Discord (microfone)'], ['cpu', 'CPU'], ['gpu', 'GPU'], ['ram', 'RAM'], ['vram', 'VRAM'], ['cpuTemp', 'Temp. CPU'], ['gpuTemp', 'Temp. GPU'], ['netDown', 'Download'], ['netUp', 'Upload'],
     ['cpuClk', 'Clock CPU'], ['gpuClk', 'Clock GPU'], ['gpuPower', 'Consumo GPU'], ['gpuFan', 'Ventoinha GPU'], ['ramGb', 'RAM em GB'], ['uptime', 'Tempo ligado']];
@@ -41,6 +43,8 @@
   const cur = () => E.esp.pages[E.page];
   const btn = () => { const p = cur(); return p && p.buttons && E.sel >= 0 ? p.buttons[E.sel] : null; };
   const sigOf = (o) => X.fnv1a(new TextEncoder().encode(JSON.stringify(o))).toString(16);
+  // o que precisa de "Aplicar": o texto das notas vai ao vivo, então fica fora da conta
+  const espSig = () => sigOf(Object.assign({}, E.esp, { pages: E.esp.pages.map((p) => (p.type === 'notes' ? Object.assign({}, p, { opts: Object.assign({}, p.opts, { title: '', text: '' }) }) : p)) }));
   const badge = (glyph, color, cls) => h('span', { class: 'nav-badge' + (cls ? ' ' + cls : ''), style: { background: 'linear-gradient(180deg,' + color + 'f0,' + color + 'b0)' }, html: G(glyph) });
   const typeBadge = (type, cls) => badge(TYPES[type][2], TYPES[type][3], cls);
 
@@ -88,7 +92,7 @@
       for (const r of L.icons) icons.push(await X.assetgen.rasterIcon(r));
       const pack = X.buildPack(fonts, icons);
       if (pack.length > SPEC.PACK_MAX) { toast('Ícones demais: ' + Math.round(pack.length / 1024) + ' KB (máx. ' + SPEC.PACK_MAX / 1024 + ' KB). Use ícones menores ou menos páginas.', true); return; }
-      const r = await inv('esp:apply', { layout: L, pack, sig: sigOf(E.esp) });
+      const r = await inv('esp:apply', { layout: L, pack, sig: espSig() });
       if (!r.ok) toast(r.error || 'Não consegui aplicar', true);
       else if (!silent) toast(r.sent ? 'Aplicado na placa ✓' : 'Salvo. Vai para a placa assim que ela conectar.');
     } finally { E.applying = false; pollState(); }
@@ -111,7 +115,7 @@
         if (n === 'pc:wake') { if (E.dev) E.dev.showToast('Na placa, isto liga o PC pela rede'); return; }
         if (E.mode === 'edit') return; const r = await inv('esp:cmd', { n, a }); if (r && r.ok === false && r.error && E.dev) E.dev.showToast(r.error, true); },
       gesture: async (g) => { if (E.mode === 'edit') return; const r = await inv('esp:gesture', { g }); if (r && r.ok === false && r.error && E.dev) E.dev.showToast(r.error, true); },
-      pageView: (id) => { const i = E.esp.pages.findIndex((p) => p.id === id); if (i >= 0 && i !== E.page) { E.page = i; E.sel = -1; drawRail(); drawInspector(); overlay(); } },
+      pageView: (id) => { const i = E.esp.pages.findIndex((p) => p.id === id); if (i >= 0 && i !== E.page) { E.page = i; E.sel = -1; drawRail(); drawInspector(); } overlay(); },
       click: clickSound
     });
     E.dev.setOffline(E.offline);
@@ -323,7 +327,7 @@
   // ---------- status da placa + aplicar ----------
   function drawConn() {
     const box = $('esp-conn'); if (!box || !E.st) return; box.textContent = '';
-    const L = E.st.link; const ap = L.applied; const pending = !ap || ap.sig !== sigOf(E.esp);
+    const L = E.st.link; const ap = L.applied; const pending = !ap || ap.sig !== espSig();
     const fw = L.board && L.board.fw ? ' · firmware v' + L.board.fw : '';
     const map = { off: ['bad', 'Placa desligada', 'Ative em Conexão'], searching: ['pulse', 'Procurando a placa', 'Conecte a CYD no cabo USB'], waiting: ['pulse', 'Aguardando a placa', 'Pelo cabo USB ou pelo Wi‑Fi'], connecting: ['pulse', 'Conectando…', L.port || ''], nofw: ['warn', 'Placa sem o firmware', 'Grave o firmware em Conexão'], connected: ['ok', 'Placa conectada', (L.via === 'wifi' ? 'Wi‑Fi ' : 'Cabo USB ') + (L.port || '') + fw] };
     const [tone, title, sub] = map[L.status] || map.searching;
@@ -482,6 +486,23 @@
               h('span', { class: 'mini', style: { flex: '1', marginTop: 0 }, text: info })));
           });
         }).catch((e) => { list.textContent = 'Não deu para listar os discos: ' + ((e && e.message) || e); });
+        break;
+      }
+      case 'notes': {
+        const tt = h('input', { type: 'text', value: o.title || '', maxlength: 40, placeholder: 'Opcional' });
+        const ta = h('textarea', { value: o.text || '', maxlength: SPEC.NOTE_MAX, rows: 8, placeholder: 'Escreva aqui. Enter pula de linha.', style: { minHeight: '150px' } });
+        const cnt = h('div', { class: 'mini' });
+        const live = () => {   // aparece na placa virtual enquanto digita; na placa, em cerca de 1 segundo
+          o.title = tt.value; o.text = ta.value; cnt.textContent = ta.value.length + ' de ' + SPEC.NOTE_MAX + ' letras'; save();
+          const k = 'note.' + p.id; if (E.dev) E.dev.setVals({ [k + '.t']: ta.value, [k + '.h']: tt.value, [k + '.on']: ta.value || tt.value ? 1 : 0 });
+        };
+        tt.addEventListener('input', live); ta.addEventListener('input', live); cnt.textContent = ta.value.length + ' de ' + SPEC.NOTE_MAX + ' letras';
+        body.append(sec('p-note', 'Nota', tn, (b) => b.append(F('Título', tt), F('Texto', ta), cnt,
+          h('div', { class: 'mini', text: 'O texto muda na placa sozinho, sem Aplicar. Emojis não aparecem na placa.' }))),
+          sec('p-notelook', 'Aparência', 'eye', (b) => b.append(
+            F('Tamanho da letra', seg([['sm', 'P'], ['md', 'M'], ['lg', 'G'], ['xl', 'GG']], o.size || 'md', (v) => { set('size', v); drawInspector(); })),
+            F('Alinhar', seg([['left', 'À esquerda'], ['center', 'No centro']], o.align || 'left', (v) => { set('align', v); drawInspector(); })),
+            row('Cor do papel', o.color ? null : 'Do tema', color(o.color, (c) => set('color', c), true)))));
         break;
       }
       case 'mixer':
@@ -770,6 +791,7 @@
     const detect = async (quiet) => { const r = await inv('esp:pcMac'); if (r && r.mac) { off.mac = r.mac; macIn.value = r.mac; save(); if (!quiet) toast('Placa de rede encontrada: ' + r.mac); } else if (!quiet) toast('Não achei a placa de rede do PC', true); };
     if (off.wake !== false && !off.mac) detect(true);
     box.append(card('Sem o PC', 'wifi', '#30D158',
+      E.esp.wifi.ssid ? null : h('div', { class: 'esp-note warn', style: { marginBottom: '8px' } }, 'A placa não tem Wi-Fi configurado. Sem ele, ela perde a hora quando falta energia e não busca o clima. ', h('a', { class: 'lnk', text: 'Configurar', onclick: () => setView('conn') })),
       row('Clima pela internet', 'PC desligado: a placa busca o clima sozinha pelo Wi‑Fi', U.sw(off.on, setOff('on', true))),
       off.on ? row('Previsão dos próximos 3 dias', null, U.sw(off.forecast !== false, setOff('forecast'))) : null,
       F('Relógio', seg([['digital', 'Digital'], ['analog', 'Analógico']], off.clock, setOff('clock'))),
@@ -1026,10 +1048,11 @@
   // gestos e perfis por app
   function moreTab(box) {
     const e = E.esp;
-    const gc = card('Gestos na tela', 'bolt', '#FF9F0A', h('div', { class: 'mini', style: { marginTop: '-4px', marginBottom: '10px' }, text: 'Deslizar para o lado sempre troca de página.' }));
+    const gc = card('Gestos na tela', 'bolt', '#FF9F0A', h('div', { class: 'mini', style: { marginTop: '-4px', marginBottom: '10px' }, text: 'Deslizar para o lado sempre troca de página.' }),
+      row('Tocar na barra do topo abre o menu de páginas', e.status.on === false ? 'Ligue a barra de status em Tema' : 'O menu mostra todas as páginas: um toque e você está nela', U.sw(e.menu.tap !== false, (v) => { e.menu.tap = v; save(); })));
     GESTURES.forEach(([g, label]) => {
       const a = e.gestures[g] || (e.gestures[g] = { type: 'none' });
-      gc.append(F(label, sel(U.ACTIONS, a.type, (t) => { U.initAction(a, t); save(); drawSettings(); })));
+      gc.append(F(label, sel([U.ACTIONS[0], ['menu', 'Abrir o menu de páginas']].concat(U.ACTIONS.slice(1)), a.type, (t) => { U.initAction(a, t); save(); drawSettings(); })));
       U.actionFields({ label: '', action: a }, a).forEach((f) => gc.append(f));
     });
     const list = h('div', { class: 'esp-list' });
@@ -1047,7 +1070,7 @@
   }
 
   // conexão, firmware e Wi-Fi
-  let ssidDraft = null; let passDraft = '';
+  let ssidDraft = null; let passDraft = ''; let wifiBusy = false;
   async function drawConnTab(box, refresh) {
     if (refresh && box.contains(document.activeElement)) return;     // não atrapalha quem está digitando
     if (!refresh) { try { E.ports = await inv('esp:ports'); } catch (_) { E.ports = []; } }
@@ -1074,10 +1097,14 @@
     // Wi-Fi
     const ssid = h('input', { type: 'text', value: ssidDraft != null ? ssidDraft : e.wifi.ssid, placeholder: 'Nome da rede' }); ssid.addEventListener('input', () => { ssidDraft = ssid.value; });
     const pass = h('input', { type: 'password', value: passDraft, placeholder: st.wifiPass ? '•••••• (salva)' : 'Senha' }); pass.addEventListener('input', () => { passDraft = pass.value; });
-    box.append(card('Wi‑Fi (reserva)', 'wifi', '#0A84FF',
-      row('Ligar Wi‑Fi', 'O PC espera a placa na porta ' + e.wifi.tcpPort, U.sw(e.wifi.on, (v) => { e.wifi.on = v; save(); })),
-      F('Rede', ssid), F('Senha', pass), h('button', { class: 'btn sm', text: 'Enviar para a placa (pelo cabo)', onclick: async () => {
-        const r = await inv('esp:wifi', { ssid: ssid.value, pass: pass.value ? pass.value : null }); toast(r.ok ? 'Wi‑Fi enviado. A placa vai procurar o PC na rede.' : r.error, !r.ok); if (r.ok) { passDraft = ''; ssidDraft = null; E.esp = await inv('esp:get'); }
+    box.append(card('Wi‑Fi da placa', 'wifi', '#0A84FF',
+      h('div', { class: 'mini', style: { marginTop: '-4px', marginBottom: '10px' }, text: 'Com o PC desligado, a placa usa o Wi‑Fi para acertar a hora (mesmo depois de faltar energia), buscar o clima e ligar o PC. Com o PC no cabo, o Wi‑Fi dela fica desligado. Só funciona em rede de 2,4 GHz.' }),
+      row('Usar a placa também sem o cabo', 'O PC espera a placa na porta ' + e.wifi.tcpPort, U.sw(e.wifi.on, (v) => { e.wifi.on = v; save(); })),
+      F('Rede', ssid), F('Senha', pass), h('button', { class: 'btn sm', disabled: wifiBusy, text: wifiBusy ? 'Testando na placa… (até 40 s)' : 'Enviar e testar (pelo cabo)', onclick: async () => {
+        const name = ssid.value.trim(); const pw = pass.value ? pass.value : null; wifiBusy = true; await flush(); const call = inv('esp:wifi', { ssid: name, pass: pw }); drawSettings();
+        let r; try { r = await call; } catch (err) { r = { ok: false, error: err.message }; } finally { wifiBusy = false; }
+        toast(!r.ok ? r.error : !name ? 'Wi‑Fi apagado da placa' : r.tested ? 'Funcionou ✓ A placa conectou e pegou a hora' : 'Enviado, mas esta placa não testa: atualize o firmware para a hora voltar sozinha', !r.ok);
+        E.esp = await inv('esp:get'); if (r.ok) { passDraft = ''; ssidDraft = null; } drawSettings();
       } }), h('div', { class: 'mini', text: 'A senha fica no cofre do Windows e só vai para a placa pelo cabo.' })));
     // diagnóstico
     box.append(card('Diagnóstico', 'terminal', '#8E8E93',

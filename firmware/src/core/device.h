@@ -59,6 +59,7 @@ class Device {
   void showToast(const std::string& msg, bool err, uint32_t now) { toastMsg = msg; toastErr = err; toastT = now + 1800; dirty = true; }
   void startSaverNow() { if (cfg.saverOn) { saver = true; dirty = true; } }
   const std::string& currentId() const { return cur.id; }
+  bool inMenu() const { return cur.id == SPEC_MENU_ID; }
   void wake(uint32_t now) { idleAt = now; if (saver) { saver = false; dirty = true; } }
 
   bool tick(uint32_t now, int hour);        // true = precisa redesenhar
@@ -74,6 +75,7 @@ class Device {
   struct Tr { bool on = false; bool fade = false; int dir = 1; uint32_t t0 = 0, ms = 240; } tr;
   struct Down { bool on = false, consumed = false, pressed = false, moved = false, longFired = false; int x = 0, y = 0; uint32_t t = 0, sent = 0; int hit = -1; } down;
   struct Confirm { bool on = false; std::string title; Hit hit; } confirm;
+  std::string back;                         // página de onde o menu foi aberto
   std::string toastMsg; bool toastErr = false; uint32_t toastT = 0;
   uint32_t idleAt = 0, lastBgTap = 0, lastSs = 0, lastSec = 0, offAt = 0;
   int offMin = -1; uint32_t lastNow = 0;
@@ -84,6 +86,7 @@ class Device {
   std::vector<int> visible() const;
   void go(int i, int dir, uint32_t now);
   void step(int d, uint32_t now);
+  void goBack(uint32_t now);                // sai do menu para a página de antes
   int hitAt(int x, int y) const;
   void slide(const Hit& h, int x, int y, uint32_t now);
   void tap(const Hit& h, uint32_t now);

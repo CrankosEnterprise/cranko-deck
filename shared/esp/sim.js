@@ -38,14 +38,20 @@
   Device.prototype.visible = function () { return this.L ? this.L.pages.map((p, i) => (p.hidden ? -1 : i)).filter((i) => i >= 0) : []; };
 
   // ---------- navegação ----------
+  Device.prototype.inMenu = function () { return this.currentId() === SPEC.MENU_ID; };
+  Device.prototype.goBack = function () {   // sai do menu para a página de antes
+    const i = this.L.pages.findIndex((p) => p.id === this.back); this.go(i >= 0 ? i : (this.visible()[0] || 0), -1);
+  };
   Device.prototype.go = function (i, dir) {
     if (!this.L || i === this.page || i < 0 || i >= this.L.pages.length) return;
+    if (this.L.pages[i].id === SPEC.MENU_ID) { if (this.back) this.local['cur.' + this.back] = 0; this.back = this.currentId(); this.local['cur.' + this.back] = 1; }
     const fx = this.esp.transition || 'slide';
     this.tr = fx === 'none' ? null : { from: this.page, fx, dir: dir || 1, t0: Date.now(), ms: fx === 'fade' ? 220 : 240 };
     this.page = i; this.dirty = true; this.confirm = null;
     if (this.hooks.pageView) this.hooks.pageView(this.L.pages[i].id);
   };
   Device.prototype.step = function (d) {
+    if (this.inMenu()) { this.goBack(); return; }
     const vis = this.visible(); let k = vis.indexOf(this.page);
     if (k < 0) { if (vis.length) this.go(vis[0], d); return; }
     k += d; if (k < 0 || k >= vis.length) return;
@@ -173,7 +179,7 @@
     if (h && h.t === 'sl') { if (this.hooks.cmd) this.hooks.cmd(h.n, { i: h.i, v: Math.round((this.vals[h.v] | 0) / 10) }); return; }
     const dx = x - d.x; const dy = y - d.y;
     if (Math.abs(dx) > SPEC.SWIPE_PX && Math.abs(dx) > Math.abs(dy)) { this.step(dx < 0 ? 1 : -1); return; }
-    if (Math.abs(dy) > SPEC.SWIPE_PX && Math.abs(dy) > Math.abs(dx)) { this.gesture(dy < 0 ? 'up' : 'down'); return; }
+    if (Math.abs(dy) > SPEC.SWIPE_PX && Math.abs(dy) > Math.abs(dx)) { if (this.inMenu()) this.goBack(); else this.gesture(dy < 0 ? 'up' : 'down'); return; }
     if (d.moved) return;
     if (!h) {
       const now = Date.now();
@@ -185,6 +191,7 @@
   Device.prototype.gesture = function (g) { if (this.hooks.gesture) this.hooks.gesture(g, this.currentId()); };
   Device.prototype.firePress = function (h, long) { if (this.hooks.press) this.hooks.press(this.currentId(), h.i, long); };
   Device.prototype.tap = function (h) {
+    if (h.t === 'page' && h.p === '@back') { this.goBack(); return; }
     if (h.t === 'page') { const i = this.L.pages.findIndex((p) => p.id === h.p); if (i >= 0) this.go(i, i > this.page ? 1 : -1); return; }
     if (h.t === 'cmd') { if (this.hooks.cmd) this.hooks.cmd(h.n, h.a); return; }
     if (h.t === 'press') {

@@ -60,9 +60,11 @@ void Device::setConfig(const BoardCfg& c) {
   dirty = true;
 }
 void Device::setOffline(bool on, const char* msg) {
+  const char* m = on && msg ? msg : ""; const Val* ov = local.get("off.msg");
+  if (!ov || ov->s != m) { local.setStr("off.msg", m); dirty = true; }   // o recado muda enquanto está sem PC (procurando o Wi-Fi, buscando a hora...)
   if (offline == on) return;
   if (on) { offAt = lastNow; offMin = -1; }
-  offline = on; local.setStr("off.msg", on && msg ? msg : ""); dirty = true;
+  offline = on; dirty = true;
 }
 void Device::gotoId(const std::string& id, uint32_t now) {
   for (size_t i = 0; i < cfg.pages.size(); i++) if (cfg.pages[i].id == id) { go((int)i, (int)i > page ? 1 : -1, now); return; }
@@ -78,12 +80,21 @@ void Device::go(int i, int dir, uint32_t now) {
     next = Page(); from = Page(); cur = Page(); tr.on = false; none = true; dirty = true;
     if (!host->loadPage(i, next)) { next = Page(); if (!host->loadPage(page, cur)) cur = Page(); return; }
   }
+  if (next.id == SPEC_MENU_ID) {   // marca no menu a página de onde veio
+    if (!back.empty()) local.setNum("cur." + back, 0);
+    back = cfg.pages[page].id; local.setNum("cur." + back, 1);
+  }
   if (!none) { from = std::move(cur); tr.on = true; tr.fade = cfg.transition == "fade"; tr.dir = dir ? dir : 1; tr.t0 = now; tr.ms = tr.fade ? 220 : 240; }
   else { tr.on = false; from.clear(); }
   cur = std::move(next); page = i; dirty = true; confirm.on = false;
   host->pageView(cur.id);
 }
+void Device::goBack(uint32_t now) {
+  for (size_t i = 0; i < cfg.pages.size(); i++) if (cfg.pages[i].id == back) { go((int)i, -1, now); return; }
+  const std::vector<int> vis = visible(); if (!vis.empty()) go(vis[0], -1, now);
+}
 void Device::step(int d, uint32_t now) {
+  if (inMenu()) { goBack(now); return; }
   const std::vector<int> vis = visible(); int k = -1;
   for (size_t j = 0; j < vis.size(); j++) if (vis[j] == page) { k = (int)j; break; }
   if (k < 0) { if (!vis.empty()) go(vis[0], d, now); return; }
@@ -215,7 +226,7 @@ void Device::onUp(int x, int y, uint32_t now) {
   }
   const int dx = x - d.x, dy = y - d.y;
   if (iabs(dx) > SPEC_SWIPE_PX && iabs(dx) > iabs(dy)) { step(dx < 0 ? 1 : -1, now); return; }
-  if (iabs(dy) > SPEC_SWIPE_PX && iabs(dy) > iabs(dx)) { if (host) host->gesture(dy < 0 ? "up" : "down", cur.id); return; }
+  if (iabs(dy) > SPEC_SWIPE_PX && iabs(dy) > iabs(dx)) { if (inMenu()) goBack(now); else if (host) host->gesture(dy < 0 ? "up" : "down", cur.id); return; }
   if (d.moved) return;
   if (d.hit < 0) {
     if (now - lastBgTap < SPEC_DOUBLE_MS) { lastBgTap = 0; if (host) host->gesture("double", cur.id); } else lastBgTap = now;
@@ -228,6 +239,7 @@ void Device::runPress(const Hit& h) {
   if (host) host->press(cur.id, h.i, false); dirty = true;
 }
 void Device::tap(const Hit& h, uint32_t now) {
+  if (h.t == 'g' && h.p == "@back") { goBack(now); return; }
   if (h.t == 'g') { for (size_t i = 0; i < cfg.pages.size(); i++) if (cfg.pages[i].id == h.p) { go((int)i, (int)i > page ? 1 : -1, now); break; } return; }
   if (h.t == 'c') { if (host) host->cmd(h.n, h.a); return; }
   if (h.t == 'p') {

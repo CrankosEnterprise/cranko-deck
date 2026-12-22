@@ -70,7 +70,7 @@ function wireEspIpc({ ipcMain, dialog, BrowserWindow, store, secrets, esp, onCha
   h('esp:wifi', (p) => {
     const ssid = String(p.ssid || '').slice(0, 32); const pass = p.pass == null ? null : String(p.pass).slice(0, 64);
     if (pass !== null && !secrets.set('esp', 'wifiPass', pass)) return { ok: false, error: 'O cofre do Windows não está disponível' };
-    const cur = store.get().esp32; store.setEsp(Object.assign({}, cur, { wifi: Object.assign({}, cur.wifi, { ssid, on: true }) })); onChange();
+    const cur = store.get().esp32; store.setEsp(Object.assign({}, cur, { wifi: Object.assign({}, cur.wifi, { ssid }) })); onChange();
     return esp.link.setWifi(ssid, secrets.get('esp', 'wifiPass'), cur.wifi.tcpPort);
   });
   h('esp:flash', async (p) => {
