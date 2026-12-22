@@ -16,7 +16,7 @@ struct BoardCfg {
   bool loaded = false;
   std::vector<PageInfo> pages;
   uint32_t accent = 0x0A84FF; std::string transition = "slide";
-  int brightness = 100; bool ldr = false, led = true, click = true, rotate = false; int volume = 40;
+  int brightness = 100; bool ldr = false, led = true, click = true, rotate = false; int volume = 40, ledLevel = 100;
   bool schedOn = false; std::vector<Sched> sched;
   bool saverOn = true; int saverAfter = 5; std::string saverMode = "clock"; int saverLevel = 100;
   bool offlineOn = true; bool hasPos = false; double lat = 0, lon = 0;

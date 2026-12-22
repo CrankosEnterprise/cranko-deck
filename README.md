@@ -95,7 +95,7 @@ A aba **Placa ESP32** transforma uma ESP32-2432S028R (320×240, toque resistivo)
 - **Hardware:** além de uso, temperatura, VRAM e rede, mostra clock da CPU e da GPU, consumo e ventoinha da GPU, RAM em GB, uso por núcleo (barrinhas) e há quanto tempo o PC está ligado.
 - **Personalização:** 6 temas prontos + ajustes finos (cores, cantos, tamanhos, barra de status, transição) e estilo por botão; botões com estado (ex.: muda quando o Discord está mudo).
 - **Gestos e perfis:** deslizar para cima/baixo e toque duplo com ações próprias; troca automática de página conforme o programa em foco no PC.
-- **Placa:** brilho, brilho automático pelo sensor de luz, agenda de brilho (vários horários, com dias da semana; pode clarear ou escurecer), LED RGB de status e clique sonoro.
+- **Placa:** brilho, brilho automático pelo sensor de luz, agenda de brilho (vários horários, com dias da semana; pode clarear ou escurecer), LED RGB de status (com brilho ajustável) e clique sonoro.
 - **Alertas:** temperatura, uso ou consumo passou do limite por alguns segundos? A placa pisca o LED na cor escolhida, apita, mostra o aviso na barra de status e pode abrir uma página.
 - **Abertura:** um vídeo curto (.webm ou .mp4, como as aberturas do Steam Deck) que a placa toca ao ligar e/ou quando o PC conecta. O app corta o trecho, converte em quadros JPEG de 320×240 e ajusta a qualidade sozinho para caber nos ~720 KB da memória interna (uns 5 a 8 segundos); um toque na tela pula.
 - **Vídeo de descanso:** como os vídeos de suspensão do Steam Deck: toca quando a tela de descanso começa e depois entra o descanso escolhido (ou repete o vídeo). Divide a memória com a abertura; dá para ver os dois na placa virtual.

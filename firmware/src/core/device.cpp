@@ -12,7 +12,7 @@ bool BoardCfg::parse(JsonObjectConst h) {
   const int32_t ac = hexColor(h["accent"]); accent = ac < 0 ? 0x0A84FF : (uint32_t)ac;
   transition = h["transition"] | "slide";
   JsonObjectConst b = h["board"];
-  brightness = b["brightness"] | 100; ldr = b["ldr"] | false; led = b["led"] | true; click = b["click"] | true; volume = b["volume"] | 40; rotate = b["rotate"] | false;
+  brightness = b["brightness"] | 100; ldr = b["ldr"] | false; led = b["led"] | true; ledLevel = b["ledLevel"] | 100; click = b["click"] | true; volume = b["volume"] | 40; rotate = b["rotate"] | false;
   sched.clear(); schedOn = false;
   JsonObjectConst sc = b["sched"];
   if (!sc.isNull()) {

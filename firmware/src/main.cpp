@@ -65,9 +65,17 @@ static void systemScreen(const char* title, const String& line1, const String& l
 }
 
 // ---------- extras da placa ----------
+// LED por PWM nos canais 8 a 10 (grupo de timers separado do alto-falante, canal 2, e da luz de fundo, canal 7)
+constexpr int LED_CH = 8, LED_BITS = 12, LED_MAX = (1 << LED_BITS) - 1;
+static void ledBegin() {
+  const int pins[3] = { pin::LED_R, pin::LED_G, pin::LED_B };
+  for (int i = 0; i < 3; i++) { ledcSetup(LED_CH + i, 5000, LED_BITS); ledcWrite(LED_CH + i, LED_MAX); ledcAttachPin(pins[i], LED_CH + i); }   // nível alto = apagado
+}
 static void led(uint8_t r, uint8_t g, uint8_t b) {
   if (!dev.cfg.led) r = g = b = 0;
-  digitalWrite(pin::LED_R, r ? LOW : HIGH); digitalWrite(pin::LED_G, g ? LOW : HIGH); digitalWrite(pin::LED_B, b ? LOW : HIGH);
+  const int lv = constrain(dev.cfg.ledLevel, 1, 100), on = max(1, LED_MAX * lv * lv / 10000);   // curva ao quadrado: o olho percebe melhor os níveis baixos
+  const int want[3] = { r ? on : 0, g ? on : 0, b ? on : 0 }; static int cur[3] = { 0, 0, 0 };
+  for (int i = 0; i < 3; i++) if (want[i] != cur[i]) { cur[i] = want[i]; ledcWrite(LED_CH + i, LED_MAX - want[i]); }
 }
 static void clickNow() {
   const int duty = map(constrain(dev.cfg.volume, 0, 100), 0, 100, 0, 128); if (!duty) return;
@@ -379,8 +387,7 @@ static void render(uint32_t now) {
 }
 
 void setup() {
-  pinMode(pin::LED_R, OUTPUT); pinMode(pin::LED_G, OUTPUT); pinMode(pin::LED_B, OUTPUT);
-  digitalWrite(pin::LED_R, HIGH); digitalWrite(pin::LED_G, HIGH); digitalWrite(pin::LED_B, HIGH);
+  ledBegin();
   ledcSetup(2, 2400, 8); ledcAttachPin(pin::SPK, 2); ledcWrite(2, 0);
   analogSetPinAttenuation(pin::LDR, ADC_0db);
 

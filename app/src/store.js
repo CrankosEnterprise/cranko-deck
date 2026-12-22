@@ -356,7 +356,7 @@ function sanitizeEsp(raw) {
     style: { accent: hex(st.accent, ''), bg: hex(st.bg, ''), bg2: hex(st.bg2, ''), text: hex(st.text, ''), tile: oneOf(st.tile, ESP_TILES, 'auto'), radius: int(st.radius, -1, 24, -1), iconSize: oneOf(st.iconSize, ESP_SIZES, 'md'), labelSize: oneOf(st.labelSize, ESP_SIZES, 'md'), labels: bool(st.labels, true), dots: bool(st.dots, true) },
     status: { on: bool(ss.on, true), left: oneOf(ss.left, ESP_STATUS, 'time'), center: oneOf(ss.center, ESP_STATUS, 'page'), right: oneOf(ss.right, ESP_STATUS, 'cpu') },
     transition: oneOf(r.transition, ['slide', 'fade', 'none'], 'slide'),
-    board: { brightness: int(bd.brightness, 5, 100, 80), ldr: bool(bd.ldr, false), led: bool(bd.led, true), click: bool(bd.click, true), volume: int(bd.volume, 0, 100, 40), rotate: bool(bd.rotate, false), sched },
+    board: { brightness: int(bd.brightness, 5, 100, 80), ldr: bool(bd.ldr, false), led: bool(bd.led, true), ledLevel: int(bd.ledLevel, 1, 100, 100), click: bool(bd.click, true), volume: int(bd.volume, 0, 100, 40), rotate: bool(bd.rotate, false), sched },
     alerts: { on: bool(al.on, true), items: (Array.isArray(al.items) ? al.items : []).slice(0, 8).filter((x) => x && typeof x === 'object').map((x) => ({
       id: str(x.id, 20) || uid('a'), metric: oneOf(x.metric, ESP_ALERT_METRICS, 'cpuTemp'), op: oneOf(x.op, ['>', '<'], '>'), value: int(x.value, 0, 1000, 85), secs: int(x.secs, 0, 600, 10),
       led: bool(x.led, true), color: hex(x.color, '#FF453A') || '#FF453A', beep: bool(x.beep, true), toast: bool(x.toast, true), page: str(x.page, 30) })) },
