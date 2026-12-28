@@ -67,6 +67,7 @@ void Device::setOffline(bool on, const char* msg) {
   offline = on; dirty = true;
 }
 void Device::gotoId(const std::string& id, uint32_t now) {
+  if (id == SPEC_SLEEP_ID) { sleepNow(); return; }
   for (size_t i = 0; i < cfg.pages.size(); i++) if (cfg.pages[i].id == id) { go((int)i, (int)i > page ? 1 : -1, now); return; }
 }
 std::vector<int> Device::visible() const { std::vector<int> v; for (size_t i = 0; i < cfg.pages.size(); i++) if (!cfg.pages[i].hidden) v.push_back((int)i); return v; }

@@ -58,6 +58,7 @@ class Device {
   void gotoId(const std::string& id, uint32_t now);
   void showToast(const std::string& msg, bool err, uint32_t now) { toastMsg = msg; toastErr = err; toastT = now + 1800; dirty = true; }
   void startSaverNow() { if (cfg.saverOn) { saver = true; dirty = true; } }
+  void sleepNow() { confirm.on = false; saver = true; dirty = true; }   // suspender a tela (gesto): vale mesmo com o descanso automático desligado
   const std::string& currentId() const { return cur.id; }
   bool inMenu() const { return cur.id == SPEC_MENU_ID; }
   void wake(uint32_t now) { idleAt = now; if (saver) { saver = false; dirty = true; } }

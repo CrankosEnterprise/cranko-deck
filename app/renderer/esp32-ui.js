@@ -1052,8 +1052,9 @@
       row('Tocar na barra do topo abre o menu de páginas', e.status.on === false ? 'Ligue a barra de status em Tema' : 'O menu mostra todas as páginas: um toque e você está nela', U.sw(e.menu.tap !== false, (v) => { e.menu.tap = v; save(); })));
     GESTURES.forEach(([g, label]) => {
       const a = e.gestures[g] || (e.gestures[g] = { type: 'none' });
-      gc.append(F(label, sel([U.ACTIONS[0], ['menu', 'Abrir o menu de páginas']].concat(U.ACTIONS.slice(1)), a.type, (t) => { U.initAction(a, t); save(); drawSettings(); })));
+      gc.append(F(label, sel([U.ACTIONS[0], ['menu', 'Abrir o menu de páginas'], ['sleep', 'Suspender a tela da placa']].concat(U.ACTIONS.slice(1)), a.type, (t) => { U.initAction(a, t); save(); drawSettings(); })));
       U.actionFields({ label: '', action: a }, a).forEach((f) => gc.append(f));
+      if (a.type === 'sleep') gc.append(h('div', { class: 'mini', style: { marginBottom: '10px' }, text: 'Mostra na hora a tela de descanso escolhida em Placa (relógio, escuro ou apagada), com o vídeo de descanso se houver. Um toque acorda.' + (E.st && E.st.link.status === 'connected' && E.st.link.board && E.st.link.board.fw < 17 ? ' Precisa do firmware v17: atualize em Conexão.' : '') }));
     });
     const list = h('div', { class: 'esp-list' });
     e.profiles.forEach((pr, i) => {

@@ -47,7 +47,7 @@ class EspService {
     this.alerts = {}; this.alertBeep = 0;   // estado de cada alerta (id -> { since, on, msg }) e marca do último bipe
     this.link.on('press', (m) => this.press(m.page, m.i, !!m.long).then((r) => { if (!r.ok) this.link.toast(r.error || 'Falhou', true); }));
     this.link.on('cmd', (m) => this.cmd(m.n, m.a).then((r) => { if (r && r.ok === false && r.error) this.link.toast(r.error, true); }));
-    this.link.on('gesture', (m) => this.gesture(m.g));
+    this.link.on('gesture', (m) => this.gesture(m.g).then((r) => { if (r && r.ok === false && r.error) this.link.toast(r.error, true); }));
     this.link.on('pageview', (id) => { this.setBoardPage(id); this.soon(); });
     this.link.on('need-vals', () => this.tick());   // as capas continuam na placa depois de Aplicar
     this.link.on('connected', (b) => { if (b && b.page) this.setBoardPage(b.page); this.resetImages(); });
@@ -274,6 +274,10 @@ class EspService {
     const act = this.esp().gestures[g];
     if (!act || act.type === 'none') return { ok: true };
     if (act.type === 'menu') { this.goto(SPEC.MENU_ID); return { ok: true }; }
+    if (act.type === 'sleep') {   // suspender a tela: o firmware antigo não conhece
+      if (this.link.state.status === 'connected' && !(this.link.state.fw >= 17)) return { ok: false, error: 'Atualize o firmware da placa' };
+      this.goto(SPEC.SLEEP_ID); return { ok: true };
+    }
     if (act.type === 'page') { this.goto(act.page); return { ok: true }; }
     return this.o.actions.run(act);
   }
@@ -283,7 +287,7 @@ class EspService {
   onForeground(exe) {
     const esp = this.esp(); const prof = esp.profiles.find((p) => p.exe === exe || p.exe === exe.replace(/\.exe$/, ''));
     if (prof && esp.pages.some((p) => p.id === prof.page)) {
-      if (!this.profile) this.profile = { back: this.lastPage || this.nav.id || '' };
+      if (!this.profile) this.profile = { back: this.lastPage || (this.nav.id === SPEC.SLEEP_ID ? '' : this.nav.id) };
       this.profile.page = prof.page; this.goto(prof.page);
     } else if (this.profile) {
       const back = this.profile.back; this.profile = null;

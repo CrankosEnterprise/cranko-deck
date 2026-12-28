@@ -350,7 +350,7 @@ function sanitizeEsp(raw) {
   const sched = { on: bool(sc.on, false), items: (Array.isArray(sc.items) ? sc.items : []).slice(0, 6).map((x) => (x && typeof x === 'object' ? x : {}))
     .map((x) => ({ from: int(x.from, 0, 1439, 1320), to: int(x.to, 0, 1439, 420), level: int(x.level, 1, 100, 15), days: int(x.days, 1, 127, 127) })) };
   const grid = { cols: int(g.cols, 1, 5, 4), rows: int(g.rows, 1, 4, 3) };
-  const gestures = {}; for (const k of ESP_GESTURES) gestures[k] = ge[k] && ge[k].type === 'menu' ? { type: 'menu' } : sanitizeAction(ge[k]);
+  const gestures = {}; for (const k of ESP_GESTURES) gestures[k] = ge[k] && (ge[k].type === 'menu' || ge[k].type === 'sleep') ? { type: ge[k].type } : sanitizeAction(ge[k]);
   // o menu de páginas é novo: quem não usava o deslizar para cima passa a abrir o menu com ele (só na primeira vez)
   if (!r.menu && gestures.up.type === 'none') gestures.up = { type: 'menu' };
   return {

@@ -16,7 +16,7 @@
     STATUS_H: 18,          // barra de status no topo
     PAD: 6, GAP: 5,        // margem da tela e espaço entre botões
     DOTS_H: 6,             // indicador de páginas (pontinhos) na base
-    FW_VERSION: 16,         // versão do protocolo/firmware esperada pelo app
+    FW_VERSION: 17,         // versão do protocolo/firmware esperada pelo app
     BAUD: 921600,          // velocidade ao ligar
     BAUD_RUN: 460800,      // pedida pelo app ao conectar (quadro BAUD): a 921600 o CH340 perde bytes no sentido placa > PC
     COVER: 84,             // capa do "Tocando agora" (quadrada, em pixels)
@@ -27,6 +27,7 @@
     INTRO_FPS: [10, 12, 15],
     PAGE_MAX: 12,
     MENU_ID: '__menu',     // página extra com todas as outras (menu de páginas); o destino '@back' volta para a de antes
+    SLEEP_ID: '@sleep',    // destino especial do GOTO: suspende a tela (mostra a tela de descanso na hora; um toque acorda)
     NOTE_MAX: 600,         // letras de uma nota
     GRID: { minCols: 1, maxCols: 5, minRows: 1, maxRows: 4 },
     LONG_MS: 550, DOUBLE_MS: 300, SWIPE_PX: 40,

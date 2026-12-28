@@ -28,7 +28,7 @@
     if (on && !this.offline) { this.offAt = Date.now(); this.offMin = -1; }
     this.offline = !!on; this.local['link.kind'] = on ? '' : 'SIM'; this.local['off.msg'] = on ? 'Sem conexão com o PC' : ''; this.dirty = true;
   };
-  Device.prototype.gotoId = function (id) { const i = this.L ? this.L.pages.findIndex((p) => p.id === id) : -1; if (i >= 0) this.go(i, i > this.page ? 1 : -1); };
+  Device.prototype.gotoId = function (id) { if (id === SPEC.SLEEP_ID) { this.sleepNow(); return; } const i = this.L ? this.L.pages.findIndex((p) => p.id === id) : -1; if (i >= 0) this.go(i, i > this.page ? 1 : -1); };
   Device.prototype.showToast = function (msg, err) { this.toastMsg = msg; this.toastErr = !!err; this.toastT = Date.now() + 1800; this.dirty = true; };
   Device.prototype.currentId = function () { return this.L && this.L.pages[this.page] ? this.L.pages[this.page].id : ''; };
 
@@ -131,6 +131,8 @@
     if (this.tr || (this.toastT && this.toastT + 50 > now)) this.dirty = true;
     if (this.dirty) { this.dirty = false; this.render(); }
   };
+  // suspender a tela (gesto): vale mesmo com a tela de descanso automática desligada
+  Device.prototype.sleepNow = function () { this.confirm = null; this.saver = true; this.dirty = true; };
   Device.prototype.startSaverNow = function () { if ((this.esp.saver || {}).on !== false) { this.saver = true; this.dirty = true; } };
 
   // ---------- toque ----------

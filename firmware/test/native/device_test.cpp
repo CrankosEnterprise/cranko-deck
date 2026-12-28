@@ -73,6 +73,13 @@ int main(int argc, char** argv) {
   expect(d.saver, "tela de descanso liga sozinha");
   H.log.clear(); d.onDown(cx, cy, t); d.onUp(cx, cy, t += 40);
   expect(!d.saver && H.log.empty(), "toque na tela de descanso só acorda");
+  // suspender a tela (gesto): entra na hora, mesmo com o descanso automático desligado, e o toque acorda na mesma página
+  {
+    const std::string at = d.cur.id; d.cfg.saverOn = false; d.gotoId(SPEC_SLEEP_ID, t); d.tick(t += 40, 12);
+    expect(d.saver && d.cur.id == at, "suspender liga a tela de descanso na hora");
+    H.log.clear(); d.onDown(cx, cy, t); d.onUp(cx, cy, t += 40); d.tick(t += 40, 12);
+    expect(!d.saver && d.cur.id == at && H.log.empty(), "toque acorda da suspensão sem apertar nada"); d.cfg.saverOn = true;
+  }
   // sem PC: nada dispara
   d.setOffline(true, "x"); d.setOffline(true, "y"); expect(d.local.get("off.msg")->s == "y", "o recado da tela sem PC se atualiza"); H.log.clear(); d.onDown(cx, cy, t); d.onUp(cx, cy, t += 40);
   expect(H.log.empty(), "sem PC os toques não vão para o PC");
