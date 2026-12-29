@@ -36,3 +36,24 @@ assert.ok(INTRO.valid(ib));
 const ibad = Uint8Array.from(ib); ibad[ibad.length - 2] ^= 1; assert.ok(!INTRO.valid(ibad));
 assert.strictEqual(INTRO.parse(ib.subarray(0, ib.length - 1)), null);
 console.log('protocolo, pacote e abertura: ok');
+
+// firmware do botão Atualizar (assets/firmware): binários inteiros e compilados do código atual
+const fs = require('fs'); const os = require('os'); const path = require('path');
+const { sourceHash, sha } = require('./fw-hash');
+const FWD = path.join(__dirname, '..', 'assets', 'firmware');
+const man = JSON.parse(fs.readFileSync(path.join(FWD, 'manifest.json'), 'utf8'));
+assert.strictEqual(man.version, require('../shared/esp/spec').FW_VERSION, 'assets/firmware é de outra versão: rode npm run fw:build');
+assert.strictEqual(man.source, sourceHash(), 'o código do firmware mudou depois da compilação: rode npm run fw:build e faça commit de assets/firmware');
+for (const q of man.parts) assert.strictEqual(sha(fs.readFileSync(path.join(FWD, q.file))), q.sha256, q.file + ' não confere com o manifest');
+// o gravador fica com o firmware mais novo que achar, e nunca com o que está dentro do app.asar
+const { Flasher } = require('../app/src/esp/flasher');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cranko-fw-'));
+try {
+  const mk = (n, version, built, bin) => { const d = path.join(tmp, n); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'manifest.json'), JSON.stringify({ version, built, parts: [{ offset: '0x0', file: 'a.bin' }] })); if (bin !== false) fs.writeFileSync(path.join(d, 'a.bin'), 'x'); return d; };
+  const pick = (...dirs) => { const f = new Flasher({ candidates: [], toolsDir: tmp, firmwareDirs: dirs }).firmware(); return f && path.relative(tmp, f.dir); };
+  const v18 = mk('v18', 18, '2026-12-01T00:00:00Z'); const v18b = mk('v18b', 18, '2026-12-02T00:00:00Z'); const v19 = mk('v19', 19, '2026-11-01T00:00:00Z');
+  assert.strictEqual(pick(v18, v19), 'v19'); assert.strictEqual(pick(v19, v18), 'v19');
+  assert.strictEqual(pick(v18, v18b), 'v18b'); assert.strictEqual(pick(v18, mk('v20', 20, '', false)), 'v18');
+  assert.strictEqual(pick(v18, mk('app.asar/assets/firmware', 21, '')), 'v18'); assert.strictEqual(pick(path.join(tmp, 'nada')), null);
+} finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+console.log('firmware do app (v' + man.version + '): ok');

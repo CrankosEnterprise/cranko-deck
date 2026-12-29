@@ -260,10 +260,12 @@ O firmware fica em `firmware/` (PlatformIO + Arduino + LovyanGFX). A tela não u
 
 ```powershell
 npm run spec:gen   # gera firmware/include/spec.h a partir de shared/esp/spec.js
-npm run fw:build   # compila (precisa do PlatformIO) e copia os .bin para firmware-dist/
+npm run fw:build   # compila (precisa do PlatformIO) e copia os .bin para firmware-dist/ e assets/firmware/
 npm run test:fw    # confere no PC que o C++ da placa gera os mesmos pixels do simulador (precisa de g++ ou Visual Studio C++)
-npm run test:esp   # testa o protocolo serial e o pacote de ícones/fontes
+npm run test:esp   # testa o protocolo serial, o pacote de ícones/fontes e se assets/firmware está em dia com o código
 ```
+
+**Firmware pelo botão Atualizar:** a pasta `assets/firmware/` (os `.bin` e o `manifest.json`) vai no git, e o atualizador do app a baixa junto com o código. Mudou algo em `firmware/`? Rode `npm run fw:build` e faça commit de `assets/firmware/` junto. Quem já tem o app clica em **Atualizar** e depois em **Gravar na placa** (Ajustes › Atualizações), sem reinstalar.
 
 **Primeira gravação:** conecte a placa no USB (driver CH340 se a porta COM não aparecer), abra **Placa ESP32 › Conexão**, clique em **Baixar** (esptool) e depois em **Instalar / atualizar firmware**. Na primeira inicialização a placa pede a calibração do toque. Depois disso é só clicar em **Aplicar na placa**.
 

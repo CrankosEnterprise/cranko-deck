@@ -172,7 +172,11 @@ class Updater extends EventEmitter {
     if (cur) {
       const files = (await this.g(['diff', '--name-only', cur, remote])).out.split('\n').filter(Boolean);
       if (files.some((f) => f === 'app/boot.js')) reinstall.push('mudou o início do app (app/boot.js)');
-      if (files.some((f) => f.startsWith('firmware/'))) notes.push('O firmware da placa mudou: para gravar a versão nova é preciso gerar o instalador de novo (o app atualizado continua funcionando com a placa atual).');
+      // o firmware compilado vem junto (assets/firmware); gravar na placa é um clique depois de atualizar
+      if (files.some((f) => f.startsWith('assets/firmware/'))) {
+        let v = ''; try { v = ' v' + JSON.parse((await this.g(['show', remote + ':assets/firmware/manifest.json'])).out).version; } catch (_) { /* */ }
+        notes.push('Traz o firmware' + v + ' da placa ESP32: depois de atualizar, clique em "Gravar na placa" aqui mesmo.');
+      } else if (files.some((f) => /^firmware\/(src|include|partitions|platformio|strip)/.test(f))) notes.push('O código do firmware da placa mudou, mas a versão compilada ainda não foi publicada. O app atualizado continua funcionando com a placa atual.');
       if (files.some((f) => f.startsWith('android-cam/'))) notes.push('O app da câmera Android mudou: ele só é atualizado ao reinstalar.');
     }
     return { reinstall, notes };

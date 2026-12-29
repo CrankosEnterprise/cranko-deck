@@ -23,12 +23,16 @@ class Flasher {
     for (const c of this.candidates) { const r = findExe(c, 2); if (r) return r; }
     return '';
   }
-  // binários do firmware (gerados por `npm run fw:build`): manifest.json diz o que vai em cada endereço
+  // binários do firmware (gerados por `npm run fw:build`): manifest.json diz o que vai em cada endereço.
+  // Vêm do instalador ou do botão Atualizar (assets/firmware): fica o mais novo. O esptool não lê de dentro do app.asar.
   firmware() {
+    let best = null;
+    const newer = (a, b) => a.version - b.version || (Date.parse(a.built) || 0) - (Date.parse(b.built) || 0);
     for (const d of this.firmwareDirs) {
-      try { const m = JSON.parse(fs.readFileSync(path.join(d, 'manifest.json'), 'utf8')); if (m.parts.every((p) => fs.existsSync(path.join(d, p.file)))) return { dir: d, manifest: m }; } catch (_) { /* */ }
+      if (/\.asar([\\/]|$)/i.test(d)) continue;
+      try { const m = JSON.parse(fs.readFileSync(path.join(d, 'manifest.json'), 'utf8')); if (m.parts.every((p) => fs.existsSync(path.join(d, p.file))) && (!best || newer(m, best.manifest) > 0)) best = { dir: d, manifest: m }; } catch (_) { /* */ }
     }
-    return null;
+    return best;
   }
   info() { const fw = this.firmware(); return { esptool: !!this.esptool(), firmware: fw ? { version: fw.manifest.version, built: fw.manifest.built } : null, state: this.state }; }
 

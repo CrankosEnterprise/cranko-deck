@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 'use strict';
-// Compila o firmware da placa (PlatformIO) e copia os binários para firmware-dist/, de onde o app grava a placa.
+// Compila o firmware da placa (PlatformIO) e copia os binários para firmware-dist/ (vai no instalador) e
+// assets/firmware/ (vai no git: é por onde o botão Atualizar do app recebe o firmware novo; faça commit dela).
 // Uso: npm run fw:build      (precisa do PlatformIO: https://platformio.org/install/cli)
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { sourceHash, sha } = require('./fw-hash');
 
 const ROOT = path.join(__dirname, '..');
 const FW = path.join(ROOT, 'firmware');
-const DIST = path.join(ROOT, 'firmware-dist');
+const DISTS = [path.join(ROOT, 'firmware-dist'), path.join(ROOT, 'assets', 'firmware')];
 const ENV = 'cyd28';
 
 function findPio() {
@@ -36,14 +38,15 @@ if (r.status !== 0) { console.error('\na compilação falhou'); process.exit(r.s
 // 3) copia os binários e escreve o manifesto lido por src/esp/flasher.js
 const build = path.join(FW, '.pio', 'build', ENV);
 const parts = [{ offset: '0x1000', file: 'bootloader.bin' }, { offset: '0x8000', file: 'partitions.bin' }, { offset: '0x10000', file: 'firmware.bin' }];
-fs.mkdirSync(DIST, { recursive: true });
+for (const d of DISTS) fs.mkdirSync(d, { recursive: true });
 for (const p of parts) {
   const src = path.join(build, p.file);
   if (!fs.existsSync(src)) { console.error('faltou', src); process.exit(1); }
-  fs.copyFileSync(src, path.join(DIST, p.file));
+  for (const d of DISTS) fs.copyFileSync(src, path.join(d, p.file));
+  p.sha256 = sha(fs.readFileSync(src));
 }
 const SPEC = require('../shared/esp/spec');
-const manifest = { version: SPEC.FW_VERSION, built: new Date().toISOString(), board: 'ESP32-2432S028R', parts };
-fs.writeFileSync(path.join(DIST, 'manifest.json'), JSON.stringify(manifest, null, 2));
-const kb = Math.round(fs.statSync(path.join(DIST, 'firmware.bin')).size / 1024);
-console.log('\nfirmware v' + SPEC.FW_VERSION + ' pronto em firmware-dist/ (' + kb + ' KB). Grave pela aba Placa ESP32 > Conexão.');
+const manifest = { version: SPEC.FW_VERSION, built: new Date().toISOString(), board: 'ESP32-2432S028R', source: sourceHash(), parts };
+for (const d of DISTS) fs.writeFileSync(path.join(d, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+const kb = Math.round(fs.statSync(path.join(DISTS[0], 'firmware.bin')).size / 1024);
+console.log('\nfirmware v' + SPEC.FW_VERSION + ' pronto em firmware-dist/ e assets/firmware/ (' + kb + ' KB). Grave pela aba Placa ESP32 > Conexão.');

@@ -343,7 +343,8 @@
   function drawConn() {
     const box = $('esp-conn'); if (!box || !E.st) return; box.textContent = '';
     const L = E.st.link; const ap = L.applied; const pending = !ap || ap.sig !== espSig();
-    const fw = L.board && L.board.fw ? ' · firmware v' + L.board.fw : '';
+    const have = E.st.flasher.firmware ? E.st.flasher.firmware.version : 0; const old = L.status === 'connected' && L.board && L.board.fw && have > L.board.fw;
+    const fw = L.board && L.board.fw ? ' · firmware v' + L.board.fw + (old ? ' (v' + have + ' disponível)' : '') : '';
     const map = { off: ['bad', 'Placa desligada', 'Ative em Conexão'], searching: ['pulse', 'Procurando a placa', 'Conecte a CYD no cabo USB'], waiting: ['pulse', 'Aguardando a placa', 'Pelo cabo USB ou pelo Wi‑Fi'], connecting: ['pulse', 'Conectando…', L.port || ''], nofw: ['warn', 'Placa sem o firmware', 'Grave o firmware em Conexão'], connected: ['ok', 'Placa conectada', (L.via === 'wifi' ? 'Wi‑Fi ' : 'Cabo USB ') + (L.port || '') + fw] };
     const [tone, title, sub] = map[L.status] || map.searching;
     const what = h('div', { class: 'what' + (L.status !== 'connected' ? ' link' : ''), title: L.status !== 'connected' ? 'Abrir Conexão' : '', onclick: () => { if (L.status !== 'connected') setView('conn'); } }, h('b', { text: title }), h('small', { text: sub }));
@@ -1112,8 +1113,7 @@
         : h('div', { class: 'mini', style: { marginTop: 0, marginBottom: '10px' }, text: 'Versão v' + fl.firmware.version + (fl.firmware.built ? ' · ' + new Date(fl.firmware.built).toLocaleDateString('pt-BR') : '') + (L.board && L.board.fw ? ' · na placa: v' + L.board.fw : '') }),
       !fl.esptool ? row('esptool (gravador oficial)', 'Não encontrado', h('button', { class: 'btn sm', text: 'Baixar', onclick: async () => { toast('Baixando esptool…'); const r = await inv('esp:esptool'); toast(r.ok ? 'esptool pronto' : 'Falhou: ' + r.error, !r.ok); pollState(); } })) : null,
       h('button', { class: 'btn', style: { width: '100%' }, text: fs.running ? fs.msg || 'Gravando…' : 'Instalar / atualizar firmware', disabled: !!fs.running || !fl.firmware || !fl.esptool, onclick: async () => {
-        const port = e.port || (E.ports.find((p) => p.esp) || {}).path; if (!port) return toast('Conecte a placa no USB (ou escolha a porta)', true);
-        toast('Gravando em ' + port + '…'); const r = await inv('esp:flash', { port }); toast(r.ok ? 'Firmware gravado ✓' : r.error, !r.ok); pollState();
+        await U.flashBoard(e.port); pollState();
       } }),
       fs.running || fs.msg ? [h('div', { class: 'esp-prog', style: { width: '100%', margin: '8px 0 4px' } }, h('i', { style: { width: (fs.pct || 0) + '%' } })), h('div', { class: 'mini', text: fs.msg || '' })] : null));
     // Wi-Fi

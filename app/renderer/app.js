@@ -603,11 +603,35 @@
   const ddmm = (t) => { try { return new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; } };
   function updateChip() {
     const u = S.state && S.state.update; const c = $('upd-chip'); if (!c) return;
-    c.hidden = !(u && u.status === 'available' && !u.reinstall.length);
+    const upd = !!(u && u.status === 'available' && !u.reinstall.length); const f = fwPending();
+    c.hidden = !upd && !f; c.textContent = upd || !f ? '⬆ Atualização disponível' : f.running ? 'Gravando firmware…' : '⬆ Firmware novo da placa';
     $('ver').textContent = 'v' + S.state.version + (u && u.current.short ? ' · ' + u.current.short + (u.current.dirty ? '*' : '') : '');
   }
+  // firmware mais novo que o da placa: grava daqui mesmo (Ajustes e aba Placa ESP32 usam a mesma função)
+  const fwPending = () => { const f = S.state && S.state.boardFw; return f && (f.running || (f.board > 0 && f.have > f.board)) ? f : null; };
+  let fwBusy = false;
+  async function flashBoard(port) {
+    if (fwBusy) return; fwBusy = true;
+    try {
+      const st = await inv('esp:state'); if (!st.flasher.firmware) return toast('Firmware não encontrado', true);
+      const ports = await inv('esp:ports').catch(() => []);
+      port = port || ((await inv('esp:get').catch(() => null)) || {}).port || (ports.find((p) => p.esp) || {}).path;
+      if (!port) return toast('Conecte a placa no cabo USB (ou escolha a porta em Placa ESP32 › Conexão)', true);
+      const ok = await modal({ title: 'Gravar o firmware v' + st.flasher.firmware.version + ' na placa?', text: 'Porta ' + port + '. Segure o botão BOOT da placa, clique em Gravar e só solte quando a porcentagem aparecer. Não tire o cabo até terminar.', okText: 'Gravar' });
+      if (!ok) return;
+      if (!st.flasher.esptool) { toast('Baixando o gravador (esptool)…'); const d = await inv('esp:esptool'); if (!d.ok) return toast('Falhou: ' + d.error, true); }
+      toast('Gravando em ' + port + '…');
+      const r = await inv('esp:flash', { port }); toast(r.ok ? 'Firmware gravado ✓' : r.error, !r.ok);
+    } catch (e) { toast(String(e && e.message || e), true); } finally { fwBusy = false; }
+  }
+  function firmwareRow() {
+    const f = fwPending(); if (!f) return null;
+    return h('div', { class: 'group', style: { marginBottom: '8px' } }, h('div', { class: 'row' }, h('span', { class: 'dot warn' }),
+      h('div', { class: 'grow' }, h('div', { class: 't', text: f.running ? f.msg || 'Gravando…' : 'Firmware v' + f.have + ' disponível para a placa ESP32' }), h('div', { class: 'd', text: f.running ? 'Não tire o cabo da placa' : 'A sua está na v' + f.board + '. Precisa do cabo USB.' })),
+      h('button', { class: 'btn sm primary', disabled: f.running, text: f.running ? 'Gravando…' : 'Gravar na placa', onclick: () => flashBoard() })));
+  }
   function updateSection() {
-    const u = S.state.update; const out = [h('div', { class: 'group-title', text: 'Atualizações' })];
+    const u = S.state.update; const out = [h('div', { class: 'group-title', text: 'Atualizações' }), firmwareRow()].filter(Boolean);
     if (!u || !u.enabled) {
       out.push(h('div', { class: 'group' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 't', text: 'Atualizar pelo GitHub' }), h('div', { class: 'd', text: 'Funciona no app instalado. No modo de desenvolvimento o app já roda o código da pasta.' })))));
       return out;
@@ -828,7 +852,8 @@
       const a = st.adb;
       const w = st.webcam || {};
       const u = st.update || {};
-      const sig = JSON.stringify([u.status, u.busy, u.remote, u.error, u.rolledBack, u.checkedAt, a.status, a.serial, a.model, a.battery, a.adbFound, st.server.clients, st.server.port, st.send, st.speaker, st.settings && st.settings.speakerOn, st.settings && st.settings.powerSavedByApp, w.on, w.driverInstalled, w.driverBusy, w.apkInstalled, w.apkCameraGranted, w.apkBusy, w.apkBuildBusy, w.apkBuildStep, w.apkName, w.bridgeState, w.phoneState, w.facing, w.res, w.fpsTarget, w.receiving]);
+      const bf = st.boardFw || {};
+      const sig = JSON.stringify([bf.have, bf.board, bf.running, bf.running && bf.msg, u.status, u.busy, u.remote, u.error, u.rolledBack, u.checkedAt, a.status, a.serial, a.model, a.battery, a.adbFound, st.server.clients, st.server.port, st.send, st.speaker, st.settings && st.settings.speakerOn, st.settings && st.settings.powerSavedByApp, w.on, w.driverInstalled, w.driverBusy, w.apkInstalled, w.apkCameraGranted, w.apkBusy, w.apkBuildBusy, w.apkBuildStep, w.apkName, w.bridgeState, w.phoneState, w.facing, w.res, w.fpsTarget, w.receiving]);
       S.state = st;
       chip(); updateChip();
       if (sig !== S.sig) { S.sig = sig; if (S.view === 'home') renderHome(); if (S.view === 'settings') renderSettings(); if (S.view === 'camera' && window.XDUI && XDUI.renderCamera) XDUI.renderCamera($('view')); }
@@ -874,7 +899,7 @@
     }
     return [];
   }
-  window.XDUI = { h, S, inv, toast, gpuList, modal, sw, saveSoon, rowSeg, rowStep, rowSwitch, aspect, renderSettings, rerenderInspector: () => renderPageInspector(),
+  window.XDUI = { h, S, inv, toast, gpuList, modal, flashBoard, sw, saveSoon, rowSeg, rowStep, rowSwitch, aspect, renderSettings, rerenderInspector: () => renderPageInspector(),
     actionFields, initAction, field, swatches, pickImage, comboFromEvent, ACTIONS, SIMPLE, EMOJIS, setView };
   init();
 })();

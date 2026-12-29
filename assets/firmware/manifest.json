@@ -1,0 +1,23 @@
+{
+  "version": 18,
+  "built": "2026-12-29T19:07:50.864Z",
+  "board": "ESP32-2432S028R",
+  "source": "59917bd35f2604c87572126bdee9e994a37b9df2929ea7f5973bf066564d310c",
+  "parts": [
+    {
+      "offset": "0x1000",
+      "file": "bootloader.bin",
+      "sha256": "3d234a7471f67b013686dabd4dee7c1fa915c9928463616a94bc9297acf1abf8"
+    },
+    {
+      "offset": "0x8000",
+      "file": "partitions.bin",
+      "sha256": "e3e8faf2bfa93323240deb40be6bf22f2000a053b79ca43fa1284edcb6340eb2"
+    },
+    {
+      "offset": "0x10000",
+      "file": "firmware.bin",
+      "sha256": "6d56c5a812caef5c0952a6a4f715347eb9f126b89338477d25f2e1715bdc03f8"
+    }
+  ]
+}

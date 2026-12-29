@@ -34,8 +34,9 @@ class EspService {
     this.speed = new SpeedTest(); this.speedBase = Date.now();
     this.flasher = new Flasher({
       candidates: [path.join(o.resourcesPath || '', 'esptool'), path.join(o.appDir, 'vendor', 'esptool'), path.join(o.toolsDir, 'esptool')],
-      toolsDir: o.toolsDir, firmwareDirs: [path.join(o.resourcesPath || '', 'firmware'), path.join(o.appDir, 'firmware-dist')]
+      toolsDir: o.toolsDir, firmwareDirs: [path.join(o.resourcesPath || '', 'firmware'), path.join(o.appDir, 'assets', 'firmware'), path.join(o.appDir, 'firmware-dist')]
     });
+    const fw = this.flasher.firmware(); this.fwVersion = fw ? fw.manifest.version : 0;   // não muda com o app aberto
     this.book = new ValueBook(); this.simSeen = 0; this.timer = null; this.obs = { rec: 0, str: 0, at: 0 };
     this.cover = { key: '', w: 0, h: 0, data: null };
     // capas que a placa tem: a mesma fila de vagas do firmware (Assets::putImage), para não reenviar nem achar que ainda está lá

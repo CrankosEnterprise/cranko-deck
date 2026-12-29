@@ -349,7 +349,8 @@ function boot() {
     ipcMain.handle('state:get', () => ({
       version: APP_VERSION, packaged: app.isPackaged, platform: process.platform, update: updater ? updater.snapshot() : null,
       adb: adb.snapshot(), server: { port: deck.port, clients: deck.clientCount },
-      settings: store.get().settings, send: orch.lastResult, hwActive: !!hw.latest, power: orch.powerState(), speaker: speakerState(), webcam: webcam ? webcam.snapshot() : null
+      settings: store.get().settings, send: orch.lastResult, hwActive: !!hw.latest, power: orch.powerState(), speaker: speakerState(), webcam: webcam ? webcam.snapshot() : null,
+      boardFw: espSvc ? { have: espSvc.fwVersion, board: espSvc.link.state.status === 'connected' && espSvc.link.state.board ? espSvc.link.state.board.fw : 0, running: espSvc.flasher.state.running, msg: espSvc.flasher.state.msg } : null
     }));
     ipcMain.handle('config:get', () => store.get());
     // atualizações (app/src/updater.js): reinicia para trocar o código; o boot escolhe a versão
