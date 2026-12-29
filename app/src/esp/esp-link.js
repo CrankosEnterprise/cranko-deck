@@ -66,7 +66,7 @@ class EspLink extends EventEmitter {
     const pos = this.getWeatherPos() || {};
     const header = {
       n: layout.pages.length, pages: layout.pages.map((p) => ({ id: p.id, name: p.name, hidden: p.hidden ? 1 : 0 })),
-      accent: layout.accent, transition: esp.transition, board: esp.board, saver: esp.saver,
+      accent: layout.accent, transition: esp.transition, board: esp.board, saver: Object.assign({}, esp.saver, { col: layout.saver.col || '' }),
       susp: { on: esp.susp && esp.susp.on && this.loadIntro('susp') ? 1 : 0, loop: esp.susp && esp.susp.loop ? 1 : 0 },
       intro: { on: esp.intro && esp.intro.on && this.loadIntro('intro') ? 1 : 0, boot: esp.intro && esp.intro.boot === false ? 0 : 1, pc: esp.intro && esp.intro.pc ? 1 : 0 },
       offline: { on: esp.offline.on ? 1 : 0, lat: pos.lat == null ? null : pos.lat, lon: pos.lon == null ? null : pos.lon, saver: esp.offline.saver === false ? 0 : 1, mac: esp.offline.wake === false ? '' : (esp.offline.mac || this.pcMac()) },

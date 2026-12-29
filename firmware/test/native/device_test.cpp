@@ -121,6 +121,41 @@ int main(int argc, char** argv) {
     BoardCfg o; o.parse(k.as<JsonObjectConst>()); e.cfg = o;
     expect(at(23, 0, 2) == 20 && at(12, 0, 2) == 80, "agenda: modo noturno antigo ainda funciona");
   }
+  // relógio quicando: nunca sai da tela, bate nas quatro bordas, troca de cor e o redesenho parcial fica igual ao da tela toda
+  {
+    const std::string dir = argv[1]; const std::vector<uint8_t> pack = readAll(dir + "/pack.bin"), vj = readAll(dir + "/vals.json"), sj = readAll(dir + "/saver.json");
+    JsonDocument sd, vd; deserializeJson(sd, (const char*)sj.data(), sj.size()); deserializeJson(vd, (const char*)vj.data(), vj.size());
+    JsonDocument cj; deserializeJson(cj, "{\"pages\":[{\"id\":\"a\"}],\"saver\":{\"on\":true,\"mode\":\"clock\",\"move\":\"bounce\",\"speed\":10,\"hue\":true}}"); cj["saver"]["col"] = sd["col"];
+    Assets P; expect(P.load(pack.data(), (uint32_t)pack.size()), "quicando: pacote de fontes carregado");
+    BoardCfg b; b.parse(cj.as<JsonObjectConst>()); Device e; e.begin(&H, &P); e.vals.merge(vd.as<JsonObjectConst>()); e.setConfig(b);
+    rz::Box box = { 0, 0, 0, 0 }; ValView vv; vv.L[0] = &e.vals; rz::moveBox(e.saverPg.items, vv, P, box);
+    expect(box.x == (sd["box"]["x"] | -1) && box.y == (sd["box"]["y"] | -1) && box.w == (sd["box"]["w"] | -1) && box.h == (sd["box"]["h"] | -1), "quicando: a caixa do relógio é igual à do simulador");
+    std::vector<uint16_t> scr(SPEC_W * SPEC_H, 0xFFFF), full(SPEC_W * SPEC_H), tmp(SPEC_W * SPEC_H), sb(SPEC_W * SPEC_H);
+    auto drawFull = [&](std::vector<uint16_t>& o, uint32_t now) { Frame F(SPEC_W, SPEC_H, o.data()); F.clear(0); e.renderStrip(F, 0, tmp.data(), now); };
+    int left = 0, right = 0, top = 0, bottom = 0, bad = 0, out = 0, parts = 0, fulls = 0, colors = 0; int32_t lastC = -2; uint32_t n = 5000;
+    e.sleepNow();
+    for (int k = 0; k < 3000; k++, n += 17) {
+      if (k % 59 == 0) { e.vals.setStr("time.hms12", k % 118 ? "11:11:11" : "10:08:48"); e.valsChanged(); }   // a largura do texto muda no meio do caminho
+      if (!e.tick(n, 12)) continue;
+      if (e.partial) {
+        parts++; const rz::Box& p = e.part; const int rows = SPEC_W * 20 / p.w;
+        for (int y0 = p.y; y0 < p.y + p.h; y0 += rows) {
+          const int h = rows < p.y + p.h - y0 ? rows : p.y + p.h - y0; Frame F(p.w, h, sb.data()); F.clear(0); e.renderStrip(F, y0, tmp.data(), n, p.x);
+          for (int y = 0; y < h; y++) for (int x = 0; x < p.w; x++) scr[(y0 + y) * SPEC_W + p.x + x] = sb[y * p.w + x];
+        }
+      } else { fulls++; drawFull(scr, n); }
+      drawFull(full, n); if (full != scr) bad++;
+      rz::moveBox(e.saverPg.items, vv, P, box); const int x = box.x + e.local.get("ss.dx")->n, y = box.y + e.local.get("ss.dy")->n;
+      if (x < 0 || y < 0 || x + box.w > SPEC_W || y + box.h > SPEC_H) out++;
+      left += x == 0; top += y == 0; right += x + box.w == SPEC_W; bottom += y + box.h == SPEC_H;
+      for (const Item& it : e.saverPg.items) if (it.k == 't') { if (it.c != lastC) { colors++; lastC = it.c; } break; }
+    }
+    expect(left && right && top && bottom, "quicando: bate nas quatro bordas");
+    expect(!out, "quicando: nunca sai da tela");
+    expect(!bad && parts > 1000 && fulls == 1, "quicando: o redesenho parcial fica igual ao da tela toda");
+    expect(colors > 4, "quicando: troca de cor a cada batida");
+    printf("     (%d parciais, %d completos, %d cores)\n", parts, fulls, colors);
+  }
   printf(fails ? "%d falha(s)\n" : "tudo certo\n", fails);
   return fails ? 1 : 0;
 }

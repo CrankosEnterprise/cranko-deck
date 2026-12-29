@@ -31,6 +31,7 @@ int textW(const Font& font, const std::u32string& s);
 void drawList(Frame& F, const std::deque<Item>& list, const ValView& vals, const Assets& A);
 
 struct Box { int x, y, w, h; };
+bool moveBox(const std::deque<Item>& list, const ValView& vals, const Assets& A, Box& out);   // caixa dos itens que andam (com dx), sem o deslocamento
 struct ConfirmBox { int x, y; Box no, yes; };
 ConfirmBox confirmBox(int W, int H);
 void drawToast(Frame& F, const Assets& A, const std::string& msg, bool err);

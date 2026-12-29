@@ -12,7 +12,7 @@
     this.idleAt = Date.now(); this.saver = false; this.offline = false; this.down = null; this.lastBgTap = 0; this.dirty = true;
     this.lastSs = 0;
     this._bind();
-    this.timer = setInterval(() => this.tick(), 40);
+    this.timer = setInterval(() => this.tick(), 33);
   }
   Device.prototype.destroy = function () { clearInterval(this.timer); this._unbind(); };
 
@@ -60,7 +60,10 @@
 
   // ---------- desenho ----------
   Device.prototype.screenList = function () {
-    if (this.saver && this.L) return this.L.saver.items;
+    if (this.saver && this.L) {
+      const S = this.L.saver; const b = this.bnc;
+      return b && b.hue >= 0 ? S.items.map((it) => (it.c === S.col ? Object.assign({}, it, { c: SPEC.BOUNCE_COLORS[b.hue] }) : it)) : S.items;
+    }
     if (this.offline && this.L) return this.L.offline.items;
     return this.L && this.L.pages[this.page] ? this.L.pages[this.page].items : [];
   };
@@ -122,7 +125,8 @@
     const now = Date.now(); const sv = this.esp.saver || {};
     const offSaver = (this.esp.offline || {}).saver !== false;
     if (sv.on && !this.saver && (!this.offline || offSaver) && now - this.idleAt > Math.max(1, sv.after || 5) * 60000) { this.saver = true; this.dirty = true; }
-    if (this.saver && now - this.lastSs > 30000) {
+    if (this.bouncing()) this.bounce(now); else this.bnc = null;
+    if (this.saver && !this.bnc && now - this.lastSs > 30000) {
       this.lastSs = now; const dx = Math.round((Math.random() - 0.5) * 120); const dy = Math.round((Math.random() - 0.5) * 90);
       Object.assign(this.local, { 'ss.dx': dx, 'ss.dy': dy, 'ss.hx': Math.trunc(dx / 2), 'ss.hy': Math.trunc(dy / 2) }); this.dirty = true;
     }
@@ -130,6 +134,28 @@
     const sec = Math.floor(now / 1000); if (sec !== this.lastSec) { this.lastSec = sec; this.dirty = true; }
     if (this.tr || (this.toastT && this.toastT + 50 > now)) this.dirty = true;
     if (this.dirty) { this.dirty = false; this.render(); }
+  };
+  // relógio quicando nas bordas, como o logo do DVD (igual a Device::bounce de firmware/src/core/device.cpp)
+  Device.prototype.bouncing = function () { const sv = this.esp.saver || {}; return !!(this.saver && this.L && this.assets && sv.mode === 'clock' && sv.move === 'bounce'); };
+  Device.prototype.bounce = function (now) {
+    const sv = this.esp.saver; let b = this.bnc;
+    if (!b) {
+      const r = (n) => Math.round((Math.random() * 2 - 1) * n);
+      b = this.bnc = { x: r(40), y: r(30), dx: Math.random() < 0.5 ? -1 : 1, dy: Math.random() < 0.5 ? -1 : 1, hue: -1, t: now }; this.dirty = true;
+    }
+    if (!sv.hue) b.hue = -1;
+    const step = (sv.speed || 4) * SPEC.BOUNCE_PX * Math.min(100, now - b.t) / 1000; b.t = now;
+    const box = X.moveBox(this.L.saver.items, this.allVals(), this.assets); if (!box) return;
+    let hit = false;
+    const axis = (k, d, lo, hi) => {
+      if (hi <= lo) { b[k] = (lo + hi) / 2; return; }   // não cabe: fica parado no meio
+      b[k] += b[d] * step;
+      if (b[k] <= lo) { b[k] = lo; if (b[d] < 0) { b[d] = 1; hit = true; } } else if (b[k] >= hi) { b[k] = hi; if (b[d] > 0) { b[d] = -1; hit = true; } }
+    };
+    axis('x', 'dx', -box.x, W - box.x - box.w); axis('y', 'dy', -box.y, H - box.y - box.h);
+    if (hit && sv.hue) { b.hue = (b.hue + 1) % SPEC.BOUNCE_COLORS.length; this.dirty = true; }
+    const x = Math.floor(b.x + 0.5); const y = Math.floor(b.y + 0.5);
+    if (x !== this.local['ss.dx'] || y !== this.local['ss.dy']) { this.local['ss.dx'] = x; this.local['ss.dy'] = y; this.dirty = true; }
   };
   // suspender a tela (gesto): vale mesmo com a tela de descanso automática desligada
   Device.prototype.sleepNow = function () { this.confirm = null; this.saver = true; this.dirty = true; };
@@ -151,6 +177,7 @@
     const now = Date.now(); if (!this.down.sent || now - this.down.sent > 90) { this.down.sent = now; if (this.hooks.cmd) this.hooks.cmd(h.n, { i: h.i, v: Math.round(v / 10) }); }
   };
   Device.prototype.onDown = function (x, y) {
+    if (this.hold) return;   // prévia: só mostra
     this.idleAt = Date.now();
     if (this.saver) { this.saver = false; this.dirty = true; this.down = { consumed: true }; return; }
     if (this.offline) {   // sem PC: só os botões da própria tela (Ligar o PC)

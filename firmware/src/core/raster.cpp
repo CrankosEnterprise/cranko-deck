@@ -304,6 +304,26 @@ void drawList(Frame& F, const std::deque<Item>& list, const ValView& vals, const
   }
 }
 
+bool moveBox(const std::deque<Item>& list, const ValView& vals, const Assets& A, Box& out) {
+  int x0 = 1000000, y0 = 1000000, x1 = -1000000, y1 = -1000000;
+  auto add = [&](int x, int y, int w, int h) { x0 = imin(x0, x); y0 = imin(y0, y); x1 = imax(x1, x + w); y1 = imax(y1, y + h); };
+  for (const Item& it : list) {
+    if (!it.ex || it.ex->dxk.empty()) continue;
+    if (!it.ifk.empty() && !truthy(vals.get(it.ifk))) continue;
+    if (!it.ex->nifk.empty() && truthy(vals.get(it.ex->nifk))) continue;
+    if (it.k == 'r') add(it.x, it.y, it.w, it.h);
+    else if (it.k == 'h') { const int e = imax(iabs(it.ex->l0), iabs(it.ex->l1)) + (it.w >> 1) + 1; add(it.x - e, it.y - e, 2 * e + 1, 2 * e + 1); }
+    else if (it.k == 't' && it.f < SPEC_FONTS && A.fonts[it.f].ok) {
+      const Font& font = A.fonts[it.f]; const std::u32string s = ellipsize(font, utf8(fillTpl(it.v, vals)), it.w); const int tw = textW(font, s);
+      int pen = it.al == 1 ? it.x + ((it.w - tw) >> 1) : (it.al == 2 ? it.x + it.w - tw : it.x);
+      const int base = it.y + (it.vt ? 0 : (it.h - font.asc - font.desc) >> 1) + font.asc; Glyph g;
+      for (char32_t ch : s) { if (!font.glyph(ch, g)) continue; if (g.w && g.h) add(pen + g.xoff, base + g.yoff, g.w, g.h); pen += g.adv; }
+    }
+  }
+  if (x1 <= x0 || y1 <= y0) return false;
+  out = { x0, y0, x1 - x0, y1 - y0 }; return true;
+}
+
 // ---------- sobreposições da própria placa (tamanho da tela, não da faixa) ----------
 void drawToast(Frame& F, const Assets& A, const std::string& msg, bool err) {
   const Font& font = A.fonts[1]; if (!font.ok || msg.empty()) return;

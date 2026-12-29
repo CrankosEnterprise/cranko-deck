@@ -23,6 +23,8 @@ bool BoardCfg::parse(JsonObjectConst h) {
     if (n["on"] | false) { schedOn = true; Sched e; e.from = (n["from"] | 22) * 60; e.to = (n["to"] | 7) * 60; e.level = n["level"] | 20; sched.push_back(e); }
   }
   JsonObjectConst s = h["saver"]; saverOn = s["on"] | true; saverAfter = s["after"] | 5; saverMode = s["mode"] | "clock"; saverLevel = s["level"] | 100;
+  saverBounce = !strcmp(s["move"] | "", "bounce"); saverHue = s["hue"] | false; saverCol = hexColor(s["col"]);
+  saverSpeed = s["speed"] | 4; if (saverSpeed < 1) saverSpeed = 1; if (saverSpeed > SPEC_BOUNCE_MAX) saverSpeed = SPEC_BOUNCE_MAX;
   JsonObjectConst o = h["offline"]; offlineOn = (o["on"] | 1) != 0; offlineSaver = (o["saver"] | 1) != 0;
   hasMac = false; const char* m = o["mac"] | "";
   if (strlen(m) == 17) {
@@ -57,6 +59,8 @@ void Device::setConfig(const BoardCfg& c) {
   page = i < 0 ? 0 : i;
   cur.clear(); if (host && cfg.loaded) host->loadPage(page, cur);
   saverPg.clear(); offlinePg.clear(); if (host) { host->loadPage(100, saverPg); host->loadPage(101, offlinePg); }
+  hueItems.clear(); bnc.on = false;
+  if (cfg.saverBounce && cfg.saverHue && cfg.saverCol >= 0) for (size_t k = 0; k < saverPg.items.size(); k++) if (saverPg.items[k].c == cfg.saverCol) hueItems.push_back((uint16_t)k);
   dirty = true;
 }
 void Device::setOffline(bool on, const char* msg) {
@@ -120,9 +124,9 @@ int Device::level(bool ignoreSaver) const {
 }
 int Device::nightAlpha() const { const int a = ((100 - level()) * 230 + 50) / 100; return a < 0 ? 0 : (a > 255 ? 255 : a); }
 
-void Device::renderStrip(Frame& F, int y0, uint16_t* tmp, uint32_t now) {
+void Device::renderStrip(Frame& F, int y0, uint16_t* tmp, uint32_t now, int x0) {
   const ValView v = view();
-  F.ox = 0; F.oy = -y0; F.baseY = y0; F.noclip();
+  F.ox = -x0; F.oy = -y0; F.baseY = y0; F.noclip();
   if (!cfg.loaded || !A || !A->ok) { F.clear(0); return; }
   const int W = SPEC_W;
   if (tr.on && !saver && !offline) {
@@ -154,23 +158,63 @@ void Device::renderStrip(Frame& F, int y0, uint16_t* tmp, uint32_t now) {
   if (simDim) rz::dim(F, nightAlpha());
 }
 
+// relógio quicando nas bordas, como o logo do DVD (igual a Device.bounce de shared/esp/sim.js)
+static bool bounceAxis(float& v, int& d, float step, int lo, int hi) {
+  if (hi <= lo) { v = (lo + hi) / 2.0f; return false; }   // não cabe: fica parado no meio
+  v += d * step;
+  if (v <= lo) { v = (float)lo; if (d < 0) { d = 1; return true; } }
+  else if (v >= hi) { v = (float)hi; if (d > 0) { d = -1; return true; } }
+  return false;
+}
+static int ifloor(float v) { const int i = (int)v; return v < i ? i - 1 : i; }
+bool Device::bounce(uint32_t now, bool force) {
+  if (!bnc.on) {
+    bnc = Bounce(); bnc.on = true; bnc.t = now; force = true; dirty = true;
+    if (host) { bnc.x = host->rnd(-40, 40); bnc.y = host->rnd(-30, 30); bnc.dx = host->rnd(0, 100) < 50 ? -1 : 1; bnc.dy = host->rnd(0, 100) < 50 ? -1 : 1; }
+    paintClock(cfg.saverCol);
+  }
+  const uint32_t dt = now - bnc.t;
+  if (dt < 16 && !force) return false;      // no máximo ~60 quadros por segundo
+  bnc.t = now;
+  const float step = cfg.saverSpeed * SPEC_BOUNCE_PX * (dt > 100 ? 100 : dt) / 1000.0f;
+  rz::Box b; if (!rz::moveBox(saverPg.items, view(), *A, b)) { dirty = dirty || force; return false; }
+  const bool hx = bounceAxis(bnc.x, bnc.dx, step, -b.x, SPEC_W - b.x - b.w), hy = bounceAxis(bnc.y, bnc.dy, step, -b.y, SPEC_H - b.y - b.h);
+  const bool hue = (hx || hy) && !hueItems.empty();
+  if (hue) {
+    static const uint32_t COLORS[] = SPEC_BOUNCE_COLORS; const int n = sizeof COLORS / sizeof COLORS[0];
+    bnc.hue = bnc.hued ? (bnc.hue + 1) % n : 0; bnc.hued = true; paintClock((int32_t)COLORS[bnc.hue]);
+  }
+  const int x = ifloor(bnc.x + 0.5f), y = ifloor(bnc.y + 0.5f);
+  const Val *ox = local.get("ss.dx"), *oy = local.get("ss.dy");
+  if (!force && !hue && ox && oy && ox->n == x && oy->n == y) return false;
+  local.setNum("ss.dx", x); local.setNum("ss.dy", y);
+  // área a redesenhar: onde o relógio estava + onde está agora
+  b.x += x; b.y += y; const rz::Box o = bnc.box; bnc.box = b;
+  int x0 = b.x < o.x ? b.x : o.x, y0 = b.y < o.y ? b.y : o.y, x1 = b.x + b.w > o.x + o.w ? b.x + b.w : o.x + o.w, y1 = b.y + b.h > o.y + o.h ? b.y + b.h : o.y + o.h;
+  if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x1 > SPEC_W) x1 = SPEC_W; if (y1 > SPEC_H) y1 = SPEC_H;
+  part = { x0, y0, x1 - x0, y1 - y0 };
+  return true;
+}
+
 bool Device::tick(uint32_t now, int hour) {
   if (hour != lastHour) { lastHour = hour; dirty = true; }
   lastNow = now;
   if (cfg.saverOn && !saver && (!offline || cfg.offlineSaver) && now - idleAt > (uint32_t)(cfg.saverAfter > 0 ? cfg.saverAfter : 1) * 60000u) { saver = true; dirty = true; }
-  if (saver && (now - lastSs > 30000u || lastSs == 0)) {
+  const bool bn = bouncing(); if (!bn) bnc.on = false;
+  if (saver && !bn && (now - lastSs > 30000u || lastSs == 0)) {
     lastSs = now; const int dx = host ? host->rnd(-60, 60) : 0, dy = host ? host->rnd(-45, 45) : 0;
     local.setNum("ss.dx", dx); local.setNum("ss.dy", dy); local.setNum("ss.hx", dx / 2); local.setNum("ss.hy", dy / 2); dirty = true;
   }
   if (offline) { const int m = (int)((now - offAt) / 60000u); if (m != offMin) { offMin = m; local.setStr("off.since", offSince(m)); dirty = true; } }
-  const uint32_t sec = now / 1000; if (sec != lastSec) { lastSec = sec; dirty = true; }
+  bool secTurn = false; const uint32_t sec = now / 1000; if (sec != lastSec) { lastSec = sec; if (bn) secTurn = true; else dirty = true; }
   if (tr.on) { dirty = true; if (now - tr.t0 >= tr.ms + 40) { tr.on = false; from.clear(); } }
   if (toastT && toastT + 50 > now) dirty = true;
   // toque longo
   if (down.on && !down.consumed && !down.moved && down.hit >= 0 && down.hit < (int)cur.hits.size() && cur.hits[down.hit].lg && now - down.t >= SPEC_LONG_MS) {
     down.consumed = true; down.pressed = false; doClick(); if (host) host->press(cur.id, cur.hits[down.hit].i, true); dirty = true;
   }
-  const bool d = dirty; dirty = false; return d;
+  const bool moved = bn && bounce(now, secTurn || dirty);   // com a tela toda suja também passa aqui, para a caixa anterior ficar certa
+  const bool d = dirty; dirty = false; partial = moved && !d; return d || moved;
 }
 
 // ---------- toque ----------

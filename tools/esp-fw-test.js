@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const https = require('https');
-const { execFileSync, spawnSync } = require('child_process');
+const { execFile, execFileSync, spawnSync } = require('child_process');
 const { sanitizeEsp } = require('../app/src/store');
 
 const ROOT = path.join(__dirname, '..');
@@ -31,8 +31,8 @@ function sampleEsp() {
   const b2 = pages[0].buttons.filter(Boolean)[1]; if (b2) b2.confirm = true;
   // tela de descanso e sem PC: digital no primeiro, analógico no neon, minimalista/12 h no claro
   const s1 = sanitizeEsp({ saver: { clock: 'analog', temp: true, color: 'custom', custom: '#FFAA00' }, offline: { clock: 'analog' } });
-  const s2 = sanitizeEsp({ saver: { clock: 'seconds', h24: false, temp: true, move: false }, offline: { forecast: false, since: false } });
-  const s3 = sanitizeEsp({ saver: { clock: 'minimal', date: false }, offline: { on: false, clock: 'analog', wake: false } });
+  const s2 = sanitizeEsp({ saver: { clock: 'seconds', h24: false, temp: true, move: 'bounce', hue: true, speed: 10 }, offline: { forecast: false, since: false } });
+  const s3 = sanitizeEsp({ saver: { clock: 'minimal', date: false, move: 'bounce' }, offline: { on: false, clock: 'analog', wake: false } });
   // Painel (todos os modelos e widgets) e uma pasta com "Voltar", no tema Oceano
   const dash = [['quad', ['clock', 'weather', 'cpu', 'media']], ['left', ['clock', 'netDown', 'discord']], ['top', ['media', 'gpuTemp', 'ram']],
     ['cols3', ['weather', 'cpuTemp', 'media']], ['six', ['clock', 'weather', 'cpu', 'gpu', 'discord', 'media']]];
@@ -116,13 +116,14 @@ async function makeFixtures() {
       const assets = { fonts: P.fonts, icons: P.icons, images: new Map() };
       const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
       const frames = pages.map((p) => { const F = new X.Frame(320, 240); X.drawList(F, p.items, vals, assets); return b64(new Uint8Array(F.px.buffer)); });
-      return JSON.stringify({ pack: b64(pack), pages, vals, frames });
+      return JSON.stringify({ pack: b64(pack), pages, vals, frames, saverCol: L.saver.col, box: X.moveBox(L.saver.items, vals, assets) });
     })()`);
     const o = JSON.parse(json); const dir = path.join(OUT, 'set' + s); fs.mkdirSync(dir, { recursive: true });
     for (const f of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, f));
     fs.writeFileSync(path.join(dir, 'pack.bin'), Buffer.from(o.pack, 'base64'));
     fs.writeFileSync(path.join(dir, 'pages.json'), JSON.stringify(o.pages));
     fs.writeFileSync(path.join(dir, 'vals.json'), JSON.stringify(o.vals));
+    fs.writeFileSync(path.join(dir, 'saver.json'), JSON.stringify({ col: o.saverCol, box: o.box }));
     o.frames.forEach((f, i) => fs.writeFileSync(path.join(dir, 'j_' + i + '.565'), Buffer.from(f, 'base64')));
     out.push({ dir, n: o.pages.length, theme: sets[s].theme });
   }
@@ -140,6 +141,11 @@ function download(url, dest, hops = 0) {
   });
 }
 
+// roda um programa sem travar o Electron (compilações e comparações vão em paralelo)
+function run(cmd, args) {
+  return new Promise((resolve) => execFile(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 24 }, (e, stdout, stderr) => resolve({ status: e ? (typeof e.code === 'number' ? e.code : 1) : 0, stdout, stderr })));
+}
+
 function findCompiler() {
   const has = (cmd) => spawnSync(cmd, ['--version'], { stdio: 'ignore', shell: false }).status === 0;
   if (has('g++')) return { kind: 'gcc', cmd: 'g++' };
@@ -154,19 +160,20 @@ function findCompiler() {
   return null;
 }
 
-function build(cc, inc, main, exe) {
+async function build(cc, inc, main, exe) {
   const core = ['raster', 'model', 'assets', 'timevals', 'device'].map((n) => path.join(ROOT, 'firmware', 'src', 'core', n + '.cpp'));
   const srcs = [path.join(ROOT, 'firmware', 'test', 'native', main)].concat(core);
   const incs = [path.join(ROOT, 'firmware', 'include'), inc];
   if (cc.kind === 'gcc') {
-    const r = spawnSync('g++', ['-std=c++17', '-O2', '-o', exe].concat(incs.map((i) => '-I' + i), srcs), { encoding: 'utf8' });
+    const r = await run('g++', ['-std=c++17', '-O2', '-o', exe].concat(incs.map((i) => '-I' + i), srcs));
     if (r.status !== 0) throw new Error(r.stderr || r.stdout);
     return;
   }
+  const obj = path.join(OUT, 'obj-' + path.basename(exe, '.exe')); fs.mkdirSync(obj, { recursive: true });   // cada um com os seus .obj
   const bat = path.join(OUT, 'build-' + path.basename(exe, '.exe') + '.bat');
-  fs.writeFileSync(bat, ['@echo off', 'call "' + cc.vcvars + '" >nul', 'cd /d "' + OUT + '"',
+  fs.writeFileSync(bat, ['@echo off', 'call "' + cc.vcvars + '" >nul', 'cd /d "' + obj + '"',
     'cl /nologo /std:c++17 /O2 /EHsc /utf-8 /W3 /wd4996 /wd4244 /wd4267 ' + incs.map((i) => '/I"' + i + '"').join(' ') + ' ' + srcs.map((s) => '"' + s + '"').join(' ') + ' /Fe:"' + exe + '"'].join('\r\n'));
-  const r = spawnSync('cmd.exe', ['/c', bat], { encoding: 'utf8' });
+  const r = await run('cmd.exe', ['/c', bat]);
   if (r.status !== 0) throw new Error(r.stdout + r.stderr);
 }
 
@@ -180,6 +187,7 @@ function compare(dir, n) {
   return bad;
 }
 
+app.on('window-all-closed', () => { /* a janela de gerar as páginas fecha antes do fim: não encerrar o teste junto */ });
 app.whenReady().then(async () => {
   let fail = 0;
   try {
@@ -192,14 +200,14 @@ app.whenReady().then(async () => {
     const sets = await makeFixtures();
     console.log('compilando firmware/src/core (' + cc.kind + ')…');
     const rexe = path.join(OUT, 'raster_test.exe'); const dexe = path.join(OUT, 'device_test.exe');
-    build(cc, inc, 'raster_test.cpp', rexe); build(cc, inc, 'device_test.cpp', dexe);
+    await Promise.all([build(cc, inc, 'raster_test.cpp', rexe), build(cc, inc, 'device_test.cpp', dexe)]);
+    const ran = await Promise.all(sets.map((s) => run(rexe, [s.dir])));
     for (const s of sets) {
-      execFileSync(rexe, [s.dir], { stdio: 'ignore' });
-      const bad = compare(s.dir, s.n);
+      const rr = ran[sets.indexOf(s)]; const bad = rr.status ? ['raster_test saiu com ' + rr.status + ' ' + rr.stderr] : compare(s.dir, s.n);
       console.log((bad.length ? 'FALHOU' : 'ok    ') + ' pixels iguais ao simulador · tema ' + s.theme + ' · ' + s.n + ' telas');
       bad.forEach((b) => console.log('         ' + b)); if (bad.length) fail++;
     }
-    const r = spawnSync(dexe, [sets[0].dir], { encoding: 'utf8' });
+    const r = await run(dexe, [sets[0].dir]);
     process.stdout.write(r.stdout.split('\n').map((l) => (l ? '  ' + l : l)).join('\n'));
     if (r.status !== 0) fail++;
   } catch (e) { console.error('erro:', e.message); fail++; }

@@ -302,6 +302,25 @@
     for (const raw of list || []) { const it = resolveItem(raw, vals); if (it) drawItem(F, it, vals, assets); }
   }
 
+  // caixa ocupada de verdade pelos itens que andam (os que têm dx), sem o deslocamento: é o que bate nas bordas quando o relógio quica
+  function moveBox(list, vals, assets) {
+    let x0 = 1e6; let y0 = 1e6; let x1 = -1e6; let y1 = -1e6;
+    const add = (x, y, w, h) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h); };
+    for (const raw of list || []) {
+      const it = raw.dx ? resolveItem(raw, vals) : null; if (!it) continue;
+      if (it.k === 'r') add(it.x, it.y, it.w, it.h);
+      else if (it.k === 'h') { const e = Math.max(Math.abs(it.l0 | 0), Math.abs(it.l1 | 0)) + (it.w >> 1) + 1; add(it.x - e, it.y - e, 2 * e + 1, 2 * e + 1); }
+      else if (it.k === 't') {
+        const font = assets.fonts[it.f | 0]; if (!font) continue;
+        const s = ellipsize(font, fill(it.v, vals), it.w); const tw = textW(font, s);
+        let pen = it.al === 1 ? it.x + ((it.w - tw) >> 1) : (it.al === 2 ? it.x + it.w - tw : it.x);
+        const base = it.y + (it.vt ? 0 : (it.h - font.asc - font.desc) >> 1) + font.asc;
+        for (const ch of s) { const g = glyphOf(font, ch.codePointAt(0)); if (!g) continue; if (g.w && g.h) add(pen + g.xoff, base + g.yoff, g.w, g.h); pen += g.adv; }
+      }
+    }
+    return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  }
+
   // ---------- sobreposições desenhadas pela própria placa ----------
   // aviso curto na base da tela
   function drawToast(F, assets, msg, err) {
@@ -332,5 +351,5 @@
   function drawPressed(F, hit) { rect(F, hit.x, hit.y, hit.w, hit.h, hit.r | 0, 0, 0, 90, 0); }
   function dim(F, a) { if (a > 0) rect(F, 0, 0, F.w, F.h, 0, 0, 0, a, 0); }
 
-  return { Frame, drawList, drawToast, drawConfirm, confirmBox, drawPressed, dim, rect, text, textW, ellipsize, fill, truthy, vstr, hex888, to565, r8, g8, b8 };
+  return { Frame, drawList, moveBox, drawToast, drawConfirm, confirmBox, drawPressed, dim, rect, text, textW, ellipsize, fill, truthy, vstr, hex888, to565, r8, g8, b8 };
 });

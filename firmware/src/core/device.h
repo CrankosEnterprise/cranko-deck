@@ -19,6 +19,7 @@ struct BoardCfg {
   int brightness = 100; bool ldr = false, led = true, click = true, rotate = false; int volume = 40, ledLevel = 100;
   bool schedOn = false; std::vector<Sched> sched;
   bool saverOn = true; int saverAfter = 5; std::string saverMode = "clock"; int saverLevel = 100;
+  bool saverBounce = false, saverHue = false; int saverSpeed = 4; int32_t saverCol = -1;   // relógio quicando: velocidade, trocar de cor na batida e a cor normal dele
   bool offlineOn = true; bool hasPos = false; double lat = 0, lon = 0;
   bool offlineSaver = true;                 // tela de descanso também sem o PC
   bool hasMac = false; uint8_t mac[6] = { 0 };   // placa de rede do PC (para ligar pela rede)
@@ -64,7 +65,9 @@ class Device {
   void wake(uint32_t now) { idleAt = now; if (saver) { saver = false; dirty = true; } }
 
   bool tick(uint32_t now, int hour);        // true = precisa redesenhar
-  void renderStrip(Frame& F, int y0, uint16_t* tmp, uint32_t now);
+  void renderStrip(Frame& F, int y0, uint16_t* tmp, uint32_t now, int x0 = 0);   // x0: só no redesenho parcial
+  bool partial = false; rz::Box part = { 0, 0, 0, 0 };   // depois de tick(): basta redesenhar esta área (relógio quicando)
+  void valsChanged() { if (!bouncing()) dirty = true; }   // quicando, o relógio já se redesenha com os valores novos
   void setClock(int minuteOfDay, int wday) { if (minuteOfDay != clockMin || wday != clockDay) { clockMin = minuteOfDay; clockDay = wday; dirty = true; } }
   int level(bool ignoreSaver = false) const;   // brilho efetivo 0-100 (agenda e descanso incluídos)
 
@@ -82,6 +85,12 @@ class Device {
   int offMin = -1; uint32_t lastNow = 0;
   int lastHour = -1;
   int clockMin = 720, clockDay = -1;        // sem hora certa: meio-dia, qualquer dia
+
+  struct Bounce { bool on = false, hued = false; float x = 0, y = 0; int dx = 1, dy = 1, hue = 0; uint32_t t = 0; rz::Box box = { 0, 0, 0, 0 }; } bnc;
+  std::vector<uint16_t> hueItems;           // itens da tela de descanso com a cor do relógio
+  bool bouncing() const { return saver && cfg.saverBounce && cfg.saverMode == "clock" && A && A->ok; }
+  bool bounce(uint32_t now, bool force);    // anda um passo; true = mudou alguma coisa na tela
+  void paintClock(int32_t c) { for (uint16_t i : hueItems) saverPg.items[i].c = c; }
 
   ValView view() const { ValView v; v.L[0] = &local; v.L[1] = &timev; v.L[2] = &vals; return v; }
   std::vector<int> visible() const;

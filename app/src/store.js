@@ -367,7 +367,7 @@ function sanitizeEsp(raw) {
     saver: { on: bool(sv.on, true), after: int(sv.after, 1, 240, 5), mode: oneOf(sv.mode, ['clock', 'dim', 'off'], 'clock'),
       clock: oneOf(sv.clock, ['digital', 'seconds', 'analog', 'minimal'], 'digital'), h24: bool(sv.h24, true),
       color: oneOf(sv.color, ['accent', 'white', 'soft', 'custom'], 'accent'), custom: hex(sv.custom, '#22D3EE'),
-      date: bool(sv.date, true), temp: bool(sv.temp, false), move: bool(sv.move, true), level: int(sv.level, 1, 100, 40) },
+      date: bool(sv.date, true), temp: bool(sv.temp, false), move: oneOf(sv.move === false ? 'off' : sv.move, ['off', 'jump', 'bounce'], 'jump'), speed: int(sv.speed, 1, 10, 4), hue: bool(sv.hue, false), level: int(sv.level, 1, 100, 40) },
     // abertura: o vídeo convertido fica em intro.bin (pasta da placa); aqui só as opções e o resumo
     intro: { on: bool(it.on, true), boot: bool(it.boot, true), pc: bool(it.pc, false), name: str(it.name, 80), frames: int(it.frames, 0, 1000, 0), fps: int(it.fps, 5, 30, 12), kb: int(it.kb, 0, 4096, 0),
       fit: oneOf(it.fit, ['cover', 'contain'], 'cover') },

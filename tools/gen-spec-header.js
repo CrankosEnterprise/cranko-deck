@@ -17,6 +17,7 @@ num('SPEC_FW_VERSION', SPEC.FW_VERSION); num('SPEC_BAUD', SPEC.BAUD); num('SPEC_
 num('SPEC_PACK_MAX', SPEC.PACK_MAX); num('SPEC_INTRO_MAX', SPEC.INTRO_MAX); num('SPEC_PAGE_MAX', SPEC.PAGE_MAX);
 num('SPEC_MENU_ID', JSON.stringify(SPEC.MENU_ID)); num('SPEC_SLEEP_ID', JSON.stringify(SPEC.SLEEP_ID));
 num('SPEC_LONG_MS', SPEC.LONG_MS); num('SPEC_DOUBLE_MS', SPEC.DOUBLE_MS); num('SPEC_SWIPE_PX', SPEC.SWIPE_PX);
+num('SPEC_BOUNCE_PX', SPEC.BOUNCE_PX); num('SPEC_BOUNCE_MAX', SPEC.BOUNCE_MAX); num('SPEC_BOUNCE_COLORS', '{ ' + SPEC.BOUNCE_COLORS.map((c) => '0x' + c.slice(1)).join(', ') + ' }');
 num('SPEC_MAX_FRAME', SPEC.MAX_FRAME); num('SPEC_FONTS', SPEC.FONTS.length);
 L.push('');
 L.push('// tipos de quadro do protocolo');

@@ -145,6 +145,9 @@
 .esp1-set { min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); grid-auto-rows: 4px; grid-auto-flow: row dense; column-gap: 14px; row-gap: 0; align-items: start; align-content: start; padding-bottom: 6px; }
 .esp1-set > .esp-card { margin-bottom: 14px; }
 .esp-card .esp-vid { width: 100%; max-width: 320px; aspect-ratio: 4 / 3; height: auto; background: #000; border-radius: 4px; display: block; margin-bottom: 10px; }
+/* prévia da tela de descanso: fica à vista enquanto os ajustes do cartão rolam */
+.esp-svpv { position: sticky; top: 0; z-index: 2; background: var(--card); padding: 6px 0 8px; margin: 4px 0; }
+.esp-svpv .esp-vid { margin: 0 auto 6px; image-rendering: pixelated; } .esp-svpv .mini { text-align: center; margin: 0; }
 .esp-card { background: var(--card); border-radius: 16px; padding: 14px 16px; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.08); min-width: 0; }
 .esp-card h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font: 600 14px var(--display); }
 .esp-card > .esp-row { min-height: 36px; margin: 0; padding: 4px 0; } .esp-card > .esp-row + .esp-row { border-top: 1px solid var(--sep); }

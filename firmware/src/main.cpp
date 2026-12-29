@@ -237,7 +237,7 @@ static void onFrame(Via via, uint8_t t, const uint8_t* p, uint32_t n) {
     case FR_VALS: {
       bool ok = false;   // sem memória: avisa o PC, que manda de novo (antes o valor sumia da tela para sempre)
       try { JsonDocument d; ok = json(d); if (ok) dev.vals.merge(d.as<JsonObjectConst>()); } catch (const std::bad_alloc&) { ok = false; }
-      dev.dirty = true; if (!ok) ack(t, false, "memoria"); break;
+      dev.valsChanged(); if (!ok) ack(t, false, "memoria"); break;
     }
     case FR_COVER: {   // capa: [u8 tamanho da chave][chave][u16 w][u16 h][RGB565 LE] (várias vagas, ver Assets::putImage)
       if (n < 1) break; const uint8_t kl = p[0]; if (n < 1u + kl + 4u) break;
@@ -428,6 +428,16 @@ static void touchTick(uint32_t now) {
 // ---------- desenho em faixas ----------
 static void render(uint32_t now) {
   lcd.startWrite();
+  if (dev.partial) {   // relógio quicando: só a área dele, para o movimento ficar suave
+    const rz::Box& b = dev.part; const int rows = b.w > 0 ? SPEC_W * STRIP / b.w : 0;
+    for (int y0 = b.y; rows && y0 < b.y + b.h; y0 += rows) {
+      const int h = min(rows, b.y + b.h - y0);
+      Frame fr(b.w, h, stripA); fr.clear(0);
+      dev.renderStrip(fr, y0, stripB, now, b.x);
+      lcd.pushImage(b.x, y0, b.w, h, (const lgfx::rgb565_t*)stripA);
+    }
+    lcd.endWrite(); return;
+  }
   for (int y0 = 0; y0 < SPEC_H; y0 += STRIP) {
     const int h = min(STRIP, SPEC_H - y0);
     Frame fr(SPEC_W, h, stripA); fr.clear(0);   // não pode se chamar F: é macro do Arduino

@@ -73,6 +73,7 @@
     if (n !== building) return;
     const images = (E.assets && E.assets.images) || new Map();
     E.L = L; E.assets = { fonts: F.fonts, icons, images }; E.packSize = bytes;
+    if (svPv) svPv.dev.setConfig(L, E.assets, E.esp);
     if (E.dev) { E.dev.setConfig(L, E.assets, E.esp); if (E.dev.page !== E.page && L.pages[E.page]) E.dev.page = E.page; E.dev.dirty = true; }
     overlay(); sizeLabel(); drawThumbs();
   }
@@ -201,13 +202,26 @@
   }
   function appButton(info) { return Object.assign(newButton(), { label: info.name.slice(0, 20), color: '#2C2F36', icon: info.icon ? { type: 'image', value: info.icon } : { type: 'glyph', value: 'rocket' }, action: { type: 'app', path: info.path, args: '' } }); }
 
+  // ---------- prévia da tela de descanso (cartão em Placa): outra placa virtual, parada no descanso ----------
+  let svPv = null;
+  function saverPreview() {
+    if (!svPv) {
+      const cv = h('canvas', { class: 'esp-vid', width: SPEC.W, height: SPEC.H });
+      svPv = { cv, dev: new X.Device(cv, {}) }; svPv.dev.hold = true; svPv.dev.saver = true;
+    }
+    if (E.dev) svPv.dev.vals = E.dev.vals;   // mesmos valores ao vivo (temperatura)
+    if (E.L) svPv.dev.setConfig(E.L, E.assets, E.esp);
+    return svPv.cv;
+  }
+  function saverPreviewStop() { if (svPv) { svPv.dev.destroy(); svPv = null; } }
+
   // ---------- estrutura da tela ----------
   U.stopEsp = function () {
     E.timers.forEach(clearInterval); E.timers = [];
     if (E.dev) { E.dev.destroy(); E.dev = null; }
     if (E.ro) { E.ro.disconnect(); E.ro = null; }
     if (packRO) { packRO.disconnect(); packRO = null; }
-    introSimStop(); closeMenu(); E.cyd = null; E.thumbs = [];
+    introSimStop(); saverPreviewStop(); closeMenu(); E.cyd = null; E.thumbs = [];
     const v = $('view'); if (v) v.classList.remove('esp-full');
   };
   U.renderEsp32 = async function (v) {
@@ -234,6 +248,7 @@
   // monta o corpo conforme a aba; a placa (canvas) é a mesma e só muda de lugar
   function drawBody() {
     const body = $('esp-body'); if (!body) return; body.textContent = ''; E.thumbs = [];
+    if (E.view !== 'board') saverPreviewStop();
     if (E.view === 'pages') {
       body.className = 'esp1-body pages';
       body.append(h('aside', { class: 'esp1-rail', id: 'esp-rail' }),
@@ -761,6 +776,7 @@
     box.append(card('Tela de descanso', 'clock', '#22D3EE',
       row('Ligar', null, U.sw(sv.on, setSv('on', true))),
       sv.on ? [
+        h('div', { class: 'esp-svpv' }, saverPreview(), h('div', { class: 'mini', text: sv.mode === 'off' ? 'A tela fica apagada' : 'Prévia ao vivo, já com o brilho do descanso' })),
         row('Depois de (min)', null, num(sv.after, 1, 240, setSv('after'))),
         F('Modo', seg([['clock', 'Relógio'], ['dim', 'Escuro'], ['off', 'Apagada']], sv.mode, setSv('mode', true))),
         ...(sv.mode === 'clock' ? [
@@ -770,10 +786,15 @@
           sv.color === 'custom' ? row('Cor', null, color(sv.custom, setSv('custom'))) : null,
           row('Mostrar a data', null, U.sw(sv.date !== false, setSv('date'))),
           row('Mostrar a temperatura', 'Quando houver clima', U.sw(!!sv.temp, setSv('temp'))),
-          row('Mudar de posição', 'Anda um pouco a cada 30 segundos', U.sw(sv.move !== false, setSv('move')))
+          F('Movimento', seg([['off', 'Parado'], ['jump', 'A cada 30 s'], ['bounce', 'Quicando (DVD)']], sv.move, setSv('move', true))),
+          ...(sv.move === 'bounce' ? [
+            row('Velocidade', null, range(sv.speed, 1, SPEC.BOUNCE_MAX, setSv('speed'), '')),
+            row('Trocar de cor ao bater', 'Uma cor nova a cada batida na borda', U.sw(!!sv.hue, setSv('hue'))),
+            on && E.st.link.board && E.st.link.board.fw < 18 ? h('div', { class: 'esp-note warn', text: 'Precisa do firmware v18: atualize em Conexão. Até lá o relógio só muda de lugar a cada 30 s.' }) : null
+          ] : [])
         ] : []),
         sv.mode !== 'off' ? row('Brilho no descanso', null, range(sv.level, 1, 100, setSv('level'))) : null,
-        h('div', { class: 'esp-btns' }, h('button', { class: 'btn sm', text: 'Ver na placa virtual', onclick: () => { if (E.dev) { E.dev.idleAt = Date.now(); E.dev.startSaverNow(); overlay(); } } }))
+        h('div', { class: 'esp-btns' }, h('button', { class: 'btn sm', text: 'Ver na placa virtual', onclick: () => { setView('pages'); if (E.dev) { E.dev.idleAt = Date.now(); E.dev.startSaverNow(); overlay(); } } }))
       ] : null));
     box.append(vidCard('susp'));
     box.append(card('Som e LED', 'volup', '#FF9F0A',

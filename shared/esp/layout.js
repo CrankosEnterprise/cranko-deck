@@ -841,24 +841,26 @@
     if (sv.mode === 'off') return { items, hits: [] };
     const col = saverColor(t, sv); const muted = '#8B90A0';
     const date = sv.date !== false; const temp = !!sv.temp; const info = date || temp;
+    const still = sv.move === 'off' || sv.move === false; const bounce = sv.move === 'bounce';
     const analog = sv.clock === 'analog' || sv.clock === 'minimal';
     if (analog) {
       // o relógio analógico é grande: anda metade do digital para não sair da tela
-      const mv = sv.move === false ? {} : { dx: 'ss.hx', dy: 'ss.hy' };
-      const R = info ? 80 : 92; const total = 2 * R + 1 + (info ? 30 : 0); const cy = ((H - total) >> 1) + R;
+      // quicando, ele fica menor (senão mal teria para onde andar) e usa o deslocamento inteiro
+      const mv = bounce ? { dx: 'ss.dx', dy: 'ss.dy' } : still ? {} : { dx: 'ss.hx', dy: 'ss.hy' };
+      const R = bounce ? (info ? 54 : 62) : (info ? 80 : 92); const total = 2 * R + 1 + (info ? 30 : 0); const cy = ((H - total) >> 1) + R;
       const classic = sv.clock === 'analog';
       items.push.apply(items, analogClock(W >> 1, cy, R, { col, sec: classic ? (sv.color === 'accent' || !sv.color ? '#FF453A' : t.accent) : null, dial: classic ? 'full' : 'dots', ring: '#2A2D36', tick: '#4A4E5A', mv }));
       items.push.apply(items, infoLine(0, cy + R + 10, W, 20, 2, muted, date, temp, mv));
-      return { items, hits: [] };
+      return { items, hits: [], col };
     }
-    const mv = sv.move === false ? {} : { dx: 'ss.dx', dy: 'ss.dy' };
+    const mv = still ? {} : { dx: 'ss.dx', dy: 'ss.dy' };
     const secs = sv.clock === 'seconds'; const h12 = sv.h24 === false;
     const th = secs ? 54 : 72; const total = th + (h12 ? 22 : 0) + (info ? 26 : 0); let y = (H - total) >> 1;
     const v = secs ? (h12 ? '{time.hms12}' : '{time.hms}') : (h12 ? '{time.hm12}' : '{time.hm}');
     items.push(Object.assign({ k: 't', x: 0, y, w: W, h: th, f: secs ? 6 : 7, c: col, al: 1, v }, mv)); y += th;
     if (h12) { items.push(Object.assign({ k: 't', x: 0, y, w: W, h: 20, f: 3, c: col, al: 1, v: '{time.ampm}' }, mv)); y += 22; }
     if (info) items.push.apply(items, infoLine(0, y + 4, W, 20, 2, muted, date, temp, mv));
-    return { items, hits: [] };
+    return { items, hits: [], col };   // col = cor do relógio: é a que muda a cada batida
   }
 
   function offlinePage(ctx) {
