@@ -258,11 +258,11 @@
     return items;
   }
   // linhas da página: cada medida de placa de vídeo vira uma (principal ou segunda) ou duas ("as duas", uma em cada barra).
-  // O nome aparece ao lado de CPU e GPU; com as duas placas, também nas outras medidas de GPU, para saber qual é qual.
+  // O nome aparece ao lado de CPU e GPU (na RAM, o usado de total e a velocidade dos pentes); com as duas placas, também nas outras medidas de GPU, para saber qual é qual.
   function hwRows(o, ms) {
     const sel = o.gpu === 'both' ? 'both' : Number(o.gpu) === 1 ? 1 : 0; const rows = [];
     ms.forEach((m) => {
-      if (!HW_GPU[m]) { rows.push({ m, k: m, name: m === 'cpu' ? 'hw.cpu.name' : null, clk: m === 'cpu' ? 'hw.cpu' : null, alt: false }); return; }
+      if (!HW_GPU[m]) { const nm = m === 'cpu' || m === 'ram' ? 'hw.' + m : null; rows.push({ m, k: m, name: nm && nm + '.name', clk: nm, alt: false }); return; }
       const one = (i) => ({ m, k: i ? m + '2' : m, name: m === 'gpu' || sel === 'both' ? (i ? 'hw.gpu2.name' : 'hw.gpu.name') : null, clk: m === 'gpu' ? (i ? 'hw.gpu2' : 'hw.gpu') : null, alt: !!i });
       if (sel === 'both') rows.push(one(0), one(1)); else rows.push(one(sel));
     });

@@ -169,6 +169,8 @@ while ($true) {
   }
   $o = @{ rx = $rx; tx = $tx }
   if ($i % 3 -eq 0) { $p = Get-CimInstance Win32_Processor | Select-Object -First 1; if ($p) { $o.clock = $p.CurrentClockSpeed; $o.maxclock = $p.MaxClockSpeed; $o.name = $p.Name; $script:base = $p.MaxClockSpeed } }
+  # velocidade configurada dos pentes de RAM (não muda com o PC ligado: lê uma vez só)
+  if ($i -eq 0) { $rc = (Get-CimInstance Win32_PhysicalMemory | ForEach-Object { if ($_.ConfiguredClockSpeed) { $_.ConfiguredClockSpeed } else { $_.Speed } } | Where-Object { $_ -gt 0 } | Measure-Object -Minimum).Minimum; if ($rc) { $o.ramclk = [int]$rc } }
   # uso e clock da CPU como no Gerenciador de Tarefas: utilidade do processador e % de desempenho x clock base
   # (o CurrentClockSpeed fica parado no Ryzen); uso de cada placa de vídeo pela parte mais usada dela
   $u = $null; if ($use) { $u = [CdPdh]::Read() }
@@ -428,7 +430,7 @@ class HwMonitor extends EventEmitter {
     this.latest = {
       t: Date.now(),
       cpu: { name: cpuName, short: shortCpu(cpuName), load: this.w.cpuu != null ? Math.round(this.w.cpuu) : c.load, cores: c.cores, clock: this.w.clock || (cpus[0] && cpus[0].speed) || null, maxClock: this.w.maxclock || null, temp, tempSrc },
-      ram: { total, used: total - free, pct: Math.round((1 - free / total) * 100) },
+      ram: { total, used: total - free, pct: Math.round((1 - free / total) * 100), clock: this.w.ramclk || null },
       gpu: gpus[0] || null, gpus, disks: this.disks.map((d) => Object.assign({}, d, this.dio[d.letter] || { read: null, write: null, active: null })), net: { down: Math.round(this.net.down), up: Math.round(this.net.up) }, uptime: Math.round(os.uptime())
     };
     this.emit('sample', this.latest);

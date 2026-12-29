@@ -444,6 +444,17 @@ public static class Hw {
           }
         } catch (Exception) { }
       }
+      // velocidade configurada dos pentes de RAM (não muda com o PC ligado: lê uma vez só)
+      if (i == 0) {
+        try {
+          long rc = 0;
+          foreach (ManagementObject r in Wmi("root\\cimv2", "SELECT ConfiguredClockSpeed, Speed FROM Win32_PhysicalMemory")) {
+            long v = Convert.ToInt64(r["ConfiguredClockSpeed"] ?? 0); if (v <= 0) v = Convert.ToInt64(r["Speed"] ?? 0);
+            if (v > 0 && (rc == 0 || v < rc)) rc = v;
+          }
+          if (rc > 0) o.L("ramclk", rc);
+        } catch (Exception) { }
+      }
       // uso e clock da CPU como no Gerenciador de Tarefas; uso de cada placa de vídeo pela parte mais usada dela
       CdUse u = null; if (use) { try { u = CdPdh.Read(); } catch (Exception) { use = false; } }
       if (u != null) {

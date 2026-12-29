@@ -58,7 +58,7 @@ function sampleEsp() {
 function sampleVals(X) {
   const V = X.timeValsOf(new Date(2026, 11, 10, 21, 7, 42));
   const hist = (s) => Array.from({ length: 40 }, (_, i) => Math.round(500 + 400 * Math.sin(i / 3 + s)));
-  Object.assign(V, { 'hw.cpu.name': 'Ryzen 5 3400G', 'hw.gpu.name': 'RX 580 2048SP', 'hw.gpu2.name': 'RX Vega 11' });
+  Object.assign(V, { 'hw.cpu.name': 'Ryzen 5 3400G', 'hw.gpu.name': 'RX 580 2048SP', 'hw.gpu2.name': 'RX Vega 11', 'hw.ram.name': '15,8 de 16 GB', 'hw.ram.clk': '2400 MHz', 'hw.ram.clks': ' · 2400 MHz' });
   for (const m of ['cpu', 'gpu', 'ram', 'vram', 'cpuTemp', 'gpuTemp', 'netDown', 'netUp', 'gpu2', 'gpuTemp2', 'vram2', 'cpuClk', 'gpuClk', 'gpuPower', 'gpuFan', 'ramGb', 'cores']) Object.assign(V, { ['hw.' + m + '.t']: '47%', ['hw.' + m + '.p']: 470, ['hw.' + m + '.n']: '47', ['hw.' + m + '.u']: '%', ['hw.' + m + '.h']: hist(m.length) });
   Object.assign(V, { 'wx.temp.t': '23°', 'wx.kind': 'partly-n', 'wx.desc': 'Parcialmente nublado', 'wx.place': 'São Paulo', 'wx.mm.t': 'Máx 27° · Mín 18°', 'wx.extra.t': 'Sensação 24° · Umid. 70% · Vento 9 km/h' });
   const kinds = ['clear', 'rain', 'storm', 'fog', 'snow'];

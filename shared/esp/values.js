@@ -112,11 +112,13 @@
     // clock da CPU em GHz (a barra usa o maior clock visto: o turbo passa do clock base)
     const cc = s.cpu && Number(s.cpu.clock) > 0 ? Number(s.cpu.clock) : null;
     if (cc == null) put('cpuClk', '—', 0, '—', 'GHz'); else put('cpuClk', dec(cc / 1000, 2) + ' GHz', pm(cc, this.peak('cpuClk', cc, Number(s.cpu.maxClock) || 1000)), dec(cc / 1000, 2), 'GHz');
-    // RAM em GB (usado de total)
+    // RAM em GB (usado de total); o mesmo texto e a velocidade dos pentes vão ao lado do rótulo RAM
+    clk('hw.ram', s.ram && s.ram.clock, false);
     if (s.ram && s.ram.total) {
       const G = 1073741824; const u = s.ram.used / G; const tot = s.ram.total / G;
       put('ramGb', dec(u, 1) + ' de ' + R(tot) + ' GB', pm(u, tot), dec(u, 1), 'de ' + R(tot) + ' GB');
-    } else put('ramGb', '—', 0, '—', 'GB');
+      out['hw.ram.name'] = out['hw.ramGb.t'];
+    } else { put('ramGb', '—', 0, '—', 'GB'); out['hw.ram.name'] = ''; }
     // há quanto tempo o PC está ligado
     if (s.uptime != null) { const u = upTime(s.uptime); out['hw.uptime.t'] = u.t; out['hw.uptime.n'] = u.n; out['hw.uptime.u'] = u.u; out['hw.uptime.p'] = 0; } else Object.assign(out, { 'hw.uptime.t': '—', 'hw.uptime.n': '—', 'hw.uptime.u': '', 'hw.uptime.p': 0 });
     // uso de cada núcleo em 8 barras (com mais de 8, cada barra é a média de um grupo)
