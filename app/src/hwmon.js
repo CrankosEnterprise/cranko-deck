@@ -224,6 +224,8 @@ function shortGpu(n) {
   return String(n || '').replace(TM, '').replace(/^(AMD|NVIDIA|Intel)\s+/i, '').replace(/^(Radeon|GeForce)\s+/i, '').replace(/\s+Graphics$/i, '')
     .replace(/\s+/g, ' ').trim() || 'GPU';
 }
+// a ADL pode listar uma placa fantasma (ex.: vídeo integrado desligado na BIOS): bus -1, ou sem nome e sem nenhuma leitura
+const realAmd = (x) => !!x && !(Number(x.bus) < 0) && (!!String(x.name || '').trim() || Number(x.temp) > 0 || Number(x.load) >= 0);
 // placa AMD lida pela ADL: -1/0 = sem leitura
 function amdGpu(x, load) {
   const pos = (v) => (Number(v) > 0 ? Number(v) : null);
@@ -317,7 +319,7 @@ class HwMonitor extends EventEmitter {
     if (o.rx != null) this.lastNet = { rx: o.rx, tx: o.tx, t: now };
     if (o.amd) {
       // a ADL dá o uso do instante: suaviza um pouco para a barra não pular
-      this.amd = (Array.isArray(o.amd) ? o.amd : [o.amd]).filter(Boolean).map((x) => {
+      this.amd = (Array.isArray(o.amd) ? o.amd : [o.amd]).filter(realAmd).map((x) => {
         const cur = Number(x.load) >= 0 ? Number(x.load) : null; const prev = this.amdLoad[x.bus];
         const load = cur == null ? null : prev == null ? cur : Math.round(prev * 0.5 + cur * 0.5); this.amdLoad[x.bus] = load;
         return amdGpu(x, load);
